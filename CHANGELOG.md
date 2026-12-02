@@ -1,96 +1,40 @@
-# ThunderTools - Changelog
+# ThunderTools — Changelog
 
-## v1.2.0 - Gestão de Programas
+## v2.0.5 — Thunder IA 2.0, Novo Design System, Cofre Seguro & Back-end Otimizado
 
-### 🆕 Novas Abas
-1. **Programas** 📦 <!-- Corrigido: Acentuação -->
-   - Instalação automatizada via Winget
-   - Softwares comuns: Chrome, WinRAR, 7-Zip, VLC, VS Code, Discord, Spotify
-   - Sistema de feedback visual para progresso de instalação
-
-## v1.1.0 - Melhorias de UX e Novas Funcionalidades
-
-### 🎨 Melhorias Visuais
-- **Microanimações**: Fade in (300ms), sidebar deslizando (400ms), hover suave (250ms) <!-- Corrigido: Acentuação -->
-- **Indicadores gráficos**: Mini progress bars para CPU/RAM com cores dinâmicas
-- **Profundidade aprimorada**: Múltiplas camadas de sombra (inset top/bottom)
-- **Hierarquia de texto**: Títulos maiores (14px), descrições mais opacas
-- **Status visual limpo**: Formato "Status: 🟢 Executando" em vez de textos longos
-
-### 🆕 Novas Abas
-1. **Segurança** 🔒
-   - Scan rápido Windows Defender <!-- Corrigido: Acentuação -->
-   - Atualizar definições do Defender
-   - Status do Firewall
-   - Listar programas instalados
-   - Verificar portas abertas
-   - Conexões de rede ativas
-
-2. **Avançado** ⚙️
-   - Limpar arquivos temporários (%temp%, prefetch) <!-- Corrigido: Acentuação -->
-   - Listar programas de inicialização
-   - Alterar DNS (Google 8.8.8.8 / Cloudflare 1.1.1.1)
-   - Verificar saúde dos discos
-   - Limpar WinSxS
-   - Otimizar SSD (TRIM)
-   - Criar ponto de restauração
-
-3. **Histórico** 📜 <!-- Corrigido: Acentuação -->
-   - Registro de todos os comandos executados
-   - Status de sucesso/erro
-   - Data e hora de execução
-   - Armazenamento local (máximo 50 itens)
-   - Botão para limpar histórico
-
-4. **Favoritos** ⭐
-   - Marcar ferramentas mais usadas <!-- Corrigido: Acentuação -->
-   - Acesso rápido às favoritas
-   - Botão de estrela em cada ferramenta
-   - Sincronização via localStorage
-
-### 🎯 Funcionalidades UX
-- **Toggle Tema Escuro/Claro**: Botão no header para alternar entre temas
-- **Sistema de Favoritos**: Clique na estrela para adicionar/remover favoritos
-- **Histórico Persistente**: Todos os comandos são salvos localmente <!-- Corrigido: Acentuação -->
-- **Parsers Inteligentes**: 30+ parsers para exibir resultados formatados
-- **Modal de Input**: Sistema de diálogo premium para comandos personalizados
-- **Comandos Interativos**: Renomear Admin, Renomear PC, Mensagem customizada
-
-### 🔧 Melhorias no Sistema
-- **Chave do Windows**: Exibe a chave de produto original <!-- Corrigido: Acentuação -->
-- **DNS Rápido**: Configuração rápida de DNS Google ou Cloudflare
-- **Limpeza Avançada**: Remove temp, prefetch e cache do Windows
-- **Segurança**: Scan e atualização do Windows Defender
-- **Otimização SSD**: Comando TRIM para SSDs
-- **Renomear Administrador**: Altera nome da conta Admin com input customizado
-- **Renomear Computador**: Altera nome do PC na rede com modal interativo
-- **Mensagem Personalizada**: Envia mensagem customizada para usuários do sistema
-
-### 📊 Estatísticas
-- **Total de ferramentas**: 43+ (era 30)
-- **Total de abas**: 8 (era 6)
-- **Parsers**: 40+ (era 25)
-- **Animações**: 10+ microanimações
-- **Temas**: 2 (escuro e claro)
-- **Comandos interativos**: 3 (com modal de input)
-<!-- Corrigido: Acentuação -->
-### 🎨 Design System
-- **Cores em camadas**: Fundo escuro transparente, glow suave, gradientes vivos
-- **Progress bars**: Verde (<60%), Amarelo (60-85%), Vermelho (>85%)
-- **Profundidade**: 5 camadas de sombra nos toasts
-- **Transições**: 200-400ms para todas as animações
-
-### 💾 Armazenamento Local
-- Histórico de comandos (50 últimos) <!-- Corrigido: Acentuação -->
-- Lista de favoritos
-- Preferência de tema
-- Persistência entre sessões
+- **Thunder IA 2.0 (Respostas Diretas + Leitura Real de Hardware):** Novo layout com foco principal na consulta, gaveta expansível de modelos gratuitos com fallback automático, cartões de resposta direta e leitura exata de pentes físicos de RAM, slots livres e limite SMBIOS sem alucinações.
+- **Cofre Criptográfico & Proxy Corporativo:** Chave da Thunder IA protegida em cofre local `AES-256-GCM + PBKDF2-SHA256`, chaves personalizadas cifradas com Windows DPAPI (`safeStorage`) e requisições via `electron.net.fetch` com suporte nativo a proxies e certificados corporativos.
+- **Modais Premium Unificados (Dark & Light):** Redesign completo de todas as janelas modais com melhor hierarquia visual, filtros rápidos no Gerenciador de Inicialização e assinatura de Responsável Técnico configurável nos laudos PDF/HTML.
+- **Auditoria e Limpeza Profunda do Back-end:** Eliminação de condições de corrida em comandos simultâneos, encerramento limpo de processos filhos, remoção de `systeminformation` (substituído por rede/gateway nativos em ~220ms), correção do Speed Test em PT-BR e filtragem de discos locais (`DriveType=3`) na telemetria.
 
 ---
 
-## v1.0.0 - Versão Inicial
-- 6 abas principais (Impressão, Windows Update, Desempenho, Disco, Rede, Sistema)
-- 30 ferramentas de manutenção
-- Sistema de toasts flutuantes
-- Live stats (CPU, RAM, Clock)
-- Design premium com gradientes e glows
+## v1.1.2 — Instalador Exclusivo, Blindagem & Estabilidade
+
+- **Instalador e Desinstalador Exclusivos (WPF Nativo):** Assistente visual personalizado no tema escuro/índigo do ThunderTools com escolha de pasta, verificação de espaço livre em disco, seleção de atalhos e desinstalador dedicado integrado ao Windows.
+- **Splash Screen & Identidade do Executável:** Tela de inicialização própria na abertura, ícones multi-resolução (16px a 256px) e metadados oficiais PE do Windows.
+- **Blindagem das Funções de Risco & Windows 11 24H2:** Classificação de segurança em camadas na Thunder IA, proteção contra junções NTFS na limpeza de temporários, substituição do legado `wmic` por cmdlets nativos PowerShell, backup/restauração de drivers com Ponto de Restauração e driver térmico PawnIO 100% opcional.
+- **Janela Única de Progresso & Autodiagnóstico Estável:** Corrigida a abertura de janelas flutuantes duplicadas e o fechamento precoce dos modais de diagnóstico e Smart Care ao iniciar serviços como `SFC` e `DISM`.
+
+---
+
+## v1.1.1 — Thunder IA, Laudos & Ferramentas Pro
+
+- **Thunder IA Integrada:** Análise inteligente de logs de eventos, BSOD e causa raiz com barra de progresso em tempo real nos comandos sugeridos e priorização segura de `SFC` antes de `DISM`.
+- **Gerador de Laudos & O.S.:** Exportação profissional em PDF e HTML com inventário de hardware e histórico do atendimento.
+- **Novas Ferramentas Técnicas:** Diagnóstico de Memória RAM, Backup de Drivers, Speedtest, Benchmark DNS, Info de Rede com exportação em `.txt`, Aba Programas (Winget) e Busca Rápida (`Ctrl + K`).
+- **Dashboards em Tempo Real:** Monitoramento ao vivo de CPU, RAM, Temperatura e Saúde do Sistema.
+
+---
+
+## v1.1.0 — Expansão de Abas, UX & Parsers Inteligentes
+
+- **Novas Abas:** Segurança (Windows Defender, Firewall, portas e conexões), Avançado (DNS rápido, TRIM em SSD, limpeza WinSxS e Ponto de Restauração), Histórico local persistente e Favoritos.
+- **Experiência Visual:** Alternância entre Tema Escuro e Claro, microanimações, indicadores gráficos de CPU/RAM e mais de 30 parsers inteligentes para formatação legível das saídas do Windows.
+
+---
+
+## v1.0.0 — Versão Inicial
+
+- 6 abas principais (*Impressão, Windows Update, Desempenho, Disco, Rede e Sistema*) com 30 ferramentas essenciais de manutenção.
+- Sistema de notificações flutuantes (toasts) e monitoramento inicial de CPU, RAM e clock em tempo real.

@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <AppVersion Condition="'$(AppVersion)' == ''">2.0.5</AppVersion>
+    <InstallerRole Condition="'$(InstallerRole)' == ''">Installer</InstallerRole>
+
+    <Version>$(AppVersion).0</Version>
+    <AssemblyVersion>$(AppVersion).0</AssemblyVersion>
+    <FileVersion>$(AppVersion).0</FileVersion>
+    <InformationalVersion>$(AppVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>ThunderTools</Product>
+    <Company>ThunderTools</Company>
+    <Authors>ThunderTools</Authors>
+    <Copyright>Copyright © 2026 ThunderTools (thundertools.app.br)</Copyright>
+    <AssemblyTrademark>ThunderTools</AssemblyTrademark>
+    <RootNamespace>TTInstaller</RootNamespace>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(InstallerRole)' == 'Installer'">
+    <AssemblyName>ThunderTools Setup</AssemblyName>
+    <AssemblyTitle>ThunderTools — Instalador Oficial</AssemblyTitle>
+    <Description>ThunderTools — Diagnóstico, Telemetria e Manutenção Segura para Windows</Description>
+    <ApplicationIcon>..\..\build\installerIcon.ico</ApplicationIcon>
+    <DefineConstants>$(DefineConstants);ROLE_INSTALLER</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(InstallerRole)' == 'Uninstaller'">
+    <AssemblyName>Uninstall ThunderTools</AssemblyName>
+    <AssemblyTitle>ThunderTools — Desinstalador Oficial</AssemblyTitle>
+    <Description>ThunderTools — Assistente de Desinstalação Segura</Description>
+    <ApplicationIcon>..\..\build\uninstallerIcon.ico</ApplicationIcon>
+    <DefineConstants>$(DefineConstants);ROLE_UNINSTALLER</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\app-icon-256.png" LogicalName="TTInstaller.app-icon.png" />
+    <EmbeddedResource Include="..\..\build\license_pt.txt" LogicalName="TTInstaller.license_pt.txt" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(InstallerRole)' == 'Installer' and Exists('$(MSBuildProjectDirectory)\obj\payload.zip')">
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)\obj\payload.zip" LogicalName="TTInstaller.payload.zip" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(InstallerRole)' == 'Installer' and Exists('$(MSBuildProjectDirectory)\obj\Uninstall ThunderTools.exe')">
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)\obj\Uninstall ThunderTools.exe" LogicalName="TTInstaller.uninstaller.exe" />
+  </ItemGroup>
+
+</Project>

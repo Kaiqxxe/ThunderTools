@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /storage/
+Disallow: /painel/
+Disallow: /arquivos/
+Disallow: /download.php
+
+Sitemap: https://thundertools.app.br/sitemap.xml

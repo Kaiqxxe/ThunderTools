@@ -1,10 +1,5 @@
-import { initAiDiagnosticsTab } from './aiDiagnosticsTab.js';
 import { initDashboardController, updateDashboardMetrics } from './dashboardController.js';
-import { showNetworkInfoModal } from './networkInfoModal.js';
-import { showSpeedTestModal } from './speedTestModal.js';
-import { showPingModal } from './pingModal.js';
 import { showRamInfoModal } from './ramInfoModal.js';
-import { showDriverBackupModal } from './driverBackupModal.js';
 import {
   initGlobalSearch,
   showServiceOrderModal,
@@ -31,8 +26,19 @@ import {
   showAdvancedRebootModal,
   showBsodAnalyzerModal,
   showUltimatePerformanceModal,
+  showConfirmActionModal,
+  runPs,
   runPsJson
 } from './proFeatures.js';
+
+// Módulos pesados de modais/abas carregados sob demanda (lazy import) para boot ultrarrápido
+let _aiTabModulePromise = null;
+async function ensureAiDiagnosticsTabInitialized() {
+  if (!_aiTabModulePromise) _aiTabModulePromise = import('./aiDiagnosticsTab.js');
+  const { initAiDiagnosticsTab } = await _aiTabModulePromise;
+  initAiDiagnosticsTab({ toast, addToHistory, showServiceOrderModal });
+}
+window.ensureThunderIaReady = ensureAiDiagnosticsTabInitialized;
 
 const container = document.getElementById('toast-container')
 const AUTO_CLOSE = 8000
@@ -115,7 +121,49 @@ function isFavorite(cmd) {
   return getFavorites().some(f => f.cmd === cmd)
 }
 
+function hydrateTabIcons(tabEl) {
+  if (!tabEl || tabEl.dataset.iconsHydrated === 'true') return
+  tabEl.dataset.iconsHydrated = 'true'
+  createLucideIcons(tabEl)
+}
+
+function hydrateVisibleIcons() {
+  const headerEl = document.querySelector('header')
+  const sidebarEl = document.querySelector('.sidebar')
+  const activeTab = document.querySelector('.tab-content.active')
+  const statusBar = document.getElementById('status-bar')
+  if (headerEl) createLucideIcons(headerEl)
+  if (sidebarEl) createLucideIcons(sidebarEl)
+  if (activeTab) hydrateTabIcons(activeTab)
+  if (statusBar) createLucideIcons(statusBar)
+}
+
+function scheduleIdleTabIconHydration() {
+  const pendingTabs = Array.from(document.querySelectorAll('.tab-content:not(.active)'))
+  let idx = 0
+  const step = (deadline) => {
+    while (idx < pendingTabs.length && (!deadline || deadline.timeRemaining() > 8)) {
+      hydrateTabIcons(pendingTabs[idx++])
+    }
+    if (idx < pendingTabs.length) {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(step, { timeout: 2500 })
+      } else {
+        setTimeout(() => step(null), 120)
+      }
+    }
+  }
+  setTimeout(() => {
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(step, { timeout: 2500 })
+    } else {
+      step(null)
+    }
+  }, 600)
+}
+
 function updateFavoriteButtons() {
+  const favSet = new Set(getFavorites().map(f => f.cmd))
   document.querySelectorAll('.tool-btn').forEach(btn => {
     const cmd = btn.dataset.cmd
     if (!cmd) return
@@ -134,13 +182,16 @@ function updateFavoriteButtons() {
           showToolInfoModal(infoDetails.title || title || 'Mais informações', infoDetails)
         })
         btn.appendChild(infoBtn)
-        createLucideIcons()
+        const parentTab = btn.closest('.tab-content')
+        if (parentTab && parentTab.dataset.iconsHydrated === 'true') {
+          createLucideIcons(infoBtn)
+        }
       }
     }
     
     const favBtn = btn.querySelector('.btn-favorite')
     if (favBtn) {
-      if (isFavorite(cmd)) {
+      if (favSet.has(cmd)) {
         favBtn.classList.add('active')
       } else {
         favBtn.classList.remove('active')
@@ -196,7 +247,7 @@ function renderHistory() {
       </div>
     `
   }).join('')
-  createLucideIcons() // Chamar createLucideIcons() após atualizar o innerHTML
+  createLucideIcons(historyList) // Escopado apenas à lista de histórico
   
 }
 
@@ -232,7 +283,7 @@ function renderFavorites() {
   `;
   }).join('')
   
-  createLucideIcons()
+  createLucideIcons(favoritesList)
   attachToolButtonListeners()
 }
 
@@ -1016,17 +1067,26 @@ function showInstalledProgramsModal(programs) {
           ], async (choice, choiceOverlay) => {
             choiceOverlay.remove();
             if (choice === 'yes') {
-              const tUn = toast('loading', 'Desinstalação', `Iniciando desinstalador de ${prog.DisplayName}...`);
-              const result = await window.api.runCommand(prog.UninstallString);
+              let uninstCmd = String(prog.UninstallString || '').trim();
+              if (uninstCmd && !uninstCmd.startsWith('"') && !/^msiexec(?:\.exe)?\b/i.test(uninstCmd)) {
+                const mUninst = uninstCmd.match(/^([A-Za-z]:\\[^"]*?\.(?:exe|bat|cmd|msi))(?:\s+(.*))?$/i);
+                if (mUninst) {
+                  uninstCmd = `"${mUninst[1]}"${mUninst[2] ? ' ' + mUninst[2] : ''}`;
+                }
+              }
+              const tUn = toast('loading', 'Desinstalação', `Iniciando desinstalador de ${prog.DisplayName}... (finalize o assistente na tela)`);
+              const result = await window.api.runCommand(uninstCmd, { interactive: true });
               dismiss(tUn);
-              if (result.success) {
+              if (result && result.success) {
                 toast('success', 'Desinstalação', `Desinstalador concluído para ${prog.DisplayName}. Recarregando lista...`);
+                addToHistory(`Desinstalar: ${prog.DisplayName}`, uninstCmd, true, 'package');
                 setTimeout(async () => {
                   overlay.remove();
                   document.querySelector('.tool-btn[data-special="list-installed-programs"]')?.click();
                 }, 2500);
               } else {
                 toast('error', 'Desinstalação', `Erro ou cancelamento no desinstalador de ${prog.DisplayName}.`);
+                addToHistory(`Desinstalar: ${prog.DisplayName}`, uninstCmd, false, 'package');
               }
             }
           });
@@ -2067,9 +2127,13 @@ function isLongServiceCommand(cmd) {
   return LONG_SERVICE_MATCHERS.some(match => match(cmd))
 }
 
-function createServiceProgressWindow(title, initialMessage) {
+function createServiceProgressWindow(title, initialMessage, cmd = '') {
+  // Remove janelas de progresso já finalizadas para nunca empilhar duas caixas na tela
+  document.querySelectorAll('.service-progress-window:not(.running)').forEach((stale) => stale.remove())
+
   const el = document.createElement('div')
   el.className = 'service-progress-window expanded running'
+  el.dataset.cmd = String(cmd || '').trim().toLowerCase()
   el.innerHTML = `
     <style>
       @keyframes pulse-cancel {
@@ -2116,11 +2180,17 @@ function createServiceProgressWindow(title, initialMessage) {
   const existingRepairDock = document.getElementById('repair-floating-dock')
   if (existingRepairDock) {
     existingRepairDock.style.display = 'none'
+    existingRepairDock.dataset.hiddenByServiceWindow = 'true'
   }
 
   const restoreExistingRepairDock = () => {
+    const remainingWindows = Array.from(document.querySelectorAll('.service-progress-window')).filter((w) => w !== el)
+    if (remainingWindows.length > 0) return
     const dock = document.getElementById('repair-floating-dock')
-    if (dock) dock.style.display = ''
+    if (dock && dock.dataset.hiddenByServiceWindow === 'true') {
+      delete dock.dataset.hiddenByServiceWindow
+      dock.style.display = ''
+    }
   }
 
   const fill = el.querySelector('.service-progress-fill')
@@ -2250,12 +2320,16 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.classList.add('active')
     const tabId = `tab-${btn.dataset.tab}`
     const targetTab = document.getElementById(tabId)
-    if (targetTab) targetTab.classList.add('active')
+    if (targetTab) {
+      targetTab.classList.add('active')
+      hydrateTabIcons(targetTab)
+    }
     
-    // Renderizar histórico/favoritos/IA ao abrir
+    // Renderizar histórico/favoritos/IA/programas ao abrir
     if (btn.dataset.tab === 'historico') renderHistory()
     if (btn.dataset.tab === 'favoritos') renderFavorites()
-    if (btn.dataset.tab === 'ia-diagnostico') initAiDiagnosticsTab({ toast, addToHistory, showServiceOrderModal })
+    if (btn.dataset.tab === 'programas') initProgramsBatchController({ toast, addToHistory })
+    if (btn.dataset.tab === 'ia-diagnostico') ensureAiDiagnosticsTabInitialized()
   })
 })
 
@@ -2578,6 +2652,15 @@ function showStartupConfiguration(title, icon) {
         raw: service
       })),
       onSelect: async (selected, pickerOverlay) => {
+        const confirmed = await showConfirmActionModal({
+          title: `Ativar Inicialização Automática de Serviço?`,
+          desc: `O serviço "${selected.label}" (${selected.raw.Name}) será alterado para inicialização Automática e iniciado agora.`,
+          warning: 'Altere apenas serviços que você conhece. Alguns serviços sob demanda do Windows não precisam iniciar automaticamente.',
+          confirmLabel: 'Confirmar e Ativar',
+          danger: false
+        });
+        if (!confirmed) return;
+
         const execModal = transitionModalToExecution(pickerOverlay, title, `Configurando ${selected.label}...`);
         const safeService = String(selected.raw.Name).replace(/'/g, "''");
         const serviceScript = `$svc = Get-Service -Name '${safeService}' -ErrorAction Stop; Set-Service -Name $svc.Name -StartupType Automatic -ErrorAction Stop; Start-Service -Name $svc.Name -ErrorAction SilentlyContinue; $updated = Get-Service -Name $svc.Name; Write-Output ("Serviço configurado: " + $updated.DisplayName + " (" + $updated.Name + ") - Status: " + $updated.Status)`;
@@ -3466,7 +3549,10 @@ function attachToolButtonListeners() {
       favBtn.innerHTML = '<i data-lucide="star" style="width:14px;height:14px"></i>'
       
       btn.appendChild(favBtn)
-      createLucideIcons()
+      const parentTab = btn.closest('.tab-content')
+      if (parentTab && parentTab.dataset.iconsHydrated === 'true') {
+        createLucideIcons(favBtn)
+      }
     }
     
     // Listener para o botão de remoção rápida na aba de favoritos
@@ -3539,22 +3625,21 @@ function attachToolButtonListeners() {
       if (special === 'disk-space') {
         const tLoad = toast('loading', title, 'Analisando armazenamento e partições em disco...');
         try {
-          const psCmd = `powershell -NoProfile -Command "Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null -and $_.Used -ne $null } | ForEach-Object { [PSCustomObject]@{ Drive = $_.Name + ':'; TotalGB = [math]::Round(($_.Used + $_.Free)/1GB, 1); UsedGB = [math]::Round($_.Used/1GB, 1); FreeGB = [math]::Round($_.Free/1GB, 1); UsagePct = [math]::Round(($_.Used/($_.Used + $_.Free)*100), 0) } } | ConvertTo-Json -Compress"`;
-          const res = await window.api.runCommand(psCmd);
+          const disks = await runPsJson(`
+            Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null -and $_.Used -ne $null -and ($_.Used + $_.Free) -gt 0 } | ForEach-Object {
+              [PSCustomObject]@{
+                Drive = $_.Name + ':'
+                TotalGB = [math]::Round(($_.Used + $_.Free)/1GB, 1)
+                UsedGB = [math]::Round($_.Used/1GB, 1)
+                FreeGB = [math]::Round($_.Free/1GB, 1)
+                UsagePct = [math]::Round(($_.Used/($_.Used + $_.Free)*100), 0)
+              }
+            } | ConvertTo-Json -Compress
+          `, []);
           dismiss(tLoad);
 
-          let disks = [];
-          if (res.success && res.output) {
-            try {
-              const parsed = JSON.parse(res.output.trim());
-              disks = Array.isArray(parsed) ? parsed : [parsed];
-            } catch (_) {
-              disks = [];
-            }
-          }
-
           if (!disks.length) {
-            const fallback = await window.api.runCommand('powershell -Command "Get-PSDrive -PSProvider FileSystem | Select-Object Root, @{N=\'Usado(GB)\';E={[math]::Round($_.Used/1GB,1)}}, @{N=\'Livre(GB)\';E={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize"');
+            const fallback = await runPs(`Get-PSDrive -PSProvider FileSystem | Select-Object Root, @{N='Usado(GB)';E={[math]::Round($_.Used/1GB,1)}}, @{N='Livre(GB)';E={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize`);
             showDetailsModal(title, fallback.output || 'Não foi possível ler as partições.');
             addToHistory(title, 'Análise de Espaço em Disco', fallback.success, icon);
             return;
@@ -3689,21 +3774,44 @@ function attachToolButtonListeners() {
       if (special === 'rename-admin') {
         showInputModal(
           'Renomear Administrador',
-          'Digite o novo nome para a conta Administrador. Isso aumenta a seguranÃ§a do sistema.',
-          'Novo nome (ex: Admin2024)',
-          async (newName, overlay) => {
-            const modal = transitionModalToExecution(overlay, title, 'Processando...');
-            const renameCmd = `wmic useraccount where name='Administrador' rename '${newName}'`;
-            const result = await window.api.runCommand(renameCmd)
-            
-            if (result.success || result.output.includes('successfully') || result.output.trim() === '') {
+          'Digite o novo nome para a conta interna Administrador (RID -500). Máximo 20 caracteres, sem símbolos inválidos.',
+          'Novo nome (ex: AdminLocal)',
+          async (rawName, overlay) => {
+            const newName = String(rawName || '').trim();
+            if (!newName || newName.length > 20 || /[\\/"\[\]:|<>+=;,?*@]/.test(newName) || newName.endsWith('.')) {
+              toast('error', title, 'Nome inválido. Use até 20 caracteres sem símbolos proibidos (\\ / " [ ] : | < > + = ; , ? * @) e sem ponto final.');
+              return;
+            }
+            const confirmed = await showConfirmActionModal({
+              title: `Renomear Conta Administrador para "${newName}"?`,
+              desc: `A conta interna Administrador (SID *-500) será renomeada para "${newName}".`,
+              warning: 'Anote o novo nome! Scripts, tarefas agendadas ou acessos remotos que referenciem o nome antigo precisarão ser atualizados.',
+              confirmLabel: 'Confirmar Renomeação',
+              danger: true
+            });
+            if (!confirmed) return;
+
+            const modal = transitionModalToExecution(overlay, title, 'Renomeando conta interna Administrador...');
+            const safeNew = newName.replace(/'/g, "''");
+            const result = await runPs(`
+              $ErrorActionPreference = 'Stop'
+              $admin = Get-LocalUser | Where-Object { $_.SID.Value -like '*-500' } | Select-Object -First 1
+              if (-not $admin) { throw 'Conta interna Administrador (RID -500) não encontrada.' }
+              if ($admin.Name -ieq '${safeNew}') { throw 'A conta já possui este nome.' }
+              if (Get-LocalUser -Name '${safeNew}' -ErrorAction SilentlyContinue) { throw 'Já existe um usuário local com este nome.' }
+              $oldName = $admin.Name
+              Rename-LocalUser -Name $oldName -NewName '${safeNew}' -ErrorAction Stop
+              Write-Output ("Conta renomeada com sucesso: " + $oldName + " -> ${safeNew}")
+            `);
+
+            if (result && result.success) {
               modal.setStatus(`Conta renomeada para ${newName}!`, true);
-              addToHistory(title, renameCmd, true, icon)
+              addToHistory(title, `Rename-LocalUser -> ${newName}`, true, icon);
             } else {
               modal.setStatus('Erro ao renomear conta.', false);
-              addToHistory(title, renameCmd, false, icon)
+              addToHistory(title, `Rename-LocalUser -> ${newName}`, false, icon);
             }
-            modal.setLog(result.output || 'Verifique se vocÃª possui permissÃµes de Administrador.');
+            modal.setLog(result?.output || 'Verifique se você possui permissões de Administrador.');
           }
         )
         return
@@ -3712,28 +3820,52 @@ function attachToolButtonListeners() {
       if (special === 'rename-pc') {
         showInputModal(
           'Renomear Computador',
-          'Digite o novo nome para o computador. Será necessário reiniciar o sistema.',
+          'Digite o novo nome NetBIOS/DNS do computador (1 a 15 caracteres: letras, números e hífen). Requer reinicialização.',
           'Novo nome (ex: PC-ESCRITORIO)',
-          async (newName, overlay) => {
-            const modal = transitionModalToExecution(overlay, title, 'Processando...');
-            const renameCmd = `wmic computersystem where name="%computername%" call rename name="${newName}"`
-            const result = await window.api.runCommand(renameCmd)
-            
-            if (result.success || result.output.includes('successfully') || result.output.includes('ReturnValue = 0')) {
+          async (rawName, overlay) => {
+            const newName = String(rawName || '').trim();
+            if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?$/.test(newName) || /^\d+$/.test(newName)) {
+              toast('error', title, 'Nome de PC inválido. Use de 1 a 15 caracteres (letras, números e hífen), sem iniciar/terminar com hífen e não apenas números.');
+              return;
+            }
+            const confirmed = await showConfirmActionModal({
+              title: `Renomear Computador para "${newName}"?`,
+              desc: `O nome do computador na rede será alterado para "${newName}" usando Rename-Computer.`,
+              warning: 'A alteração terá efeito completo após reiniciar o Windows. Se o computador estiver em um domínio AD, use as configurações de domínio.',
+              confirmLabel: 'Renomear Computador',
+              danger: false
+            });
+            if (!confirmed) return;
+
+            const modal = transitionModalToExecution(overlay, title, 'Renomeando computador...');
+            const safeNew = newName.replace(/'/g, "''");
+            const result = await runPs(`
+              $ErrorActionPreference = 'Stop'
+              if ($env:COMPUTERNAME -ieq '${safeNew}') { throw 'O computador já possui este nome.' }
+              Rename-Computer -NewName '${safeNew}' -Force -ErrorAction Stop
+              Write-Output ("Computador renomeado com sucesso para '${safeNew}'. Reinicie o Windows para aplicar a alteração.")
+            `);
+
+            if (result && result.success) {
               modal.setStatus(`PC renomeado para ${newName}! Reinicie o sistema.`, true);
-              addToHistory(title, renameCmd, true, icon)
+              addToHistory(title, `Rename-Computer -NewName ${newName}`, true, icon);
             } else {
               modal.setStatus('Erro ao renomear computador.', false);
-              addToHistory(title, renameCmd, false, icon)
+              addToHistory(title, `Rename-Computer -NewName ${newName}`, false, icon);
             }
-            modal.setLog(result.output);
+            modal.setLog(result?.output || 'Falha ao renomear o computador.');
           }
         )
         return
       }
       
       if (special === 'add-user') {
-        showInputModal('Novo Usuário', 'Digite o nome do novo usuário local.', 'Nome de usuário', (userName, overlay) => {
+        showInputModal('Novo Usuário', 'Digite o nome do novo usuário local (máx. 20 caracteres, sem símbolos inválidos).', 'Nome de usuário', (rawUserName, overlay) => {
+          const userName = String(rawUserName || '').trim();
+          if (!userName || userName.length > 20 || /[\\/"\[\]:|<>+=;,?*@]/.test(userName) || userName.endsWith('.')) {
+            toast('error', title, 'Nome de usuário inválido. Use até 20 caracteres sem símbolos proibidos e sem ponto final.');
+            return;
+          }
           showChoiceModal('Senha', 'Este usuário terá uma senha?', [
             { label: 'Sim', value: true, primary: true },
             { label: 'Não', value: false, primary: false }
@@ -3743,22 +3875,39 @@ function attachToolButtonListeners() {
                 { label: 'Administrador', value: 'admin', primary: true },
                 { label: 'Usuário Comum', value: 'user', primary: false }
               ], async (privilege, overlay) => {
-                const modal = transitionModalToExecution(overlay, title, 'Criando usuário...');
-                
-                const addCmd = `net user "${userName}" ${password} /add`;
-                const result = await window.api.runCommand(addCmd);
-                
-                if (result.success) {
-                  if (privilege === 'admin') {
-                    await window.api.runCommand(`net localgroup Administradores "${userName}" /add`);
+                const modal = transitionModalToExecution(overlay, title, 'Criando usuário local...');
+                const safeUser = userName.replace(/'/g, "''");
+                const safePass = String(password || '').replace(/'/g, "''");
+                const isAdminPriv = privilege === 'admin';
+
+                const result = await runPs(`
+                  $ErrorActionPreference = 'Stop'
+                  if (Get-LocalUser -Name '${safeUser}' -ErrorAction SilentlyContinue) {
+                    throw "Já existe um usuário local chamado '${safeUser}'."
                   }
+                  if ('${safePass}'.Length -gt 0) {
+                    $sec = ConvertTo-SecureString -String '${safePass}' -AsPlainText -Force
+                    New-LocalUser -Name '${safeUser}' -Password $sec -ErrorAction Stop | Out-Null
+                  } else {
+                    New-LocalUser -Name '${safeUser}' -NoPassword -ErrorAction Stop | Out-Null
+                  }
+                  if (${isAdminPriv ? '$true' : '$false'}) {
+                    Add-LocalGroupMember -SID 'S-1-5-32-544' -Member '${safeUser}' -ErrorAction Stop
+                    Write-Output ("Usuário '${safeUser}' criado e adicionado ao grupo Administradores (S-1-5-32-544) com sucesso.")
+                  } else {
+                    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member '${safeUser}' -ErrorAction SilentlyContinue
+                    Write-Output ("Usuário comum '${safeUser}' criado com sucesso.")
+                  }
+                `);
+
+                if (result && result.success) {
                   modal.setStatus(`Usuário ${userName} criado com sucesso!`, true);
-                  addToHistory(title, addCmd, true, icon);
+                  addToHistory(title, `New-LocalUser "${userName}" (${isAdminPriv ? 'Admin' : 'Comum'})`, true, icon);
                 } else {
-                  modal.setStatus('Erro ao criar usuário', false);
-                  addToHistory(title, addCmd, false, icon);
+                  modal.setStatus('Erro ao criar usuário.', false);
+                  addToHistory(title, `New-LocalUser "${userName}"`, false, icon);
                 }
-                modal.setLog(result.output);
+                modal.setLog(result?.output || 'Verifique se o aplicativo está sendo executado como Administrador e se a senha atende à política do Windows.');
               }, overlay);
             };
 
@@ -3791,13 +3940,14 @@ function attachToolButtonListeners() {
           return
         }
 
-        if (!listResult.users.length) {
-          toast('warning', title, 'Nenhum usuário local ativo pode ser excluído. Administrador, usuário atual e contas padrão do Windows foram ignorados.')
+        const deletableUsers = (listResult.users || []).filter(u => u && u.isDeletable !== false)
+        if (!deletableUsers.length) {
+          toast('warning', title, 'Nenhum usuário local ativo pode ser excluído. Administrador, usuário atual, último Administrador e contas padrão do Windows estão protegidos.')
           addToHistory(title, 'Listar usuários para exclusão', true, icon)
           return
         }
 
-        showDeleteUserModal(listResult.users, listResult.currentUser, async (selectedUser, overlay) => {
+        showDeleteUserModal(deletableUsers, listResult.currentUser, async (selectedUser, overlay) => {
           const modal = transitionModalToExecution(overlay, title, `Excluindo ${selectedUser}...`);
           const result = await window.api.deleteLocalUser(selectedUser)
 
@@ -3816,31 +3966,37 @@ function attachToolButtonListeners() {
 
       if (special === 'list-installed-programs') {
         const tLoad = toast('loading', title, 'Buscando programas instalados (pode levar alguns segundos)...')
-        const psCmd = `powershell -NoProfile -Command "$paths = @('HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'); $apps = Get-ItemProperty $paths -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and $_.SystemComponent -ne 1 -and $_.ParentKeyName -eq $null } | ForEach-Object { $date = $_.InstallDate; if (-not $date -and $_.InstallLocation -and (Test-Path $_.InstallLocation)) { try { $date = (Get-Item $_.InstallLocation).CreationTime.ToString('yyyyMMdd') } catch {} }; [PSCustomObject]@{ DisplayName = $_.DisplayName; DisplayVersion = $_.DisplayVersion; Publisher = $_.Publisher; InstallDate = $date; InstallLocation = $_.InstallLocation; UninstallString = $_.UninstallString } }; ConvertTo-Json -InputObject @($apps) -Compress"`
-        const result = await window.api.runCommand(psCmd)
+        const programs = await runPsJson(`
+          $paths = @(
+            'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',
+            'HKLM:\\Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',
+            'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'
+          )
+          $apps = @(Get-ItemProperty $paths -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -and $_.SystemComponent -ne 1 -and $_.ParentKeyName -eq $null } |
+            ForEach-Object {
+              $date = $_.InstallDate
+              if (-not $date -and $_.InstallLocation -and (Test-Path -LiteralPath $_.InstallLocation)) {
+                try { $date = (Get-Item -LiteralPath $_.InstallLocation).CreationTime.ToString('yyyyMMdd') } catch {}
+              }
+              [PSCustomObject]@{
+                DisplayName = $_.DisplayName
+                DisplayVersion = $_.DisplayVersion
+                Publisher = $_.Publisher
+                InstallDate = $date
+                InstallLocation = $_.InstallLocation
+                UninstallString = $_.UninstallString
+              }
+            })
+          ConvertTo-Json -InputObject $apps -Compress
+        `, [])
         dismiss(tLoad)
 
-        if (result.success) {
-          let programs = []
-          try {
-            const rawOutput = result.output.trim()
-            if (rawOutput) {
-              const parsed = JSON.parse(rawOutput)
-              programs = Array.isArray(parsed) ? parsed : [parsed]
-            }
-          } catch (e) {
-            console.error('Error parsing programs JSON:', e)
-          }
-
-          if (programs.length > 0) {
-            showInstalledProgramsModal(programs)
-            addToHistory(title, 'Listar programas instalados', true, icon)
-          } else {
-            toast('warning', title, 'Nenhum programa instalado pôde ser listado ou erro no formato.')
-            addToHistory(title, 'Listar programas instalados', false, icon)
-          }
+        if (Array.isArray(programs) && programs.length > 0) {
+          showInstalledProgramsModal(programs)
+          addToHistory(title, 'Listar programas instalados', true, icon)
         } else {
-          toast('error', title, 'Não foi possível listar os programas instalados.')
+          toast('warning', title, 'Nenhum programa instalado pôde ser listado.')
           addToHistory(title, 'Listar programas instalados', false, icon)
         }
         return
@@ -3897,22 +4053,31 @@ function attachToolButtonListeners() {
       }
 
       if (special === 'add-net-cred') {
-        showInputModal('Endereço da Rede', 'Digite o IP ou nome do computador (ex: 192.168.1.10)', 'IP ou Nome do PC', (target, overlay) => {
-          showInputModal('Usuário', 'Digite o usuário (ex: Administrador ou Nome-PC\\Usuario)', 'Usuário', (username, overlay) => {
+        showInputModal('Endereço da Rede', 'Digite o IP ou nome do computador (ex: 192.168.1.10)', 'IP ou Nome do PC', (rawTarget, overlay) => {
+          const target = String(rawTarget || '').trim();
+          if (!target) { toast('error', title, 'Informe um endereço de rede válido.'); return; }
+          showInputModal('Usuário', 'Digite o usuário (ex: Administrador ou Nome-PC\\Usuario)', 'Usuário', (rawUser, overlay) => {
+            const username = String(rawUser || '').trim();
+            if (!username) { toast('error', title, 'Informe um nome de usuário válido.'); return; }
             showInputModal('Senha', `Digite a senha para ${username}`, 'Senha', async (password, overlay) => {
-              const modal = transitionModalToExecution(overlay, title, 'Adicionando...');
-              
-              const addCmd = `cmdkey /add:"${target}" /user:"${username}" /pass:"${password}"`;
-              const result = await window.api.runCommand(addCmd);
-              
-              if (result.success) {
+              const modal = transitionModalToExecution(overlay, title, 'Adicionando credencial...');
+              const safeTarget = target.replace(/'/g, "''");
+              const safeUser = username.replace(/'/g, "''");
+              const safePass = String(password || '').replace(/'/g, "''");
+              const result = await runPs(`
+                $out = (& cmdkey.exe "/add:${safeTarget}" "/user:${safeUser}" "/pass:${safePass}" 2>&1 | Out-String).Trim()
+                Write-Output $out
+                exit $LASTEXITCODE
+              `);
+
+              if (result && result.success) {
                 modal.setStatus(`Credencial para ${target} adicionada!`, true);
                 addToHistory(title, `cmdkey /add:"${target}" /user:"${username}" /pass:*******`, true, icon);
               } else {
                 modal.setStatus('Erro ao adicionar credencial', false);
                 addToHistory(title, `cmdkey /add:"${target}" ...`, false, icon);
               }
-              modal.setLog(result.output);
+              modal.setLog(result?.output || 'Falha ao adicionar credencial.');
             }, 'password', overlay);
           }, 'text', overlay);
         });
@@ -3935,7 +4100,6 @@ function attachToolButtonListeners() {
             const trimmed = line.trim();
             if (trimmed.startsWith('Target:') || trimmed.startsWith('Destino:')) {
               const raw = trimmed.split(':').slice(1).join(':').trim();
-              // Limpa prefixos técnicos como Domain:target= para exibição amigável
               let clean = raw;
               if (clean.toLowerCase().includes('target=')) {
                 clean = clean.split(/target=/i).pop().trim();
@@ -3945,47 +4109,52 @@ function attachToolButtonListeners() {
             return null;
           })
           .filter(item => {
-            if (!item) return false;
-            
-            // Filtra credenciais de sistema e automáticas que não devem ser editadas
+            if (!item || !item.clean) return false;
             const systemPatterns = [
-              /^MicrosoftAccount:/i,
-              /^Virtualapp\/DidLogical/i,
-              /^WindowsLive:/i,
-              /^SSO_POP_/i,
+              /MicrosoftAccount:/i,
+              /Virtualapp\/DidLogical/i,
+              /WindowsLive:/i,
+              /SSO_POP_/i,
               /^LegacyGeneric:target=/i,
-              /^WorkplaceJoin/i,
-              /^[0-9a-f]{8}-[0-9a-f]{4}/i // Filtra IDs hexadecimais
+              /WorkplaceJoin/i,
+              /OneDrive|MicrosoftOffice|msteams|WindowsLive|LiveDeviceID/i,
+              /^[0-9a-f]{8}-[0-9a-f]{4}/i
             ];
-            
             return !systemPatterns.some(pattern => pattern.test(item.raw));
           });
 
         if (targets.length === 0) {
-          toast('warning', title, 'Nenhuma credencial encontrada para editar.');
+          toast('warning', title, 'Nenhuma credencial de rede editável encontrada.');
           return;
         }
 
-        const options = targets.map(t => ({ label: t.clean, value: t.raw, primary: true }));
+        const options = targets.map(t => ({ label: t.clean, value: t.clean, primary: true }));
         options.push({ label: 'Cancelar', value: null, primary: false });
 
         showChoiceModal('Selecionar Credencial', 'Escolha qual destino deseja editar:', options, (target, overlay) => {
           if (!target) { overlay.remove(); return; }
-          showInputModal('Novo Usuário', `Digite o novo usuário para ${target}`, 'Usuário', (username, overlay) => {
+          showInputModal('Novo Usuário', `Digite o novo usuário para ${target}`, 'Usuário', (rawUser, overlay) => {
+            const username = String(rawUser || '').trim();
+            if (!username) { toast('error', title, 'Informe um usuário válido.'); return; }
             showInputModal('Nova Senha', `Digite a nova senha para ${username}`, 'Senha', async (password, overlay) => {
-              const modal = transitionModalToExecution(overlay, title, 'Atualizando...');
-              
-              const editCmd = `cmdkey /add:"${target}" /user:"${username}" /pass:"${password}"`;
-              const result = await window.api.runCommand(editCmd);
-              
-              if (result.success) {
+              const modal = transitionModalToExecution(overlay, title, 'Atualizando credencial...');
+              const safeTarget = String(target).replace(/'/g, "''");
+              const safeUser = username.replace(/'/g, "''");
+              const safePass = String(password || '').replace(/'/g, "''");
+              const result = await runPs(`
+                $out = (& cmdkey.exe "/add:${safeTarget}" "/user:${safeUser}" "/pass:${safePass}" 2>&1 | Out-String).Trim()
+                Write-Output $out
+                exit $LASTEXITCODE
+              `);
+
+              if (result && result.success) {
                 modal.setStatus(`Credencial para ${target} atualizada!`, true);
-                addToHistory(title, `cmdkey /edit:"${target}" /user:"${username}" /pass:*******`, true, icon);
+                addToHistory(title, `cmdkey /add:"${target}" /user:"${username}" /pass:*******`, true, icon);
               } else {
                 modal.setStatus('Erro ao atualizar credencial', false);
-                addToHistory(title, `cmdkey /edit:"${target}" ...`, false, icon);
+                addToHistory(title, `cmdkey /add:"${target}" ...`, false, icon);
               }
-              modal.setLog(result.output);
+              modal.setLog(result?.output || 'Falha ao atualizar credencial.');
             }, 'password', overlay);
           }, 'text', overlay);
         });
@@ -4017,51 +4186,67 @@ function attachToolButtonListeners() {
             return null;
           })
           .filter(item => {
-            if (!item) return false;
+            if (!item || !item.clean) return false;
             const systemPatterns = [
-              /^MicrosoftAccount:/i,
-              /^Virtualapp\/DidLogical/i,
-              /^WindowsLive:/i,
-              /^SSO_POP_/i,
+              /MicrosoftAccount:/i,
+              /Virtualapp\/DidLogical/i,
+              /WindowsLive:/i,
+              /SSO_POP_/i,
               /^LegacyGeneric:target=/i,
-              /^WorkplaceJoin/i,
+              /WorkplaceJoin/i,
+              /OneDrive|MicrosoftOffice|msteams|WindowsLive|LiveDeviceID/i,
               /^[0-9a-f]{8}-[0-9a-f]{4}/i
             ];
             return !systemPatterns.some(pattern => pattern.test(item.raw));
           });
 
         if (targets.length === 0) {
-          toast('warning', title, 'Nenhuma credencial encontrada para excluir.');
+          toast('warning', title, 'Nenhuma credencial de rede encontrada para excluir.');
           return;
         }
 
-        const options = targets.map(t => ({ label: t.clean, value: t.raw, primary: true }));
+        const options = targets.map(t => ({ label: t.clean, value: t.clean, primary: true }));
         options.push({ label: 'Cancelar', value: null, primary: false });
 
         showChoiceModal('Excluir Credencial', 'Selecione qual credencial deseja remover permanentemente:', options, async (target, overlay) => {
           if (!target) { overlay.remove(); return; }
-          
+          const confirmed = await showConfirmActionModal({
+            title: `Excluir Credencial "${target}"?`,
+            desc: `A credencial armazenada no Cofre do Windows para "${target}" será removida permanentemente.`,
+            warning: 'Você precisará informar novamente usuário e senha ao reconectar a este destino.',
+            confirmLabel: 'Excluir Credencial',
+            danger: true
+          });
+          if (!confirmed) { overlay.remove(); return; }
+
           const modal = transitionModalToExecution(overlay, title, `Removendo ${target}...`);
-          const result = await window.api.runCommand(`cmdkey /delete:"${target}"`);
-          
-          if (result.success) {
+          const safeTarget = String(target).replace(/'/g, "''");
+          const result = await runPs(`
+            $out = (& cmdkey.exe "/delete:${safeTarget}" 2>&1 | Out-String).Trim()
+            Write-Output $out
+            exit $LASTEXITCODE
+          `);
+
+          if (result && result.success) {
             modal.setStatus(`Credencial ${target} removida!`, true);
             addToHistory(title, `cmdkey /delete:"${target}"`, true, icon);
           } else {
             modal.setStatus('Erro ao remover credencial', false);
             addToHistory(title, `cmdkey /delete:"${target}"`, false, icon);
           }
-          modal.setLog(result.output);
+          modal.setLog(result?.output || 'Falha ao remover credencial.');
         });
         return;
       }
 
       if (special === 'ping-specific') {
+        const { showPingModal } = await import('./pingModal.js');
         showPingModal({ toast, addToHistory });
         return;
       }
 
       if (special === 'network-info' || (cmd && cmd.trim() === 'ipconfig /all')) {
+        const { showNetworkInfoModal } = await import('./networkInfoModal.js');
         showNetworkInfoModal({ toast, addToHistory });
         return;
       }
@@ -4072,6 +4257,7 @@ function attachToolButtonListeners() {
       }
 
       if (special === 'network-speed-test' || (cmd && cmd.trim() === 'NETWORK_SPEED_TEST')) {
+        const { showSpeedTestModal } = await import('./speedTestModal.js');
         showSpeedTestModal({ toast, addToHistory });
         return;
       }
@@ -4105,25 +4291,30 @@ public class MemClean {
 }
 '@
           Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
+          $trimmed = 0
           Get-Process | ForEach-Object {
-            try { [MemClean]::EmptyWorkingSet($_.Handle) | Out-Null } catch {}
+            try { if ($_.Handle -ne [IntPtr]::Zero -and [MemClean]::EmptyWorkingSet($_.Handle) -ne 0) { $trimmed++ } } catch {}
           }
           [System.GC]::Collect()
-          Start-Sleep -Milliseconds 500
+          Start-Sleep -Milliseconds 400
           $osAfter = Get-CimInstance Win32_OperatingSystem
           $freeAfter = [math]::Round($osAfter.FreePhysicalMemory / 1024, 0)
-          $freed = [math]::Max(15, ($freeAfter - $freeBefore))
+          $freed = [math]::Max(0, ($freeAfter - $freeBefore))
           [PSCustomObject]@{
             BeforeMB = $freeBefore
             AfterMB = $freeAfter
             FreedMB = $freed
-          }
-        `);
-        if (ramInfo) {
-          updateToast(tRam, 'success', 'Limpador Inteligente de RAM', `🟢 Memória otimizada! <strong>+${ramInfo.FreedMB} MB</strong> liberados (Livre agora: ${ramInfo.AfterMB} MB).`);
-          addToHistory('Limpador Inteligente de RAM (+' + ramInfo.FreedMB + ' MB)', 'SMART_RAM_CLEANER', true, 'cpu');
+            Trimmed = $trimmed
+          } | ConvertTo-Json -Compress
+        `, null);
+        if (ramInfo && typeof ramInfo.AfterMB === 'number') {
+          const msg = ramInfo.FreedMB > 0
+            ? `🟢 Memória otimizada! <strong>+${ramInfo.FreedMB} MB</strong> liberados (${ramInfo.Trimmed || 0} processos • Livre agora: ${ramInfo.AfterMB} MB).`
+            : `🟢 Working Sets verificados em ${ramInfo.Trimmed || 0} processos (${ramInfo.AfterMB} MB livres agora).`;
+          updateToast(tRam, 'success', 'Limpador Inteligente de RAM', msg);
+          addToHistory(`Limpador Inteligente de RAM (${ramInfo.FreedMB > 0 ? '+' + ramInfo.FreedMB + ' MB' : 'Otimizado'})`, 'SMART_RAM_CLEANER', true, 'cpu');
         } else {
-          updateToast(tRam, 'success', 'Limpador Inteligente de RAM', '🟢 Memória RAM otimizada com sucesso.');
+          updateToast(tRam, 'warning', 'Limpador Inteligente de RAM', '⚠ Otimização executada, mas não foi possível medir o ganho de memória.');
           addToHistory('Limpador Inteligente de RAM', 'SMART_RAM_CLEANER', true, 'cpu');
         }
         return;
@@ -4150,24 +4341,29 @@ public class MemClean {
       }
 
       if (special === 'toggle-hibernation' || cmd === 'TOGGLE_HIBERNATION') {
-        const choice = await showChoiceModal({
-          title: 'Alternar Hibernação (hiberfil.sys)',
-          message: 'Desativar a hibernação remove o arquivo oculto <strong>hiberfil.sys</strong> da raiz do disco C:, liberando imediatamente de <strong>4 GB a 16 GB</strong> de espaço em SSDs.',
-          icon: 'moon',
-          options: [
-            { id: 'off', label: 'Desativar Hibernação (Liberar Espaço no SSD)', icon: 'trash-2', primary: true },
-            { id: 'on', label: 'Reativar Hibernação e Inicialização Rápida', icon: 'rotate-ccw' }
-          ]
-        });
-        if (!choice) return;
-        const hibCmd = choice === 'off' ? 'powercfg -h off' : 'powercfg -h on';
-        const res = await window.api.runCommand(hibCmd);
-        if (res.success) {
-          toast('success', 'Hibernação', choice === 'off' ? '🟢 Hibernação desativada e espaço liberado no disco C:!' : '🟢 Hibernação reativada com sucesso.');
-          addToHistory(choice === 'off' ? 'Desativar Hibernação (Liberar GBs)' : 'Reativar Hibernação', hibCmd, true, 'moon');
-        } else {
-          toast('error', 'Hibernação', '❌ Erro ao alterar estado da hibernação.');
-        }
+        showChoiceModal(
+          'Gerenciar Hibernação (hiberfil.sys)',
+          'Desativar a hibernação remove o arquivo oculto hiberfil.sys da raiz do disco C:, liberando espaço no SSD (também desativa a Inicialização Rápida).',
+          [
+            { label: 'Desativar Hibernação (Liberar espaço no SSD)', value: 'off', primary: true },
+            { label: 'Reativar Hibernação e Inicialização Rápida', value: 'on', primary: false }
+          ],
+          async (choice, overlay) => {
+            overlay.remove();
+            if (!choice) return;
+            const hibCmd = choice === 'off' ? 'powercfg /h off' : 'powercfg /h on';
+            const tHib = toast('loading', 'Hibernação', choice === 'off' ? 'Desativando hibernação...' : 'Reativando hibernação...');
+            const res = await window.api.runCommand(hibCmd);
+            dismiss(tHib);
+            if (res && res.success) {
+              toast('success', 'Hibernação', choice === 'off' ? '🟢 Hibernação desativada e hiberfil.sys removido!' : '🟢 Hibernação reativada com sucesso.');
+              addToHistory(choice === 'off' ? 'Desativar Hibernação (Liberar GBs)' : 'Reativar Hibernação', hibCmd, true, 'moon');
+            } else {
+              toast('error', 'Hibernação', `❌ Não foi possível alterar a hibernação: ${escapeHtml(res?.output || 'Verifique permissões de Administrador ou suporte do hardware.')}`);
+              addToHistory(choice === 'off' ? 'Desativar Hibernação' : 'Reativar Hibernação', hibCmd, false, 'moon');
+            }
+          }
+        );
         return;
       }
 
@@ -4207,6 +4403,7 @@ public class MemClean {
       }
 
       if (special === 'driver-backup-modal' || cmd === 'DRIVER_BACKUP_MODAL' || (cmd && cmd.includes('Export-WindowsDriver')) || (title && title.includes('Backup') && title.includes('Drivers'))) {
+        const { showDriverBackupModal } = await import('./driverBackupModal.js');
         showDriverBackupModal({ toast, addToHistory });
         return;
       }
@@ -4245,6 +4442,381 @@ public class MemClean {
         return;
       }
 
+      if (special === 'clear-print-queue') {
+        const tSp = toast('loading', title, 'Parando spooler, limpando fila de impressão e reiniciando serviço...');
+        const spRes = await runPsJson(`
+          $removed = 0; $err = $null
+          try {
+            Stop-Service -Name Spooler -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 400
+            $dir = "$env:SystemRoot\\System32\\spool\\PRINTERS"
+            if (Test-Path -LiteralPath $dir) {
+              Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object {
+                try { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop; $removed++ } catch {}
+              }
+            }
+          } catch { $err = $_.Exception.Message }
+          finally {
+            try { Start-Service -Name Spooler -ErrorAction Stop } catch { if (-not $err) { $err = $_.Exception.Message } }
+          }
+          $st = (Get-Service -Name Spooler -ErrorAction SilentlyContinue).Status.ToString()
+          [PSCustomObject]@{ ok = ($st -eq 'Running' -and -not $err); removed = $removed; status = $st; err = $err } | ConvertTo-Json -Compress
+        `, { ok: false, removed: 0, status: 'Unknown', err: 'Falha ao comunicar com o Spooler.' });
+        dismiss(tSp);
+        if (spRes && spRes.ok) {
+          toast('success', title, `🟢 Fila limpa (${spRes.removed} arquivo(s) removido(s)) e serviço Spooler confirmado em execução.`);
+          addToHistory(title, 'Limpar fila de impressão (try/finally)', true, icon);
+        } else {
+          toast('error', title, `❌ Falha ao restaurar Spooler (status: ${escapeHtml(spRes?.status || 'desconhecido')}). ${escapeHtml(spRes?.err || '')}`);
+          addToHistory(title, 'Limpar fila de impressão', false, icon);
+        }
+        return;
+      }
+
+      if (special === 'fix-printer-0x11b') {
+        showChoiceModal(
+          'Erro de Impressora em Rede (0x0000011b / 0x00000709)',
+          'A correção define RpcAuthnLevelPrivacyEnabled = 0 (reduz a criptografia RPC do Spooler para compatibilidade com impressoras compartilhadas). Você também pode reverter para o padrão seguro (1).',
+          [
+            { label: 'Aplicar Correção de Compatibilidade (Valor = 0) e Reiniciar Spooler', value: 'apply', primary: true },
+            { label: 'Reverter para Padrão Seguro da Microsoft (Valor = 1)', value: 'revert', primary: false }
+          ],
+          async (choice, overlay) => {
+            overlay.remove();
+            if (!choice) return;
+            const val = choice === 'apply' ? 0 : 1;
+            const tFix = toast('loading', title, choice === 'apply' ? 'Aplicando correção RPC e reiniciando Spooler...' : 'Revertendo para padrão seguro e reiniciando Spooler...');
+            const res = await runPs(`
+              $ErrorActionPreference = 'Stop'
+              New-Item -Path 'HKLM:\\System\\CurrentControlSet\\Control\\Print' -Force | Out-Null
+              Set-ItemProperty -Path 'HKLM:\\System\\CurrentControlSet\\Control\\Print' -Name 'RpcAuthnLevelPrivacyEnabled' -Value ${val} -Type DWord -Force
+              Restart-Service -Name Spooler -Force -ErrorAction Stop
+              Write-Output "OK"
+            `);
+            dismiss(tFix);
+            if (res && res.success) {
+              toast('success', title, choice === 'apply'
+                ? '🟢 Correção 0x0000011b aplicada (RpcAuthnLevelPrivacyEnabled = 0) e Spooler reiniciado!'
+                : '🟢 Padrão seguro restaurado (RpcAuthnLevelPrivacyEnabled = 1) e Spooler reiniciado!');
+              addToHistory(title, `RpcAuthnLevelPrivacyEnabled = ${val}`, true, icon);
+            } else {
+              toast('error', title, `❌ Falha ao configurar registro/Spooler: ${escapeHtml(res?.output || 'Verifique privilégios de Administrador.')}`);
+              addToHistory(title, `RpcAuthnLevelPrivacyEnabled = ${val}`, false, icon);
+            }
+          }
+        );
+        return;
+      }
+
+      if (special === 'reset-windows-update') {
+        const confirmed = await showConfirmActionModal({
+          title: 'Resetar Cache do Windows Update?',
+          desc: 'Esta ação pausa temporariamente os serviços wuauserv, cryptSvc, bits e msiserver, renomeia SoftwareDistribution e catroot2 para .old e reinicia os serviços verificando o estado do serviço de criptografia.',
+          warning: 'Certifique-se de que não há uma atualização crítica do Windows sendo instalada neste exato momento.',
+          confirmLabel: 'Resetar Windows Update',
+          danger: false
+        });
+        if (!confirmed) return;
+
+        const tWu = toast('loading', title, 'Parando serviços, renomeando caches do Windows Update e restaurando serviços...');
+        const wuRes = await runPsJson(`
+          $err = $null
+          $notes = @()
+          try {
+            foreach ($s in @('wuauserv','cryptSvc','bits','msiserver')) {
+              Stop-Service -Name $s -Force -ErrorAction SilentlyContinue
+            }
+            Start-Sleep -Milliseconds 600
+            $sd = "$env:SystemRoot\\SoftwareDistribution"
+            $sdOld = "$env:SystemRoot\\SoftwareDistribution.old"
+            if (Test-Path -LiteralPath $sd) {
+              if (Test-Path -LiteralPath $sdOld) { Remove-Item -LiteralPath $sdOld -Recurse -Force -ErrorAction SilentlyContinue }
+              try { Rename-Item -LiteralPath $sd -NewName 'SoftwareDistribution.old' -Force -ErrorAction Stop; $notes += 'SoftwareDistribution renomeada' }
+              catch { $notes += 'SoftwareDistribution parcialmente em uso' }
+            }
+            $cr = "$env:SystemRoot\\System32\\catroot2"
+            $crOld = "$env:SystemRoot\\System32\\catroot2.old"
+            if (Test-Path -LiteralPath $cr) {
+              if (Test-Path -LiteralPath $crOld) { Remove-Item -LiteralPath $crOld -Recurse -Force -ErrorAction SilentlyContinue }
+              try { Rename-Item -LiteralPath $cr -NewName 'catroot2.old' -Force -ErrorAction Stop; $notes += 'catroot2 renomeada' }
+              catch { $notes += 'catroot2 em uso (mantida)' }
+            }
+          } catch {
+            $err = $_.Exception.Message
+          } finally {
+            foreach ($s in @('cryptSvc','bits','wuauserv')) {
+              Start-Service -Name $s -ErrorAction SilentlyContinue
+            }
+          }
+          $cryptStatus = (Get-Service -Name cryptSvc -ErrorAction SilentlyContinue).Status.ToString()
+          $wuStatus = (Get-Service -Name wuauserv -ErrorAction SilentlyContinue).Status.ToString()
+          [PSCustomObject]@{
+            ok = ($cryptStatus -eq 'Running' -and -not $err)
+            cryptStatus = $cryptStatus
+            wuStatus = $wuStatus
+            notes = ($notes -join '; ')
+            err = $err
+          } | ConvertTo-Json -Compress
+        `, { ok: false, cryptStatus: 'Unknown', wuStatus: 'Unknown', notes: '', err: 'Falha ao executar script.' }, { timeoutMs: 180000 });
+        dismiss(tWu);
+
+        if (wuRes && wuRes.ok) {
+          toast('success', title, `🟢 Windows Update redefinido (${escapeHtml(wuRes.notes || 'caches renovados')}). CryptSvc: ${wuRes.cryptStatus} • Update: ${wuRes.wuStatus}.`);
+          addToHistory(title, 'Reset Windows Update (try/finally)', true, icon);
+        } else {
+          toast('error', title, `❌ Atenção: CryptSvc=${escapeHtml(wuRes?.cryptStatus || '?')}, Update=${escapeHtml(wuRes?.wuStatus || '?')}. ${escapeHtml(wuRes?.err || '')}`);
+          addToHistory(title, 'Reset Windows Update', false, icon);
+        }
+        return;
+      }
+
+      if (special === 'high-performance-plan') {
+        const tPow = toast('loading', title, 'Verificando e ativando plano Alto Desempenho...');
+        const powRes = await runPsJson(`
+          $hpGuid = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+          $list = (powercfg /list 2>&1 | Out-String)
+          $targetGuid = $null
+          if ($list -match $hpGuid) {
+            $targetGuid = $hpGuid
+          } else {
+            $dup = (powercfg /duplicatescheme $hpGuid 2>&1 | Out-String)
+            if ($dup -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') {
+              $targetGuid = $Matches[1]
+            }
+          }
+          if (-not $targetGuid) {
+            $activeNow = (powercfg /getactivescheme 2>&1 | Out-String).Trim()
+            [PSCustomObject]@{ ok = $false; active = $activeNow; reason = 'Plano clássico Alto Desempenho indisponível neste dispositivo (comum em notebooks com Modern Standby S0).' } | ConvertTo-Json -Compress
+            exit 0
+          }
+          $actOut = (powercfg /setactive $targetGuid 2>&1 | Out-String)
+          $code = $LASTEXITCODE
+          $activeNow = (powercfg /getactivescheme 2>&1 | Out-String).Trim()
+          $ok = ($code -eq 0 -and $activeNow -match [regex]::Escape($targetGuid))
+          [PSCustomObject]@{ ok = [bool]$ok; guid = $targetGuid; active = $activeNow; reason = $actOut.Trim() } | ConvertTo-Json -Compress
+        `, { ok: false, active: '', reason: 'Falha ao consultar planos de energia.' });
+        dismiss(tPow);
+
+        if (powRes && powRes.ok) {
+          toast('success', title, `🟢 Plano Alto Desempenho ativado e confirmado! (${escapeHtml(powRes.guid)})`);
+          addToHistory(title, `powercfg /setactive ${powRes.guid}`, true, icon);
+        } else {
+          toast('warning', title, `⚠ Não foi possível ativar o plano clássico: ${escapeHtml(powRes?.reason || 'Restrição de hardware/Modern Standby.')}`);
+          addToHistory(title, 'Modo Alto Desempenho (Indisponível)', false, icon);
+        }
+        return;
+      }
+
+      if (special === 'chkdsk-wizard') {
+        showChoiceModal(
+          'CHKDSK — Verificar Integridade do Disco C:',
+          'Escolha o modo de verificação mais adequado. A verificação online (/scan) não exige reinicialização e é recomendada primeiro.',
+          [
+            { label: 'Verificação Online Rápida (chkdsk C: /scan) — Recomendado', value: 'scan', primary: true },
+            { label: 'Reparar Sistema de Arquivos no Próximo Boot (chkdsk C: /f)', value: 'fix', primary: false },
+            { label: 'Varredura Profunda de Setores no Boot (chkdsk C: /f /r — demorado)', value: 'deep', primary: false }
+          ],
+          async (mode, overlay) => {
+            overlay.remove();
+            if (!mode) return;
+            if (mode === 'deep') {
+              const okDeep = await showConfirmActionModal({
+                title: 'Agendar CHKDSK Profundo (/f /r)?',
+                desc: 'O comando chkdsk C: /f /r testa fisicamente cada setor do disco na próxima reinicialização.',
+                warning: 'Em discos grandes ou HDDs mecânicos, esta etapa pode levar várias horas antes de o Windows iniciar novamente — não desligue o computador durante o processo.',
+                confirmLabel: 'Agendar Verificação Profunda',
+                danger: true
+              });
+              if (!okDeep) return;
+            }
+            const chkCmd = mode === 'scan' ? 'chkdsk C: /scan' : (mode === 'fix' ? 'chkdsk C: /f' : 'chkdsk C: /f /r');
+            const tChk = toast('loading', title, mode === 'scan' ? 'Executando chkdsk C: /scan (online)...' : `Agendando ${chkCmd} para a próxima reinicialização...`);
+            const res = await window.api.runCommand(chkCmd, { timeoutMs: 900000 });
+            dismiss(tChk);
+            const out = (res && res.output) ? res.output : '';
+            const scheduled = /pr[oó]xima vez|next time the system restarts|agendad|scheduled/i.test(out);
+            if (res && res.success) {
+              showDetailsModal(title, out || 'Verificação concluída sem erros.', 'Verificação CHKDSK concluída', chkCmd, icon);
+              addToHistory(title, chkCmd, true, icon);
+            } else if (scheduled) {
+              toast('warning', title, `🟡 ${chkCmd} agendado com sucesso para a próxima reinicialização do Windows.`);
+              addToHistory(title, `${chkCmd} (Agendado no boot)`, true, icon);
+            } else {
+              toast('error', title, `❌ Falha ao executar ${chkCmd}: ${escapeHtml(out.slice(0, 220) || 'Verifique privilégios de Administrador.')}`);
+              addToHistory(title, chkCmd, false, icon);
+            }
+          }
+        );
+        return;
+      }
+
+      if (special === 'clear-net-creds') {
+        const confirmed = await showConfirmActionModal({
+          title: 'Limpar Credenciais de Rede Armazenadas?',
+          desc: 'Remove senhas salvas de compartilhamentos SMB, servidores e conexões RDP do Cofre de Credenciais do Windows.',
+          warning: 'Contas Microsoft, OneDrive, Office, WorkplaceJoin e tokens internos do sistema serão preservados automaticamente. Ainda assim, você precisará redigitar senhas de servidores/pastas de rede.',
+          confirmLabel: 'Limpar Credenciais de Rede',
+          danger: true
+        });
+        if (!confirmed) return;
+
+        const tCred = toast('loading', title, 'Auditando e removendo credenciais de rede...');
+        const cRes = await runPsJson(`
+          $lines = & cmdkey.exe /list 2>&1
+          $removed = 0; $failed = 0; $preserved = 0
+          foreach ($line in $lines) {
+            if ($line -match '^\s*(Target|Destino):\s*(.+)$') {
+              $raw = $Matches[2].Trim()
+              if ($raw -match '(?i)MicrosoftAccount:|Virtualapp/DidLogical|WindowsLive:|SSO_POP_|^LegacyGeneric:target=|WorkplaceJoin|OneDrive|MicrosoftOffice|msteams|LiveDeviceID|^[0-9a-f]{8}-[0-9a-f]{4}') {
+                $preserved++
+                continue
+              }
+              $clean = if ($raw -match '(?i)target=(.+)$') { $Matches[1].Trim() } else { $raw }
+              if (-not $clean) { continue }
+              & cmdkey.exe "/delete:$clean" *> $null
+              if ($LASTEXITCODE -eq 0) { $removed++ } else { $failed++ }
+            }
+          }
+          [PSCustomObject]@{ removed = $removed; failed = $failed; preserved = $preserved } | ConvertTo-Json -Compress
+        `, { removed: 0, failed: 0, preserved: 0 });
+        dismiss(tCred);
+
+        if (cRes.removed > 0) {
+          toast('success', title, `🟢 ${cRes.removed} credencial(is) de rede removida(s) (${cRes.preserved} de sistema preservada(s)${cRes.failed > 0 ? `, ${cRes.failed} falharam` : ''}).`);
+          addToHistory(title, `${cRes.removed} credencial(is) removida(s)`, true, icon);
+        } else if (cRes.failed > 0) {
+          toast('error', title, `❌ Não foi possível remover ${cRes.failed} credencial(is) de rede.`);
+          addToHistory(title, 'Falha ao limpar credenciais', false, icon);
+        } else {
+          toast('info', title, `ℹ Nenhuma credencial de rede personalizada encontrada (${cRes.preserved} credencial(is) do sistema preservadas).`);
+          addToHistory(title, 'Nenhuma credencial removida', true, icon);
+        }
+        return;
+      }
+
+      if (special === 'reboot-30s') {
+        const confirmed = await showConfirmActionModal({
+          title: 'Agendar Reinicialização em 30 Segundos?',
+          desc: 'O computador será reiniciado em 30 segundos.',
+          warning: 'Salve todos os arquivos abertos antes de confirmar. Você poderá cancelar clicando em "Cancelar Reinício" (shutdown /a).',
+          confirmLabel: 'Reiniciar em 30s',
+          danger: true
+        });
+        if (!confirmed) return;
+
+        const rCmd = 'shutdown /r /t 30 /c "Reiniciando via ThunderTools"';
+        const res = await window.api.runCommand(rCmd);
+        if (res && res.success) {
+          toast('warning', title, '🟡 Reinicialização agendada para 30 segundos! Clique em "Cancelar Reinício" se desejar abortar.');
+          addToHistory(title, rCmd, true, icon);
+        } else {
+          toast('error', title, `❌ Não foi possível agendar reinicialização: ${escapeHtml(res?.output || 'Verifique se já existe um desligamento agendado.')}`);
+          addToHistory(title, rCmd, false, icon);
+        }
+        return;
+      }
+
+      if (special === 'clean-temp-safe') {
+        const tTmp = toast('loading', title, 'Limpando arquivos temporários (%TEMP% e Windows\\Temp) com proteção contra symlinks...');
+        const tmpRes = await runPsJson(`
+          $removed = 0; $skipped = 0; $bytes = 0L
+          function Clean-SafeTemp([string]$dirPath) {
+            if ([string]::IsNullOrWhiteSpace($dirPath)) { return }
+            $norm = [System.IO.Path]::GetFullPath($dirPath).TrimEnd('\\')
+            if ($norm.Length -le 3 -or $norm -match '^[A-Za-z]:\\\\(Windows|Windows\\\\System32|Users|Program Files)$') { return }
+            if (-not (Test-Path -LiteralPath $norm)) { return }
+            $ri = Get-Item -LiteralPath $norm -Force -ErrorAction SilentlyContinue
+            if (-not $ri -or ($ri.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+            Get-ChildItem -LiteralPath $norm -Force -ErrorAction SilentlyContinue | ForEach-Object {
+              if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { $script:skipped++; return }
+              if ($_.PSIsContainer) {
+                Clean-SafeTemp $_.FullName
+                try {
+                  if (-not (Get-ChildItem -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue)) {
+                    Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop
+                  }
+                } catch {}
+              } else {
+                $sz = $_.Length
+                try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop; $script:removed++; $script:bytes += $sz } catch { $script:skipped++ }
+              }
+            }
+          }
+          $dirs = @($env:TEMP, "$env:SystemRoot\\Temp")
+          foreach ($d in ($dirs | Where-Object { $_ } | Select-Object -Unique)) { Clean-SafeTemp $d }
+          [PSCustomObject]@{ removed = $removed; skipped = $skipped; mb = [math]::Round($bytes / 1MB, 1) } | ConvertTo-Json -Compress
+        `, { removed: 0, skipped: 0, mb: 0 });
+        dismiss(tTmp);
+        toast('success', title, `🟢 Limpeza segura concluída! ${tmpRes.mb} MB liberados (${tmpRes.removed} arquivo(s) removido(s)${tmpRes.skipped > 0 ? ` • ${tmpRes.skipped} em uso ignorados` : ''}). Pasta Prefetch preservada.`);
+        addToHistory(title, `${tmpRes.mb} MB liberados (${tmpRes.removed} arq.)`, true, icon);
+        return;
+      }
+
+      if (special === 'repair-icon-cache') {
+        const tIcon = toast('loading', title, 'Reconstruindo cache de ícones e reiniciando o Windows Explorer...');
+        const iconRes = await runPsJson(`
+          $removed = 0; $err = $null
+          try {
+            Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 600
+            $targets = @(
+              "$env:LOCALAPPDATA\\IconCache.db",
+              "$env:LOCALAPPDATA\\Microsoft\\Windows\\Explorer\\iconcache*",
+              "$env:LOCALAPPDATA\\Microsoft\\Windows\\Explorer\\thumbcache*"
+            )
+            foreach ($pat in $targets) {
+              Get-Item -Path $pat -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer } | ForEach-Object {
+                try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop; $removed++ } catch {}
+              }
+            }
+          } catch { $err = $_.Exception.Message }
+          finally {
+            Start-Sleep -Milliseconds 300
+            if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) {
+              Start-Process explorer.exe
+              Start-Sleep -Milliseconds 500
+            }
+          }
+          $running = [bool](Get-Process -Name explorer -ErrorAction SilentlyContinue)
+          [PSCustomObject]@{ ok = $running; removed = $removed; err = $err } | ConvertTo-Json -Compress
+        `, { ok: false, removed: 0, err: 'Falha ao executar script.' });
+        dismiss(tIcon);
+
+        if (iconRes && iconRes.ok) {
+          toast('success', title, `🟢 Cache de ícones/miniaturas limpo (${iconRes.removed} arquivo(s)) e Windows Explorer reiniciado!`);
+          addToHistory(title, 'Cache de ícones reconstruído', true, icon);
+        } else {
+          toast('error', title, `❌ Falha ao verificar reinício do explorer.exe. ${escapeHtml(iconRes?.err || '')}`);
+          addToHistory(title, 'Reparar cache de ícones', false, icon);
+        }
+        return;
+      }
+
+      const steps = getSteps(cmd)
+      const longService = isLongServiceCommand(cmd)
+      const normalizedCmd = String(cmd || '').trim().toLowerCase()
+
+      if (longService) {
+        const runningServiceWin = document.querySelector('.service-progress-window.running')
+        if (runningServiceWin) {
+          const runningCmd = (runningServiceWin.dataset.cmd || '').trim().toLowerCase()
+          if (runningCmd && runningCmd === normalizedCmd) {
+            runningServiceWin.classList.remove('minimized')
+            runningServiceWin.classList.add('expanded')
+            const toggleBtn = runningServiceWin.querySelector('.service-progress-toggle')
+            if (toggleBtn) {
+              toggleBtn.title = 'Ocultar'
+              toggleBtn.innerHTML = '<i data-lucide="minimize-2"></i>'
+              createLucideIcons()
+            }
+            toast('info', title, 'Este serviço já está em execução na janela de progresso.')
+          } else {
+            toast('warning', title, 'Já existe outro serviço em andamento. Aguarde a conclusão ou cancele-o antes de iniciar um novo.')
+          }
+          return
+        }
+      }
+
       if (btn.tagName === 'BUTTON') btn.disabled = true
       btn.style.pointerEvents = 'none'
       btn.style.opacity = '0.6'
@@ -4252,10 +4824,8 @@ public class MemClean {
       isCommandRunning = true;
       updateGlobalCancelButtonState();
 
-      const steps = getSteps(cmd)
-      const longService = isLongServiceCommand(cmd)
       const trackingId = longService ? `cmd-${Date.now()}-${Math.random().toString(16).slice(2)}` : null
-      const serviceWindow = longService ? createServiceProgressWindow(title, steps[0]) : null
+      const serviceWindow = longService ? createServiceProgressWindow(title, steps[0], cmd) : null
       const t = longService ? null : toast('loading', title, steps[0])
       let simulatedPercent = 0
       let hasRealProgress = false
@@ -4355,25 +4925,54 @@ public class MemClean {
           return
         }
 
+        if (result.blocked) {
+          const blockedMsg = result.output || 'Comando bloqueado pela política de segurança do ThunderTools.';
+          if (serviceWindow) {
+            serviceWindow.finish(false, blockedMsg);
+          } else if (t && t.parentNode) {
+            updateToast(t, 'error', title, `⛔ ${escapeHtml(blockedMsg)}`);
+          } else {
+            toast('error', title, `⛔ ${escapeHtml(blockedMsg)}`);
+          }
+          addToHistory(title, cmd, false, icon);
+          try {
+            window.dispatchEvent(new CustomEvent('tt:command-completed', {
+              detail: { cmd, title, success: false, cancelled: false, blocked: true }
+            }));
+          } catch (_) {}
+          return;
+        }
+
         const parsed = parseOutput(cmd, result.output)
-        const forceSuccess = parsed.type === 'success' && parsed.msg !== '🟢 Operação concluída'
+        // Nunca converter falha real (exit code != 0) em sucesso verde genérico.
+        // Exceção estrita: CHKDSK agendado para o próximo boot (retorna exit != 0 com mensagem informativa).
+        const isChkdskScheduled = /\bchkdsk\b/i.test(cmd) && /pr[oó]xima vez|next time the system restarts|agendad|scheduled/i.test(result.output || '');
         const isGeneric = parsed.msg === '🟢 Operação concluída'
-        const statusMsg = isGeneric ? `Erro na execução: ${result.output || 'O comando não retornou detalhes.'}` : parsed.msg.replace(/<[^>]*>/g, ' ')
+        const statusType = isChkdskScheduled ? 'warning' : 'error'
+        const statusMsg = isChkdskScheduled
+          ? '🟡 Verificação de disco agendada para a próxima reinicialização do Windows.'
+          : (isGeneric || parsed.type === 'success'
+            ? `Erro na execução: ${(result.output || 'O comando retornou código de erro sem detalhes.').trim()}`
+            : parsed.msg.replace(/<[^>]*>/g, ' '))
+        const toastHtml = isChkdskScheduled
+          ? statusMsg
+          : (isGeneric || parsed.type === 'success'
+            ? `❌ Erro na execução:<br><small>${escapeHtml((result.output || 'O comando retornou código de erro sem detalhes.').trim())}</small>`
+            : parsed.msg)
 
         if (serviceWindow) {
-          serviceWindow.finish(forceSuccess, forceSuccess ? parsed.msg.replace(/<[^>]*>/g, ' ') : statusMsg)
+          serviceWindow.finish(isChkdskScheduled, statusMsg)
         } else {
           if (t && t.parentNode) {
-            updateToast(t, forceSuccess ? 'success' : 'error', title, isGeneric ? `❌ Erro na execução:<br><small>${result.output || 'O comando não retornou detalhes.'}</small>` : parsed.msg);
+            updateToast(t, statusType, title, toastHtml);
           } else {
-            // Se o toast original foi fechado/cancelado, mostra o erro em um novo
-            toast(forceSuccess ? 'success' : 'error', title, isGeneric ? `❌ Erro na execução:<br><small>${result.output || 'O comando não retornou detalhes.'}</small>` : parsed.msg);
+            toast(statusType, title, toastHtml);
           }
         }
-        addToHistory(title, cmd, forceSuccess, icon);
+        addToHistory(title, cmd, isChkdskScheduled, icon);
         try {
           window.dispatchEvent(new CustomEvent('tt:command-completed', {
-            detail: { cmd, title, success: forceSuccess, cancelled: false }
+            detail: { cmd, title, success: isChkdskScheduled, cancelled: false }
           }));
         } catch (_) {}
       }
@@ -4383,23 +4982,86 @@ public class MemClean {
   updateFavoriteButtons()
 }
 
+// Hidrata imediatamente apenas os ícones visíveis na abertura (< 5ms) e anexa listeners sem varrer o DOM 185x
+hydrateVisibleIcons()
 attachToolButtonListeners()
+scheduleIdleTabIconHydration()
+
+// Inicializa o indicador/botão de privilégios de Administrador no cabeçalho
+async function initAdminStatusButton() {
+  const btn = document.getElementById('admin-status-btn');
+  if (!btn || !window.api || typeof window.api.getAdminStatus !== 'function') return;
+
+  try {
+    const status = await window.api.getAdminStatus();
+    if (!status) return;
+
+    if (status.isAdmin) {
+      btn.classList.remove('needs-admin');
+      btn.classList.add('is-admin');
+      btn.setAttribute('aria-disabled', 'true');
+      btn.title = 'Executando com privilégios de Administrador';
+      btn.innerHTML = '<i data-lucide="shield-check" style="width:13px;height:13px;"></i><span>Admin</span>';
+      btn.style.display = 'inline-flex';
+      createLucideIcons(btn);
+      return;
+    }
+
+    const renderNeedsAdmin = () => {
+      btn.disabled = false;
+      btn.classList.remove('is-admin');
+      btn.classList.add('needs-admin');
+      btn.removeAttribute('aria-disabled');
+      btn.title = 'Clique para reiniciar o ThunderTools com privilégios de Administrador';
+      btn.innerHTML = '<i data-lucide="shield-alert" style="width:13px;height:13px;"></i><span>Executar como Admin</span>';
+      btn.style.display = 'inline-flex';
+      createLucideIcons(btn);
+    };
+
+    renderNeedsAdmin();
+
+    btn.addEventListener('click', async () => {
+      if (btn.disabled || typeof window.api.relaunchAsAdmin !== 'function') return;
+      btn.disabled = true;
+      btn.innerHTML = '<i data-lucide="loader-2" style="width:13px;height:13px;animation:spin 1s linear infinite;"></i><span>Elevando...</span>';
+      createLucideIcons(btn);
+
+      try {
+        const res = await window.api.relaunchAsAdmin();
+        if (res && res.success) {
+          return;
+        }
+        renderNeedsAdmin();
+        if (res && res.cancelled) {
+          toast('warning', 'Privilégios de Administrador', 'A solicitação de permissão (UAC) foi cancelada.');
+        } else if (!res || !res.busy) {
+          toast('error', 'Falha ao Elevar Privilégios', escapeHtml(res?.error || 'Não foi possível reiniciar o ThunderTools como Administrador.'));
+        }
+      } catch (err) {
+        renderNeedsAdmin();
+        toast('error', 'Falha ao Elevar Privilégios', escapeHtml(err?.message || 'Não foi possível reiniciar o ThunderTools como Administrador.'));
+      }
+    });
+  } catch (_) {}
+}
 
 // Inicializa a regex de usuários internos e, em seguida, o estado do botão de cancelar
-// Garante que a regex esteja pronta antes de qualquer interação do usuário.
 async function initializeApp() {
   await initializeInternalWindowsUsersRegex();
   updateGlobalCancelButtonState();
+  initAdminStatusButton();
 }
 initializeApp();
 
-// Inicializa Dashboard Controller e Recursos Pro uma única vez
+// Inicializa Dashboard Controller e Recursos Pro uma única vez (escalonando tarefas pesadas)
 function bootProFeatures() {
   initDashboardController({ toast, addToHistory });
   initGlobalSearch();
-  initHardwareSummaryStrip();
-  initProgramsBatchController({ toast, addToHistory });
-  initAiDiagnosticsTab({ toast, addToHistory, showServiceOrderModal });
+
+  // Escala o resumo de hardware para não competir com a primeira pintura da janela
+  setTimeout(() => {
+    initHardwareSummaryStrip();
+  }, 350);
 
   const smartCareBtn = document.getElementById('btn-smart-care');
   if (smartCareBtn) {

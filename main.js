@@ -1,21 +1,30 @@
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron')
+const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage } = require('electron')
 const path = require('path')
-const { exec, execFile, spawn, execSync } = require('child_process')
+const { exec, execFile, spawn } = require('child_process')
 const os = require('os')
 const fs = require('fs')
-const si = require('systeminformation')
 const https = require('https')
 const { createTelemetry } = require('./telemetry')
-const { buildServiceOrderHtmlReport } = require('./serviceOrderReport')
-const { checkInternetConnection, fetchSystemLogSnippet, runGeminiDiagnosticAnalysis } = require('./geminiService')
+
+// Carregamento sob demanda (lazy) de módulos pesados que não são necessários no boot
+let _serviceOrderReport = null
+function getServiceOrderReport() {
+  if (!_serviceOrderReport) _serviceOrderReport = require('./serviceOrderReport')
+  return _serviceOrderReport
+}
+let _geminiService = null
+function getGeminiService() {
+  if (!_geminiService) _geminiService = require('./geminiService')
+  return _geminiService
+}
 
 app.commandLine.appendSwitch('no-sandbox')
 
-let currentProcess = null
-let lastCpuStats = getSystemCpuInfo()
+const activeCommandProcesses = new Set()
 let mainWindow = null
-let statsInterval = null
-let isCancelling = false
+let splashWindow = null
+let splashShownAt = 0
+let activeTelemetry = null
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
 
 // BLOCKED_LOCAL_USERS agora contém apenas contas que não devem ser listadas de forma alguma
@@ -91,23 +100,43 @@ function decodeCP850(buf) {
   return res;
 }
 
+function cleanClixml(text) {
+  if (!text || typeof text !== 'string') return text || '';
+  if (!text.includes('#< CLIXML')) return text;
+
+  const errorMatches = text.match(/<S S="Error">([\s\S]*?)<\/S>/gi);
+  if (errorMatches && errorMatches.length) {
+    return errorMatches.map(m => {
+      return m.replace(/<\/?S[^>]*>/gi, '')
+              .replace(/_x000D__x000A_/g, '\n')
+              .replace(/_x000A_/g, '\n')
+              .replace(/_x000D_/g, '\r')
+              .replace(/&lt;/g, '<')
+              .replace(/&gt;/g, '>')
+              .replace(/&amp;/g, '&');
+    }).join('').trim();
+  }
+
+  return text.replace(/#< CLIXML[\s\S]*?<\/Objs>/gi, '').trim();
+}
+
 function decodeTerminalOutput(bufferOrString) {
   if (!bufferOrString) return '';
   if (typeof bufferOrString === 'string') {
-    return cleanMojibake(bufferOrString);
+    return cleanMojibake(cleanClixml(bufferOrString));
   }
   const buf = Buffer.isBuffer(bufferOrString) ? bufferOrString : Buffer.from(bufferOrString);
   if (buf.length === 0) return '';
 
   try {
     const utf8Str = new TextDecoder('utf-8', { fatal: true }).decode(buf);
-    return cleanMojibake(utf8Str);
+    return cleanMojibake(cleanClixml(utf8Str));
   } catch (_) {
-    return cleanMojibake(decodeCP850(buf));
+    return cleanMojibake(cleanClixml(decodeCP850(buf)));
   }
 }
 
-function runPowerShellScript(script) {
+function runPowerShellScript(script, timeoutMs = 30000) {
   return new Promise((resolve) => {
     const normalizedScript = `
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -115,10 +144,10 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 ${script}
 `
     const encoded = Buffer.from(normalizedScript, 'utf16le').toString('base64')
-    execFile(
+    const child = execFile(
       'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
-      { encoding: 'buffer', windowsHide: true },
+      ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+      { encoding: 'buffer', windowsHide: true, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
       (error, stdoutBuf, stderrBuf) => {
         const outText = decodeTerminalOutput(stdoutBuf);
         const errText = decodeTerminalOutput(stderrBuf);
@@ -130,6 +159,7 @@ ${script}
         resolve({ success: true, output: outText.replace(/^\ufeff/, '').replace(/\0/g, '').trim() })
       }
     )
+    try { if (child && child.stdin) child.stdin.end() } catch (_) {}
   })
 }
 
@@ -138,11 +168,15 @@ function escapePowerShellSingleQuoted(value) {
   return String(value).replace(/'/g, "''")
 }
 
+let _logFilePath = null
 function writeAppLog(message) {
   try {
-    const logDir = path.join(app.getPath('userData'), 'logs')
-    fs.mkdirSync(logDir, { recursive: true })
-    fs.appendFileSync(path.join(logDir, 'main.log'), `[${new Date().toISOString()}] ${message}\n`)
+    if (!_logFilePath) {
+      const logDir = path.join(app.getPath('userData'), 'logs')
+      fs.mkdirSync(logDir, { recursive: true })
+      _logFilePath = path.join(logDir, 'main.log')
+    }
+    fs.appendFile(_logFilePath, `[${new Date().toISOString()}] ${message}\n`, () => {})
   } catch {
     // Logging must never crash the app.
   }
@@ -227,22 +261,80 @@ function showStartupError(title, details) {
   }
 }
 
-function getSystemCpuInfo() {
-  const cpus = os.cpus()
-  let idle = 0
-  let total = 0
-  cpus.forEach(cpu => {
-    for (let type in cpu.times) {
-      total += cpu.times[type]
+function closeSplashWindow() {
+  if (!splashWindow || splashWindow.isDestroyed()) {
+    splashWindow = null
+    return
+  }
+  try {
+    splashWindow.close()
+  } catch (_) {
+    try { splashWindow.destroy() } catch (__) {}
+  }
+  splashWindow = null
+}
+
+function updateSplashStatus(text, pct) {
+  if (!splashWindow || splashWindow.isDestroyed() || !splashWindow.webContents || splashWindow.webContents.isDestroyed()) return
+  try {
+    splashWindow.webContents.executeJavaScript(
+      `window.setSplashStatus && window.setSplashStatus(${JSON.stringify(text)}, ${Number(pct)});`
+    ).catch(() => {})
+  } catch (_) {}
+}
+
+function createSplashWindow() {
+  if (splashWindow && !splashWindow.isDestroyed()) return
+  splashShownAt = 0
+  splashWindow = new BrowserWindow({
+    width: 488,
+    height: 316,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    center: true,
+    show: false,
+    alwaysOnTop: false,
+    skipTaskbar: false,
+    title: 'ThunderTools',
+    icon: path.join(__dirname, 'icon.ico'),
+    backgroundColor: '#00000000',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false
     }
-    idle += cpu.times.idle
   })
-  return { idle, total }
+
+  splashWindow.once('ready-to-show', () => {
+    if (!splashWindow || splashWindow.isDestroyed()) return
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      closeSplashWindow()
+      return
+    }
+    splashShownAt = Date.now()
+    splashWindow.show()
+    const version = app.getVersion()
+    splashWindow.webContents.executeJavaScript(
+      `window.setSplashVersion && window.setSplashVersion(${JSON.stringify(version)});`
+    ).catch(() => {})
+  })
+
+  splashWindow.on('closed', () => {
+    splashWindow = null
+  })
+
+  splashWindow.loadFile(path.join(__dirname, 'splash.html')).catch(() => {
+    closeSplashWindow()
+  })
 }
 
 function createWindow() {
   writeAppLog('Creating main window')
-  
+  createSplashWindow()
+
   // 1. Configuração inicial da janela
   mainWindow = new BrowserWindow({
     width: 1200, 
@@ -265,20 +357,47 @@ function createWindow() {
     
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true
+      contextIsolation: true,
+      nodeIntegration: false
     }
   })
 
-  // 2. Comandos de tela cheia
-  mainWindow.maximize(); 
-
   mainWindow.setMenuBarVisibility(false)
-  
-  mainWindow.once('ready-to-show', () => {
-    writeAppLog('Main window ready to show')
-    if (mainWindow && !mainWindow.isDestroyed()) {
+
+  let mainRevealScheduled = false
+  const splashSafetyTimer = setTimeout(() => {
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      closeSplashWindow()
+    }
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      mainWindow.maximize()
       mainWindow.show()
     }
+  }, 12000)
+
+  const revealMainWindow = () => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isVisible() || mainRevealScheduled) return
+    mainRevealScheduled = true
+    updateSplashStatus('Interface pronta! Abrindo painel...', 100)
+    const elapsed = splashShownAt > 0 ? (Date.now() - splashShownAt) : 650
+    const delayMs = splashShownAt > 0 ? Math.max(120, 650 - elapsed) : 0
+    setTimeout(() => {
+      clearTimeout(splashSafetyTimer)
+      if (!mainWindow || mainWindow.isDestroyed()) {
+        closeSplashWindow()
+        return
+      }
+      if (!mainWindow.isVisible()) {
+        mainWindow.maximize()
+        mainWindow.show()
+      }
+      closeSplashWindow()
+    }, delayMs)
+  }
+
+  mainWindow.once('ready-to-show', () => {
+    writeAppLog('Main window ready to show')
+    revealMainWindow()
   })
   
   
@@ -287,18 +406,18 @@ function createWindow() {
   })
   mainWindow.on('closed', () => {
     writeAppLog('Main window closed')
+    clearTimeout(splashSafetyTimer)
+    closeSplashWindow()
     mainWindow = null
-    if (statsInterval) {
-      clearInterval(statsInterval)
-      statsInterval = null
-    }
   })
   mainWindow.webContents.on('render-process-gone', (_, details) => {
     writeAppLog(`Renderer process gone: ${JSON.stringify(details)}`)
+    closeSplashWindow()
     showStartupError('A interface parou de responder', JSON.stringify(details, null, 2))
   })
   mainWindow.webContents.on('preload-error', (_, preloadPath, error) => {
     writeAppLog(`Preload failed ${preloadPath}: ${error.stack || error.message}`)
+    closeSplashWindow()
     showStartupError('Falha ao carregar o preload', error.stack || error.message)
   })
   mainWindow.webContents.on('console-message', (_, level, message, line, sourceId) => {
@@ -307,6 +426,7 @@ function createWindow() {
   mainWindow.webContents.on('did-fail-load', (_, errorCode, errorDescription, validatedURL) => {
     writeAppLog(`Failed to load ${validatedURL}: ${errorCode} ${errorDescription}`)
     if (validatedURL.startsWith('file:')) {
+      closeSplashWindow()
       showStartupError('Falha ao carregar a interface', `${errorCode} ${errorDescription}`)
     }
   })
@@ -315,12 +435,11 @@ function createWindow() {
     getWindow: () => mainWindow,
     log: writeAppLog
   });
+  activeTelemetry = telemetry;
 
   mainWindow.webContents.on('did-finish-load', () => {
     writeAppLog('Renderer finished loading index.html')
-    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
-      mainWindow.show()
-    }
+    revealMainWindow()
     telemetry.onRendererReady();
   })
   mainWindow.loadFile(path.join(__dirname, 'index.html')).catch((error) => {
@@ -328,11 +447,19 @@ function createWindow() {
   })
 
   mainWindow.once('closed', () => {
+    activeTelemetry = null;
     if (telemetry) {
       telemetry.stop();
     }
   });
 }
+
+ipcMain.handle('install-thermal-driver', async () => {
+  if (activeTelemetry && typeof activeTelemetry.installThermalDriver === 'function') {
+    return await activeTelemetry.installThermalDriver()
+  }
+  return { success: false, error: 'Serviço de telemetria não inicializado' }
+})
 
 process.on('uncaughtException', (error) => {
   writeAppLog(`Uncaught exception: ${error.stack || error.message}`)
@@ -342,17 +469,179 @@ process.on('unhandledRejection', (reason) => {
   writeAppLog(`Unhandled rejection: ${reason?.stack || reason}`)
 })
 
-function checkAdminPrivileges() {
-  if (process.platform === 'win32') {
-    try {
-      execSync('net session', { stdio: 'ignore' })
-      return true
-    } catch (e) {
-      return false
-    }
+let _cachedAdminPrivilege = null
+function checkAdminPrivilegesAsync() {
+  if (_cachedAdminPrivilege !== null) return Promise.resolve(_cachedAdminPrivilege)
+  if (process.platform !== 'win32') {
+    _cachedAdminPrivilege = true
+    return Promise.resolve(true)
   }
-  return true
+  return new Promise((resolve) => {
+    execFile('net.exe', ['session'], { windowsHide: true, timeout: 2500 }, (err) => {
+      if (!err) {
+        _cachedAdminPrivilege = true
+        resolve(true)
+        return
+      }
+      // Fallback caso o serviço Servidor (LanmanServer) esteja parado no Windows
+      execFile('fltmc.exe', [], { windowsHide: true, timeout: 2500 }, (fltErr) => {
+        _cachedAdminPrivilege = !fltErr
+        resolve(!fltErr)
+      })
+    })
+  })
 }
+
+function quoteWindowsArg(arg) {
+  const s = String(arg)
+  return '"' + s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1') + '"'
+}
+
+let isElevatingToAdmin = false
+async function relaunchAsAdministrator() {
+  if (isElevatingToAdmin) {
+    return { success: false, busy: true }
+  }
+  if (process.platform !== 'win32') {
+    return { success: false, error: 'Elevação de privilégios disponível apenas no Windows.' }
+  }
+
+  const alreadyAdmin = await checkAdminPrivilegesAsync()
+  if (alreadyAdmin) {
+    return { success: true, alreadyAdmin: true }
+  }
+
+  isElevatingToAdmin = true
+
+  let targetExe = process.execPath
+  let workingDir = process.cwd()
+  let launchArgs = []
+
+  if (app.isPackaged) {
+    const portableExe = process.env.PORTABLE_EXECUTABLE_FILE
+    if (portableExe && fs.existsSync(portableExe)) {
+      targetExe = portableExe
+      workingDir = path.dirname(portableExe)
+    } else {
+      targetExe = process.execPath
+      workingDir = path.dirname(process.execPath)
+    }
+    launchArgs = process.argv.slice(1).filter(a => a && a !== '--relaunch-as-admin')
+  } else {
+    const appPath = app.getAppPath()
+    targetExe = process.execPath
+    workingDir = appPath
+    const resolvedAppPath = path.resolve(appPath).toLowerCase()
+    const extraArgs = process.argv.slice(2).filter((a) => {
+      if (!a || a === '.' || a === '--relaunch-as-admin') return false
+      try {
+        return path.resolve(a).toLowerCase() !== resolvedAppPath
+      } catch (_) {
+        return true
+      }
+    })
+    launchArgs = [appPath, ...extraArgs]
+  }
+
+  const argString = launchArgs.map(quoteWindowsArg).join(' ')
+  const psLines = [
+    "$ErrorActionPreference = 'Stop'",
+    'Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue',
+    'try {',
+    '  $params = @{',
+    `    FilePath = '${escapePowerShellSingleQuoted(targetExe)}'`,
+    `    WorkingDirectory = '${escapePowerShellSingleQuoted(workingDir)}'`,
+    "    Verb = 'RunAs'",
+    '  }',
+    ...(argString ? [`  $params.ArgumentList = '${escapePowerShellSingleQuoted(argString)}'`] : []),
+    '  Start-Process @params',
+    '  exit 0',
+    '} catch {',
+    '  $ex = $_.Exception',
+    '  $nativeCode = 0',
+    "  if ($ex -and $ex.PSObject.Properties['NativeErrorCode']) {",
+    '    $nativeCode = [int]$ex.NativeErrorCode',
+    "  } elseif ($ex -and $ex.InnerException -and $ex.InnerException.PSObject.Properties['NativeErrorCode']) {",
+    '    $nativeCode = [int]$ex.InnerException.NativeErrorCode',
+    '  }',
+    "  if ($nativeCode -eq 1223 -or ($ex -and $ex.Message -match 'canceled by the user|cancelada pelo usu')) {",
+    "    Write-Output 'UAC_CANCELLED'",
+    '    exit 1223',
+    '  }',
+    '  Write-Error ($ex.Message)',
+    '  exit 1',
+    '}'
+  ]
+  const encodedPs = Buffer.from(psLines.join('\r\n'), 'utf16le').toString('base64')
+
+  writeAppLog(`Requesting administrator elevation: exe="${targetExe}" cwd="${workingDir}" args=${JSON.stringify(launchArgs)}`)
+
+  // Libera o single-instance lock antes de elevar para a nova instância assumir sem conflito
+  try {
+    app.releaseSingleInstanceLock()
+  } catch (_) {}
+
+  return new Promise((resolve) => {
+    let stdout = ''
+    let stderr = ''
+    const ps = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodedPs],
+      { windowsHide: true }
+    )
+
+    ps.stdout.on('data', (chunk) => { stdout += chunk.toString('utf8') })
+    ps.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8') })
+
+    ps.on('error', (err) => {
+      isElevatingToAdmin = false
+      try { app.requestSingleInstanceLock() } catch (_) {}
+      writeAppLog(`Administrator elevation spawn failed: ${err.message}`)
+      resolve({ success: false, error: err.message })
+    })
+
+    ps.on('close', (code) => {
+      if (code === 0) {
+        writeAppLog('Elevated ThunderTools instance launched successfully; closing current non-elevated instance')
+        if (activeTelemetry) {
+          try { activeTelemetry.stop() } catch (_) {}
+          activeTelemetry = null
+        }
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          try { mainWindow.hide() } catch (_) {}
+        }
+        resolve({ success: true })
+        setImmediate(() => {
+          app.quit()
+          setTimeout(() => app.exit(0), 1500).unref()
+        })
+        return
+      }
+
+      isElevatingToAdmin = false
+      try { app.requestSingleInstanceLock() } catch (_) {}
+
+      if (code === 1223 || stdout.includes('UAC_CANCELLED')) {
+        writeAppLog('Administrator elevation cancelled by user (UAC)')
+        resolve({ success: false, cancelled: true })
+        return
+      }
+
+      const cleanErr = cleanClixml(stderr || stdout || '').trim()
+      writeAppLog(`Administrator elevation failed (code=${code}): ${cleanErr}`)
+      resolve({ success: false, error: cleanErr || 'Não foi possível reiniciar o aplicativo como Administrador.' })
+    })
+  })
+}
+
+ipcMain.handle('get-admin-status', async () => {
+  const isAdmin = await checkAdminPrivilegesAsync()
+  return { isAdmin, platform: process.platform }
+})
+
+ipcMain.handle('relaunch-as-admin', async () => {
+  return await relaunchAsAdministrator()
+})
 
 if (!gotSingleInstanceLock) {
   app.quit();
@@ -366,18 +655,44 @@ if (!gotSingleInstanceLock) {
 
   app.whenReady().then(() => {
     writeAppLog(`App ready. Packaged: ${app.isPackaged}. App path: ${app.getAppPath()}`)
-    const hasAdmin = checkAdminPrivileges()
-    if (!hasAdmin) {
-      writeAppLog('App running without administrator privileges')
-      dialog.showMessageBoxSync({
-        type: 'warning',
-        title: 'Aviso de Privilégios',
-        message: 'O ThunderTools foi iniciado sem privilégios de Administrador.',
-        detail: 'Algumas funções de manutenção do sistema e otimização de disco podem não funcionar corretamente. Recomenda-se fechar e iniciar o aplicativo como Administrador.',
-        buttons: ['Continuar mesmo assim']
-      })
-    }
+    // Cria a janela IMEDIATAMENTE sem aguardar subprocesso síncrono de privilégios
     createWindow()
+    checkAdminPrivilegesAsync().then((hasAdmin) => {
+      if (!hasAdmin) {
+        writeAppLog('App running without administrator privileges')
+        const showAdminNotice = () => {
+          if (!mainWindow || mainWindow.isDestroyed()) return
+          dialog.showMessageBox(mainWindow, {
+            type: 'warning',
+            title: 'Aviso de Privilégios',
+            message: 'O ThunderTools foi iniciado sem privilégios de Administrador.',
+            detail: 'Algumas funções de manutenção do sistema, leitura de sensores e otimização de disco podem não funcionar corretamente. Clique em "Executar como Administrador" para reiniciar com permissão total.',
+            buttons: ['Executar como Administrador', 'Continuar mesmo assim'],
+            defaultId: 0,
+            cancelId: 1,
+            noLink: false
+          }).then(async ({ response }) => {
+            if (response === 0) {
+              const res = await relaunchAsAdministrator()
+              if (!res.success && !res.cancelled && mainWindow && !mainWindow.isDestroyed()) {
+                dialog.showMessageBox(mainWindow, {
+                  type: 'error',
+                  title: 'Não foi possível elevar privilégios',
+                  message: 'Falha ao reiniciar o ThunderTools como Administrador.',
+                  detail: res.error || 'Tente fechar o aplicativo e iniciá-lo manualmente como Administrador.',
+                  buttons: ['OK']
+                }).catch(() => {})
+              }
+            }
+          }).catch(() => {})
+        }
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+          mainWindow.once('show', showAdminNotice)
+        } else {
+          showAdminNotice()
+        }
+      }
+    })
   }).catch((error) => {
     writeAppLog(`App startup failed: ${error.stack || error.message}`)
   })
@@ -388,6 +703,22 @@ app.on('window-all-closed', () => {
 })
 app.on('before-quit', () => {
   writeAppLog('App before-quit')
+  if (activeTelemetry) {
+    try { activeTelemetry.stop() } catch (_) {}
+    activeTelemetry = null
+  }
+  if (activeSpeedTestReq) {
+    isSpeedTestCancelled = true
+    try { activeSpeedTestReq.destroy() } catch (_) {}
+    activeSpeedTestReq = null
+  }
+  for (const runState of activeCommandProcesses) {
+    runState.cancelled = true
+    if (runState.child && runState.child.pid) {
+      try { execFile('taskkill.exe', ['/pid', String(runState.child.pid), '/T', '/F'], { windowsHide: true }, () => {}) } catch (_) {}
+    }
+  }
+  activeCommandProcesses.clear()
 })
 app.on('will-quit', () => {
   writeAppLog('App will-quit')
@@ -418,35 +749,144 @@ function sendCommandProgress(trackingId, payload) {
 
 // Detecta se o comando deve ser executado no PowerShell
 function isPowerShellCommand(cmd, explicitType) {
+  const trimmed = (cmd || '').trim()
+
+  // 1. Se inicia explicitamente com powershell, tratamos no caminho dedicado sem duplo-encapsulamento
+  if (/^powershell(\.exe)?\b/i.test(trimmed)) return true
+
+  // 2. Se tem operadores exclusivos do CMD como && ou ||, precisa rodar no CMD
+  // (pois o powershell.exe 5.1 padrão do Windows não aceita '&&')
+  if (/\s(&&|\|\|)\s/.test(trimmed)) {
+    return false
+  }
+
+  // 3. Se for binário/comando nativo estrito do CMD
+  if (/^(sfc|dism|chkdsk|ipconfig|ping|tracert|net|reg|cleanmgr|del|rd|ren|md|copy|xcopy|robocopy|taskkill|shutdown|defrag|wusa|pnputil|cmdkey|powercfg|winget|msiexec)\b/i.test(trimmed)) {
+    return false
+  }
+
+  // 4. Verb-Noun cmdlets nativos do PowerShell (ex: Restart-Service, Get-Service, Clear-DnsClientCache)
+  if (/^(Get|Set|Start|Stop|Restart|Enable|Disable|New|Remove|Test|Clear|Install|Uninstall|Update|Invoke|Select|Where|ForEach|Checkpoint|Reset|Register|Unregister|Rename|Add|Optimize|Export)-([a-zA-Z0-9]+)/i.test(trimmed)) {
+    return true
+  }
+
+  // 5. Cmdlets comuns ou manipuladores do PowerShell
+  if (/\b(Get-AppxPackage|Remove-AppxPackage|Get-Service|Restart-Service|Stop-Service|Start-Service|Get-Process|Stop-Process|Clear-DnsClientCache|Get-NetAdapter|Reset-NetAdapter|Set-ItemProperty|Get-ItemProperty|Get-CimInstance|Get-WmiObject|Get-LocalUser|Remove-LocalUser|Rename-LocalUser|New-LocalUser|Rename-Computer|Export-WindowsDriver)\b/i.test(trimmed)) {
+    return true
+  }
+
+  // 6. Pipelines, variáveis ou sintaxe do PowerShell
+  if (/\|\s*(Where-Object|\?|ForEach-Object|%|Select-Object|Out-Null|Out-String|Out-File|Export-Csv)\b/i.test(trimmed) || /\$(env:|[a-zA-Z_]\w*|true|false)\b/i.test(trimmed)) {
+    return true
+  }
+
+  // 7. Se não detectou sintaxe estrita, respeita o explicitType se informado
   if (explicitType === 'powershell') return true
   if (explicitType === 'cmd') return false
 
-  const trimmed = (cmd || '').trim()
-
-  // Se inicia explicitamente com powershell
-  if (/^powershell(\.exe)?\b/i.test(trimmed)) return true
-
-  // Verb-Noun cmdlets nativos do PowerShell
-  if (/^(Get|Set|Start|Stop|Restart|Enable|Disable|New|Remove|Test|Clear|Install|Uninstall|Update|Invoke|Select|Where|ForEach|Checkpoint|Reset|Register|Unregister)-[a-zA-Z0-9]+/i.test(trimmed)) {
-    return true
-  }
-
-  // Cmdlets comuns ou manipuladores do PowerShell
-  if (/\b(Get-AppxPackage|Remove-AppxPackage|Get-Service|Restart-Service|Stop-Service|Start-Service|Get-Process|Stop-Process|Clear-DnsClientCache|Get-NetAdapter|Reset-NetAdapter|Set-ItemProperty|Get-ItemProperty|Get-CimInstance|Get-WmiObject|Get-LocalUser|Remove-LocalUser)\b/i.test(trimmed)) {
-    return true
-  }
-
-  // Pipelines e operadores do PowerShell
-  if (/\|\s*(Where-Object|\?|ForEach-Object|%|Select-Object|Out-Null|Out-String|Out-File|Export-Csv)\b/i.test(trimmed)) {
-    return true
-  }
-
-  // Variáveis de ambiente PowerShell ou booleanos
-  if (/\$(env:|[a-zA-Z_]\w*|true|false)\b/i.test(trimmed)) {
-    return true
-  }
-
   return false
+}
+
+// Desembrulha invocações explícitas "powershell ... -Command ..." ou "-EncodedCommand ..."
+// para evitar o bug de duplo-PowerShell (que expande $variaveis antes do script interno).
+function unwrapPowerShellInvocation(cmd) {
+  const trimmed = String(cmd || '').trim()
+  if (!/^powershell(\.exe)?\b/i.test(trimmed)) {
+    return { mode: 'script', script: trimmed, decodedText: trimmed }
+  }
+
+  // Caso 1: -EncodedCommand / -ec / -e <base64>
+  const encMatch = trimmed.match(/^powershell(?:\.exe)?\b[\s\S]*?\s-(?:EncodedCommand|ec|e)\s+([A-Za-z0-9+/=]+)\s*$/i)
+  if (encMatch) {
+    const b64 = encMatch[1]
+    let decodedText = ''
+    try {
+      decodedText = Buffer.from(b64, 'base64').toString('utf16le')
+    } catch (_) {}
+    return { mode: 'encoded', encodedCommand: b64, decodedText }
+  }
+
+  // Caso 2: -Command / -c <script>
+  const cmdFlagMatch = trimmed.match(/^powershell(?:\.exe)?\b(?:(?:\s+-(?:NoProfile|NonInteractive|NoLogo|WindowStyle\s+\w+|ExecutionPolicy\s+\w+))*)\s+-(?:Command|c)\s+([\s\S]+)$/i)
+  if (cmdFlagMatch) {
+    let inner = cmdFlagMatch[1].trim()
+    if (inner.startsWith('"') && inner.endsWith('"') && inner.length >= 2) {
+      inner = inner.slice(1, -1).replace(/\\"/g, '"')
+    } else if (inner.startsWith("'") && inner.endsWith("'") && inner.length >= 2) {
+      inner = inner.slice(1, -1).replace(/''/g, "'")
+    }
+    return { mode: 'script', script: inner, decodedText: inner }
+  }
+
+  return { mode: 'script', script: trimmed, decodedText: trimmed }
+}
+
+// Barreira defensiva de backend contra comandos catastróficos para o SO (especialmente vindos da IA)
+function validateCommandSafety(cmdText, options = {}) {
+  const text = String(cmdText || '').trim()
+  if (!text) return { safe: false, reason: 'Comando vazio.' }
+
+  const isAi = options && options.source === 'ai'
+
+  // Bloqueios absolutos (destruição de disco, boot, registro crítico, ACLs do sistema ou download-e-execução)
+  const hardBlockedRules = [
+    { re: /\bformat(\.com|\.exe)?\s+[a-z]:/i, reason: 'Formatação de partição/disco bloqueada por segurança.' },
+    { re: /\b(diskpart|Format-Volume|Clear-Disk|Initialize-Disk|Remove-Partition|Resize-Partition)\b/i, reason: 'Manipulação destrutiva de partições/discos bloqueada por segurança.' },
+    { re: /\bbcdedit(\.exe)?\b[^\r\n]*\/(delete|deletevalue|set\s+\{bootmgr\})/i, reason: 'Alteração destrutiva do gerenciador de boot (BCD) bloqueada.' },
+    { re: /\b(vssadmin(\.exe)?\s+delete\s+shadows|wbadmin\s+delete|reagentc(\.exe)?\s+\/disable)\b/i, reason: 'Exclusão de cópias de sombra ou desativação do WinRE bloqueada.' },
+    { re: /\bcipher(\.exe)?\s+\/w\b/i, reason: 'Limpeza destrutiva de espaço livre (cipher /w) bloqueada.' },
+    { re: /\b(takeown(\.exe)?|icacls(\.exe)?)\b[^\r\n]*(?:C:\\Windows|System32|SysWOW64|%SystemRoot%|%windir%)/i, reason: 'Alteração de permissões/proprietário de diretórios do Windows bloqueada.' },
+    { re: /\breg(\.exe)?\s+delete\b[^\r\n]*\b(HKLM|HKEY_LOCAL_MACHINE)\\(SYSTEM|SAM|SECURITY|SOFTWARE\\Microsoft\\Windows NT)\b/i, reason: 'Exclusão de chaves críticas do Registro do Windows bloqueada.' },
+    { re: /\bRemove-Item\b[^\r\n]*\b(HKLM:|HKEY_LOCAL_MACHINE)[\\\/](SYSTEM|SAM|SECURITY|SOFTWARE[\\\/]Microsoft[\\\/]Windows NT)\b/i, reason: 'Exclusão de chaves críticas do Registro do Windows bloqueada.' },
+    { re: /\b(Invoke-Expression|\biex\b)\b/i, reason: 'Execução dinâmica de script (Invoke-Expression/iex) bloqueada por segurança.' },
+    { re: /\b(Invoke-WebRequest|irm|curl|wget)\b[^\r\n]*\|\s*(iex|Invoke-Expression|powershell|cmd)/i, reason: 'Download e execução remota via pipe bloqueada por segurança.' },
+    { re: /\b(certutil(\.exe)?\s+.*-urlcache|mshta(\.exe)?\s+http|bitsadmin(\.exe)?\s+\/transfer)\b/i, reason: 'Download/execução remota suspeita bloqueada.' },
+    { re: /\b(taskkill(\.exe)?|Stop-Process)\b[^\r\n]*\b(csrss|lsass|smss|wininit|winlogon|services|lsaiso|svchost|ntoskrnl|System)\b/i, reason: 'Encerramento de processo crítico do Windows bloqueado para evitar BSOD.' },
+    { re: /\b(net\s+stop|sc(\.exe)?\s+(stop|delete|config\s+\S+\s+start=\s*disabled)|Stop-Service|Set-Service[^\r\n]*Disabled)\b[^\r\n]*\b(RpcSs|DcomLaunch|LSM|PlugPlay|BrokerInfrastructure|BFE|SamSs|WinDefend|mpssvc)\b/i, reason: 'Interrupção/desativação de serviço vital do Windows bloqueada.' },
+    // Exclusão recursiva perigosa em raiz ou diretórios do sistema (exceto subpastas conhecidas como Temp, SoftwareDistribution, spool\PRINTERS, WER, Explorer cache)
+    { re: /\b(rd|rmdir|del|erase|Remove-Item)\b[^\r\n]*(?:["']?[a-z]:\\(?:["'\s\*]|$)|(?:C:|%SystemRoot%|%windir%|\$env:SystemRoot)\\(?:Windows(?:\\\*|\\?["'\s]|$)|(?:Windows\\)?(?:System32|SysWOW64|WinSxS|Users|Program Files)(?:\\\*|\\?["'\s]|$))|(?:%SystemRoot%|%windir%|\$env:SystemRoot)(?:\\\*|\\?["'\s]|$))/i, reason: 'Exclusão em diretório raiz ou crítico do sistema operacional bloqueada.' }
+  ]
+
+  for (const rule of hardBlockedRules) {
+    if (rule.re.test(text)) {
+      return { safe: false, reason: rule.reason }
+    }
+  }
+
+  // Regras adicionais estritas para comandos originados pela Thunder IA
+  if (isAi) {
+    const aiBlockedRules = [
+      { re: /\b(shutdown(\.exe)?\s+\/[srp]|Restart-Computer|Stop-Computer)\b/i, reason: 'Reinicialização/desligamento automático pela IA bloqueado (use os controles manuais do app).' },
+      { re: /\b(net\s+user\b[^\r\n]*\/delete|Remove-LocalUser|Disable-LocalUser)\b/i, reason: 'Remoção/desativação de contas de usuário pela IA bloqueada.' },
+      { re: /\b(Set-MpPreference[^\r\n]*-Disable\w*|netsh(\.exe)?\s+advfirewall\s+set\b[^\r\n]*state\s+off\b)/i, reason: 'Desativação do Defender ou Firewall pela IA bloqueada.' },
+      { re: /(?:^|\s)-(e|ec|enc|encodedcommand)\b/i, reason: 'Execução de script ofuscado em Base64 pela IA bloqueada.' },
+      { re: /\bDISM(\.exe)?\b[^\r\n]*\/ResetBase\b/i, reason: 'DISM /ResetBase (irreversível) bloqueado na execução automática da IA.' }
+    ]
+    for (const rule of aiBlockedRules) {
+      if (rule.re.test(text)) {
+        return { safe: false, reason: rule.reason }
+      }
+    }
+  }
+
+  return { safe: true }
+}
+
+// Cache assíncrono do caractere de confirmação do CHKDSK conforme idioma do Windows (PT/ES='S', FR='O', DE='J', EN='Y')
+let _cachedChkdskYesChar = null
+async function getChkdskYesChar() {
+  if (_cachedChkdskYesChar) return _cachedChkdskYesChar
+  try {
+    const res = await runPowerShellScript('(Get-UICulture).TwoLetterISOLanguageName', 3000)
+    const code = (res.output || '').trim().toLowerCase()
+    if (code === 'pt' || code === 'es') _cachedChkdskYesChar = 'S'
+    else if (code === 'fr') _cachedChkdskYesChar = 'O'
+    else if (code === 'de') _cachedChkdskYesChar = 'J'
+    else _cachedChkdskYesChar = 'Y'
+  } catch (_) {
+    _cachedChkdskYesChar = 'S'
+  }
+  return _cachedChkdskYesChar
 }
 
 // Higieniza comandos para garantir execução segura, sem travamentos de stdin e sem blocos inválidos
@@ -465,19 +905,8 @@ function sanitizeCommandToRun(rawCmd) {
   cleaned = cleaned.replace(/(?:\r?\n)\s*pause\s*(?:\r?\n|$)/gi, '\n')
   cleaned = cleaned.trim()
 
-  // Auto-adiciona /f para reg add e reg delete para evitar prompt interativo de confirmação
-  cleaned = cleaned.replace(/\b(reg\s+(add|delete)\b[^&|\r\n]+)/gi, (match) => {
-    if (!/\s\/[fy]\b/i.test(match)) {
-      return match + ' /f'
-    }
-    return match
-  })
-
-  // Auto-adiciona /f /q para del ou erase sem flag silenciosa
-  cleaned = cleaned.replace(/\b(del|erase)\b(?!\s*\/[a-z]*[fq])/gi, '$1 /f /q')
-
-  // Auto-adiciona flags não-interativas para winget
-  if (/\bwinget\b/i.test(cleaned) && !cleaned.includes('--disable-interactivity')) {
+  // Auto-adiciona flags não-interativas apenas para winget (não força /f em reg delete ou del!)
+  if (/^\s*winget(\.exe)?\b/i.test(cleaned) && !cleaned.includes('--disable-interactivity')) {
     cleaned += ' --accept-source-agreements --accept-package-agreements --disable-interactivity'
   }
 
@@ -596,145 +1025,209 @@ ipcMain.handle('run-command', async (_, command, trackingId = null, options = {}
     cmdToRun = cmdToRun.replace(/\b(sfc|dism|chkdsk)\b/gi, 'C:\\Windows\\Sysnative\\$1.exe')
   }
 
-  // Automatiza resposta para o CHKDSK se ele solicitar agendamento
-  if (cmdToRun.toLowerCase().includes('chkdsk') && !cmdToRun.includes('echo S')) {
-    cmdToRun = `echo S | ${cmdToRun}`
+  // Validação defensiva de segurança (verifica tanto o comando bruto quanto o payload PowerShell decodificado)
+  const unwrappedPs = isPowerShellCommand(cmdToRun, explicitType) ? unwrapPowerShellInvocation(cmdToRun) : null
+  const textToInspect = unwrappedPs ? `${cmdToRun}\n${unwrappedPs.decodedText || ''}` : cmdToRun
+  const safetyCheck = validateCommandSafety(textToInspect, options)
+  if (!safetyCheck.safe) {
+    writeAppLog(`[SafetyGuard] Comando bloqueado: ${safetyCheck.reason} | Cmd: ${cmdToRun.slice(0, 180)}`)
+    return {
+      success: false,
+      blocked: true,
+      output: `Execução bloqueada pela proteção de segurança do ThunderTools: ${safetyCheck.reason}`
+    }
+  }
+
+  // Automatiza resposta para o CHKDSK APENAS quando for modo offline (/f ou /r) e respeitando o idioma do Windows
+  if (/\bchkdsk(\.exe)?\b/i.test(cmdToRun) && !/\/scan\b/i.test(cmdToRun) && !/echo\s+[syoj]\s*\|/i.test(cmdToRun)) {
+    const yesChar = await getChkdskYesChar()
+    cmdToRun = `echo ${yesChar} | ${cmdToRun}`
   }
 
   // Special handling for 'net user' command to ensure correct encoding.
   if (cmdToRun.toLowerCase().startsWith('net user')) {
-    const psScript = `
-      # Se for apenas o comando de listagem geral, usamos PowerShell nativo para evitar erros de encoding e cabeçalho
-      $trimmedCmd = "${cmdToRun.trim().toLowerCase()}"
-      if ($trimmedCmd -eq "net user") {
-          Get-LocalUser | Select-Object -ExpandProperty Name | Out-String
-      } else {
-          # Forçamos a página de código 65001 (UTF-8) dentro da subchamada do CMD
-          cmd.exe /c "chcp 65001 > nul && ${cmdToRun.replace(/"/g, '`"')}" | Out-String
+    const trimmedLower = cmdToRun.trim().toLowerCase()
+    if (trimmedLower === 'net user') {
+      const psResult = await runPowerShellScript('Get-LocalUser | Select-Object -ExpandProperty Name | Out-String')
+      if (psResult.success) {
+        return { success: true, output: psResult.output.replace(/^\ufeff/, '').replace(/\0/g, '').trim() }
       }
-    `
-    const psResult = await runPowerShellScript(psScript)
-    if (psResult.success) {
-      const cleanedOutput = psResult.output.replace(/^\ufeff/, '').replace(/\0/g, '').trim()
-      return { success: true, output: cleanedOutput }
-    } else {
       return { success: false, output: psResult.output }
     }
   }
 
   return new Promise((resolve) => {
-    isCancelling = false
-    const usePowerShell = isPowerShellCommand(cmdToRun, explicitType)
-    let childProcess = null
+    const initialShell = isPowerShellCommand(cmdToRun, explicitType) ? 'powershell' : 'cmd'
+    const isInteractive = !!(options && options.interactive)
+    const runState = { child: null, cancelled: false }
+    activeCommandProcesses.add(runState)
 
-    try {
-      if (usePowerShell) {
-        const normalizedScript = `
+    function executeProcess(shellType, isRetry = false) {
+      let childProcess = null
+      const psPayload = shellType === 'powershell' ? unwrapPowerShellInvocation(cmdToRun) : null
+
+      try {
+        if (shellType === 'powershell') {
+          if (psPayload && psPayload.mode === 'encoded') {
+            childProcess = spawn('powershell.exe', [
+              '-NoProfile',
+              '-NonInteractive',
+              '-InputFormat', 'None',
+              '-ExecutionPolicy', 'Bypass',
+              '-EncodedCommand', psPayload.encodedCommand
+            ], {
+              windowsHide: !isInteractive,
+              stdio: ['ignore', 'pipe', 'pipe']
+            })
+          } else {
+            const innerScript = psPayload ? psPayload.script : cmdToRun
+            const normalizedScript = `
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $ProgressPreference = 'SilentlyContinue'
-$ConfirmPreference = 'None'
 $ErrorActionPreference = 'Continue'
-${cmdToRun}
+${innerScript}
 `
-        const encoded = Buffer.from(normalizedScript, 'utf16le').toString('base64')
-        childProcess = spawn('powershell.exe', [
-          '-NoProfile',
-          '-NonInteractive',
-          '-ExecutionPolicy', 'Bypass',
-          '-EncodedCommand', encoded
-        ], {
-          windowsHide: true,
-          stdio: ['ignore', 'pipe', 'pipe']
-        })
-      } else {
-        childProcess = spawn('cmd.exe', [
-          '/c',
-          `chcp 65001 > nul && ${cmdToRun}`
-        ], {
-          windowsHide: true,
-          stdio: ['ignore', 'pipe', 'pipe']
-        })
+            const encoded = Buffer.from(normalizedScript, 'utf16le').toString('base64')
+            childProcess = spawn('powershell.exe', [
+              '-NoProfile',
+              '-NonInteractive',
+              '-InputFormat', 'None',
+              '-ExecutionPolicy', 'Bypass',
+              '-EncodedCommand', encoded
+            ], {
+              windowsHide: !isInteractive,
+              stdio: ['ignore', 'pipe', 'pipe']
+            })
+          }
+        } else {
+          childProcess = spawn('cmd.exe', [
+            '/c',
+            `chcp 65001 > nul && ${cmdToRun}`
+          ], {
+            windowsHide: !isInteractive,
+            stdio: ['ignore', 'pipe', 'pipe']
+          })
+        }
+      } catch (spawnErr) {
+        activeCommandProcesses.delete(runState)
+        return resolve({ success: false, output: `Falha ao instanciar o processo de execução (${shellType}): ${spawnErr.message}` })
       }
-    } catch (spawnErr) {
-      return resolve({ success: false, output: `Falha ao instanciar o processo de execução: ${spawnErr.message}` })
+
+      runState.child = childProcess
+      const stdoutChunks = []
+      const stderrChunks = []
+      let settled = false
+
+      const inspectedText = (psPayload && psPayload.decodedText) ? psPayload.decodedText : cmdToRun
+      const isHeavy = /\b(dism|sfc|chkdsk|pnputil|Export-WindowsDriver|defrag|Optimize-Volume|winget|Remove-AppxPackage|PrintBrm|powercfg\s+\/energy)\b/i.test(inspectedText)
+      const explicitTimeout = (options && options.timeoutMs !== undefined && options.timeoutMs !== null)
+        ? Number(options.timeoutMs)
+        : null
+      // Comandos interativos (ex: assistentes de desinstalação) não devem ser mortos com taskkill /T /F
+      const timeoutMs = isInteractive
+        ? 0
+        : (explicitTimeout !== null && Number.isFinite(explicitTimeout) ? explicitTimeout : (isHeavy ? 900000 : 120000))
+      let isTimedOut = false
+
+      const timeoutTimer = timeoutMs > 0 ? setTimeout(() => {
+        isTimedOut = true
+        if (childProcess && childProcess.pid) {
+          try {
+            execFile('taskkill.exe', ['/pid', String(childProcess.pid), '/T', '/F'], { windowsHide: true }, () => {})
+          } catch (_) {}
+        }
+      }, timeoutMs) : null
+
+      childProcess.stdout?.on('data', chunk => {
+        stdoutChunks.push(chunk)
+        const textChunk = decodeTerminalOutput(chunk)
+        const progress = extractCommandProgress(textChunk)
+        sendCommandProgress(trackingId, {
+          percent: progress.percent,
+          message: progress.message,
+          chunk: textChunk,
+          stream: 'stdout'
+        })
+      })
+
+      childProcess.stderr?.on('data', chunk => {
+        stderrChunks.push(chunk)
+        const textChunk = decodeTerminalOutput(chunk)
+        const progress = extractCommandProgress(textChunk)
+        sendCommandProgress(trackingId, {
+          percent: progress.percent,
+          message: progress.message,
+          chunk: textChunk,
+          stream: 'stderr'
+        })
+      })
+
+      childProcess.on('error', (err) => {
+        if (settled) return
+        settled = true
+        if (timeoutTimer) clearTimeout(timeoutTimer)
+        runState.child = null
+        activeCommandProcesses.delete(runState)
+        sendCommandProgress(trackingId, { done: true, percent: null })
+        resolve({ success: false, output: `Erro na execução do processo (${shellType}): ${err.message}` })
+      })
+
+      childProcess.on('close', (code) => {
+        if (settled) return
+        settled = true
+        if (timeoutTimer) clearTimeout(timeoutTimer)
+        const cancelled = runState.cancelled
+        runState.child = null
+
+        const stdoutBuf = Buffer.concat(stdoutChunks)
+        const stderrBuf = Buffer.concat(stderrChunks)
+        const outText = decodeTerminalOutput(stdoutBuf).replace(/^\ufeff/, '').replace(/\0/g, '').trim()
+        const errText = decodeTerminalOutput(stderrBuf).replace(/^\ufeff/, '').replace(/\0/g, '').trim()
+        const combined = (errText ? errText + '\n' : '') + outText
+
+        // RETRY / DUAL-SHELL AUTOMATIC FALLBACK:
+        if (!cancelled && !isTimedOut && code !== 0 && !isRetry && !/^powershell(\.exe)?\b/i.test(cmdToRun.trim())) {
+          if (shellType === 'cmd' && (
+            /não é reconhecido como um comando interno/i.test(combined) ||
+            /is not recognized as an internal or external command/i.test(combined) ||
+            /comando não reconhecido/i.test(combined)
+          )) {
+            writeAppLog(`[AutoFallback] CMD não reconheceu '${cmdToRun}'. Reexecutando automaticamente via PowerShell...`)
+            return executeProcess('powershell', true)
+          }
+
+          if (shellType === 'powershell' && (
+            /não é um separador de instrução válido/i.test(combined) ||
+            /is not a valid statement separator/i.test(combined) ||
+            /não é reconhecido como nome de cmdlet/i.test(combined) ||
+            /is not recognized as the name of a cmdlet/i.test(combined)
+          )) {
+            writeAppLog(`[AutoFallback] PowerShell falhou para '${cmdToRun}'. Reexecutando automaticamente via CMD...`)
+            return executeProcess('cmd', true)
+          }
+        }
+
+        activeCommandProcesses.delete(runState)
+        sendCommandProgress(trackingId, { done: true, percent: cancelled || isTimedOut || code !== 0 ? null : 100 })
+
+        if (cancelled) {
+          resolve({ success: false, output: outText || 'Operação cancelada pelo usuário.', cancelled: true, rawOutput: outText })
+        } else if (isTimedOut) {
+          resolve({
+            success: false,
+            output: (outText ? outText + '\n\n' : '') + 'Tempo limite de execução excedido (o comando demorou mais que o esperado e foi interrompido com segurança).',
+            timedOut: true
+          })
+        } else if (code !== 0) {
+          resolve({ success: false, output: errText || outText || `Comando finalizado com código de erro ${code}.` })
+        } else {
+          resolve({ success: true, output: outText || errText || 'Comando executado com êxito.' })
+        }
+      })
     }
 
-    currentProcess = childProcess
-    let stdoutChunks = []
-    let stderrChunks = []
-
-    const isHeavy = /\b(dism|sfc|chkdsk)\b/i.test(cmdToRun)
-    const timeoutMs = isHeavy ? 600000 : 90000 // 10 min para DISM/SFC, 90s para os demais comandos
-    let isTimedOut = false
-
-    const timeoutTimer = setTimeout(() => {
-      isTimedOut = true
-      if (currentProcess && currentProcess.pid) {
-        try {
-          exec(`taskkill /pid ${currentProcess.pid} /T /F`)
-        } catch (_) {}
-      }
-    }, timeoutMs)
-
-    currentProcess.stdout?.on('data', chunk => {
-      stdoutChunks.push(chunk)
-      const textChunk = decodeTerminalOutput(chunk)
-      const progress = extractCommandProgress(textChunk)
-      sendCommandProgress(trackingId, {
-        percent: progress.percent,
-        message: progress.message,
-        chunk: textChunk,
-        stream: 'stdout'
-      })
-    })
-
-    currentProcess.stderr?.on('data', chunk => {
-      stderrChunks.push(chunk)
-      const textChunk = decodeTerminalOutput(chunk)
-      const progress = extractCommandProgress(textChunk)
-      sendCommandProgress(trackingId, {
-        percent: progress.percent,
-        message: progress.message,
-        chunk: textChunk,
-        stream: 'stderr'
-      })
-    })
-
-    currentProcess.on('error', (err) => {
-      clearTimeout(timeoutTimer)
-      currentProcess = null
-      sendCommandProgress(trackingId, { done: true, percent: null })
-      resolve({ success: false, output: `Erro na execução do processo: ${err.message}` })
-    })
-
-    currentProcess.on('close', (code) => {
-      clearTimeout(timeoutTimer)
-      const cancelled = isCancelling
-      isCancelling = false
-      currentProcess = null
-
-      const stdoutBuf = Buffer.concat(stdoutChunks)
-      const stderrBuf = Buffer.concat(stderrChunks)
-      const outText = decodeTerminalOutput(stdoutBuf).replace(/^\ufeff/, '').replace(/\0/g, '').trim()
-      const errText = decodeTerminalOutput(stderrBuf).replace(/^\ufeff/, '').replace(/\0/g, '').trim()
-
-      sendCommandProgress(trackingId, { done: true, percent: cancelled || isTimedOut || code !== 0 ? null : 100 })
-
-      if (cancelled) {
-        resolve({ success: false, output: outText || 'Operação cancelada pelo usuário.', cancelled: true, rawOutput: outText })
-      } else if (isTimedOut) {
-        resolve({
-          success: false,
-          output: (outText ? outText + '\n\n' : '') + 'Tempo limite de execução excedido (o comando demorou mais que o esperado e foi interrompido com segurança).',
-          timedOut: true
-        })
-      } else if (code !== 0) {
-        resolve({ success: false, output: errText || outText || `Comando finalizado com código de erro ${code}.` })
-      } else {
-        resolve({ success: true, output: outText || errText || 'Comando executado com êxito.' })
-      }
-    })
+    executeProcess(initialShell, false)
   })
 })
 
@@ -743,12 +1236,34 @@ ipcMain.handle('list-deletable-users', async () => {
   const script = `
 $ErrorActionPreference = 'Stop'
 $currentUser = [Environment]::UserName
+$interactiveRaw = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName
+$interactiveUser = if ($interactiveRaw) { ($interactiveRaw -split '\\\\')[-1] } else { '' }
 $systemBlockedUsers = @(${systemBlockedUsers})
 $adminAccounts = @('Administrador', 'Administrator')
 
-$allLocalUsers = Get-LocalUser |
+# Identifica membros do grupo Administradores pelo SID universal S-1-5-32-544 (independe do idioma)
+$adminMemberSids = @()
+try {
+  $adminGroup = Get-LocalGroup -SID 'S-1-5-32-544' -ErrorAction Stop
+  $adminMemberSids = @(Get-LocalGroupMember -Group $adminGroup -ErrorAction SilentlyContinue | Where-Object { $_.SID } | ForEach-Object { $_.SID.Value })
+} catch {}
+
+$allUsersRaw = @(Get-LocalUser)
+$enabledAdminsCount = @($allUsersRaw | Where-Object { $_.Enabled -eq $true -and ($adminMemberSids -contains $_.SID.Value) }).Count
+
+$deletableUsers = $allUsersRaw |
   Where-Object {
+    $sidVal = $_.SID.Value
+    $isWellKnownBuiltIn = ($sidVal -match '-(500|501|503|504)$')
+    $isCurrentOrInteractive = ($_.Name -ieq $currentUser) -or ($interactiveUser -and $_.Name -ieq $interactiveUser)
+    $isLastEnabledAdmin = ($_.Enabled -eq $true) -and ($adminMemberSids -contains $sidVal) -and ($enabledAdminsCount -le 1)
+
+    $_.Enabled -eq $true -and
+    -not $isWellKnownBuiltIn -and
+    -not $isCurrentOrInteractive -and
+    -not $isLastEnabledAdmin -and
     $systemBlockedUsers -notcontains $_.Name -and
+    $adminAccounts -notcontains $_.Name -and
     $_.Name -notmatch '^\\$' -and
     $_.Name -notmatch '^SUPPORT_'
   } |
@@ -756,13 +1271,12 @@ $allLocalUsers = Get-LocalUser |
                 @{Name='fullName';Expression={$_.FullName}},
                 @{Name='description';Expression={$_.Description}},
                 @{Name='enabled';Expression={$_.Enabled}},
-                @{Name='isDeletable';Expression={
-                    $_.Enabled -eq $true -and $_.Name -ne $currentUser -and $adminAccounts -notcontains $_.Name
-                }}
+                @{Name='isAdmin';Expression={$adminMemberSids -contains $_.SID.Value}},
+                @{Name='isDeletable';Expression={$true}}
 
 [pscustomobject]@{
-  currentUser = $currentUser
-  users = @($allLocalUsers)
+  currentUser = if ($interactiveUser) { $interactiveUser } else { $currentUser }
+  users = @($deletableUsers)
 } | ConvertTo-Json -Depth 4 -Compress
 `
 
@@ -771,7 +1285,7 @@ $allLocalUsers = Get-LocalUser |
 
   try {
     const data = JSON.parse(result.output.trim() || '{}')
-    const users = Array.isArray(data.users) ? data.users : (data.users ? [data.users] : [])
+    const users = (Array.isArray(data.users) ? data.users : (data.users ? [data.users] : [])).filter(u => u && u.isDeletable !== false)
     return {
       success: true,
       currentUser: data.currentUser || '',
@@ -794,6 +1308,8 @@ ipcMain.handle('delete-local-user', async (_, userName) => {
 $ErrorActionPreference = 'Stop'
 $target = '${escapePowerShellSingleQuoted(target)}'
 $currentUser = [Environment]::UserName
+$interactiveRaw = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName
+$interactiveUser = if ($interactiveRaw) { ($interactiveRaw -split '\\\\')[-1] } else { '' }
 $systemBlockedUsers = @(${systemBlockedUsersString})
 $adminAccounts = @('Administrador', 'Administrator')
 
@@ -805,8 +1321,8 @@ if ($systemBlockedUsers -contains $target) {
   throw "O usuario $target e protegido e nao pode ser excluido."
 }
 
-if ($target -ieq $currentUser) {
-  throw 'Nao e permitido excluir o usuario em uso no momento.'
+if ($target -ieq $currentUser -or ($interactiveUser -and $target -ieq $interactiveUser)) {
+  throw 'Nao e permitido excluir o usuario atualmente logado no Windows.'
 }
 
 if ($adminAccounts -contains $target) {
@@ -814,8 +1330,26 @@ if ($adminAccounts -contains $target) {
 }
 
 $user = Get-LocalUser -Name $target
+if ($user.SID.Value -match '-(500|501|503|504)$') {
+  throw "A conta interna protegida do Windows ($target, SID $($user.SID.Value)) nao pode ser excluida."
+}
+
 if (-not $user.Enabled) {
   throw "O usuario $target nao esta ativo."
+}
+
+# Impede excluir o ultimo Administrador ativo do sistema (bloqueio total de privilegios)
+try {
+  $adminGroup = Get-LocalGroup -SID 'S-1-5-32-544' -ErrorAction Stop
+  $adminMemberSids = @(Get-LocalGroupMember -Group $adminGroup -ErrorAction SilentlyContinue | Where-Object { $_.SID } | ForEach-Object { $_.SID.Value })
+  if ($adminMemberSids -contains $user.SID.Value) {
+    $otherEnabledAdmins = @(Get-LocalUser | Where-Object { $_.Enabled -eq $true -and $_.SID.Value -ne $user.SID.Value -and ($adminMemberSids -contains $_.SID.Value) })
+    if ($otherEnabledAdmins.Count -lt 1) {
+      throw "Nao e permitido excluir $target porque ele e a unica conta de Administrador ativa no computador."
+    }
+  }
+} catch {
+  if ($_.Exception.Message -match 'unica conta de Administrador') { throw }
 }
 
 Remove-LocalUser -Name $target
@@ -831,11 +1365,13 @@ Remove-LocalUser -Name $target
   return { success: true, output: result.output, user: target }
 })
 
-// Unificação da lógica de cancelamento
+// Unificação segura da lógica de cancelamento (cancela todas as execuções ativas sem colisão de PID)
 ipcMain.on('cancel-command', () => {
-  isCancelling = true
-  if (currentProcess) {
-    exec(`taskkill /pid ${currentProcess.pid} /T /F`)
+  for (const runState of activeCommandProcesses) {
+    runState.cancelled = true
+    if (runState.child && runState.child.pid) {
+      execFile('taskkill.exe', ['/pid', String(runState.child.pid), '/T', '/F'], { windowsHide: true }, () => {})
+    }
   }
 })
 
@@ -859,8 +1395,10 @@ function parseOutputPing(text) {
     jitter = Math.round((diff / (replies.length - 1)) * 10) / 10;
   }
 
+  const avgVal = avgM ? parseInt(avgM[1], 10) : (replies.length ? Math.round(replies.reduce((a, b) => a + b, 0) / replies.length) : null);
   return {
-    avg: avgM ? parseInt(avgM[1], 10) : (replies.length ? Math.round(replies.reduce((a, b) => a + b, 0) / replies.length) : null),
+    avg: avgVal,
+    avgLatency: avgVal,
     lossPercent: lossM ? parseInt(lossM[1], 10) : 0,
     jitter
   };
@@ -1116,28 +1654,23 @@ async function queryServiceStatus(svcName) {
 }
 
 async function ensureServiceRunningRobust(svcName, targetStartType = 'auto', maxWaitMs = 6000) {
+  if (!svcName || !/^[a-zA-Z0-9._-]+$/.test(svcName)) {
+    return { success: false, state: 'INVALID', verified: false };
+  }
   writeAppLog(`[ServiceRobust] Iniciando e verificando serviço ${svcName} (start=${targetStartType})...`);
 
-  // 1. Configura tipo de inicialização no SCM
-  await new Promise((r) => execFile('sc.exe', ['config', svcName, `start=`, targetStartType], { windowsHide: true }, () => r()));
-
-  // 2. Se for Spooler, purga fila com trabalhos corrompidos travando o processo
-  if (svcName.toLowerCase() === 'spooler') {
-    try {
-      const spoolPath = 'C:\\Windows\\System32\\spool\\PRINTERS';
-      if (fs.existsSync(spoolPath)) {
-        const files = fs.readdirSync(spoolPath);
-        for (const f of files) {
-          try { fs.unlinkSync(path.join(spoolPath, f)); } catch (_) {}
-        }
-      }
-    } catch (_) {}
-  }
-
-  // 3. Checa estado inicial
+  // 1. Checa estado inicial ANTES de qualquer intervenção destrutiva (ex: evita apagar trabalhos ativos de impressão)
   let status = await queryServiceStatus(svcName);
   if (status.code === 4) {
     return { success: true, state: 'RUNNING', verified: true };
+  }
+
+  // 2. Configura tipo de inicialização no SCM
+  await new Promise((r) => execFile('sc.exe', ['config', svcName, 'start=', targetStartType], { windowsHide: true }, () => r()));
+
+  // 3. Se for Spooler e estiver parado/travado, limpa fila corrompida com segurança antes de subir
+  if (svcName.toLowerCase() === 'spooler' && status.code !== 4) {
+    safePurgeFolder('C:\\Windows\\System32\\spool\\PRINTERS');
   }
 
   // 4. Se estiver em STOP_PENDING ou START_PENDING, aguarda estabilização inicial
@@ -1167,7 +1700,7 @@ async function ensureServiceRunningRobust(svcName, targetStartType = 'auto', max
   // 7. Fallback com PowerShell para destravar instâncias teimosas
   writeAppLog(`[ServiceRobust] Executando fallback PowerShell para inicialização de ${svcName}...`);
   await new Promise((r) => {
-    exec(`powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Service -Name '${svcName}' -ErrorAction SilentlyContinue"`, { windowsHide: true, timeout: 4000 }, () => r());
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `Start-Service -Name '${escapePowerShellSingleQuoted(svcName)}' -ErrorAction SilentlyContinue`], { windowsHide: true, timeout: 4000 }, () => r());
   });
   await waitCadence(450);
   status = await queryServiceStatus(svcName);
@@ -1208,7 +1741,7 @@ async function collectSystemDiagnosticsData(options = {}) {
         '/uni:true',
         `/c:${maxEvents}`,
         '/rd:true'
-      ], { encoding: 'buffer', windowsHide: true, timeout: 4000 }, (err, outBuf) => {
+      ], { encoding: 'buffer', windowsHide: true, timeout: 4500, maxBuffer: 8 * 1024 * 1024 }, (err, outBuf) => {
         if (!outBuf || outBuf.length === 0) {
           resolve('');
           return;
@@ -1322,10 +1855,9 @@ async function collectSystemDiagnosticsData(options = {}) {
     let hasCbsCorruption = false;
     try {
       const cbsPath = 'C:\\Windows\\Logs\\CBS\\CBS.log';
-      const hasRepairedCbs = isWithinMaintenanceGracePeriod && (
+      const hasRepairedCbs = (
         (mState.resolvedAlerts || []).includes('cbs') ||
-        (mState.completedAiCommands || []).some(c => /sfc|dism/i.test(c)) ||
-        lastRepairTimestamp > 0
+        (mState.completedAiCommands || []).some(c => /sfc|dism/i.test(c))
       );
       if (fs.existsSync(cbsPath) && !hasRepairedCbs) {
         const stat = fs.statSync(cbsPath);
@@ -1333,8 +1865,11 @@ async function collectSystemDiagnosticsData(options = {}) {
         if (readSize > 0) {
           const fd = fs.openSync(cbsPath, 'r');
           const buf = Buffer.alloc(readSize);
-          fs.readSync(fd, buf, 0, readSize, stat.size - readSize);
-          fs.closeSync(fd);
+          try {
+            fs.readSync(fd, buf, 0, readSize, stat.size - readSize);
+          } finally {
+            fs.closeSync(fd);
+          }
           const tail = buf.toString('utf8');
           if (/cannot repair member file|corrupt.*cannot|falha ao reparar|CSI\s+0000.*error/i.test(tail)) {
             hasCbsCorruption = true;
@@ -1447,6 +1982,8 @@ async function collectSystemDiagnosticsData(options = {}) {
       const totalOccurrences = diskCorruptionEvents.reduce((acc, e) => acc + (e.count || 1), 0);
       const evLabel = formatUniqueEventIds(diskCorruptionEvents);
       aiCorruptions.push({
+        id: 'disk-ntfs',
+        canAutoFix: false,
         severity: 'critical',
         icon: 'hard-drive',
         category: 'Sistema de Arquivos NTFS & Disco',
@@ -1457,7 +1994,11 @@ async function collectSystemDiagnosticsData(options = {}) {
         diagnosis: isVolumeDirty
           ? 'O Windows sinalizou que a unidade C: sofreu desligamento durante gravação ou possui índices NTFS pendentes de reparo.'
           : `O barramento de armazenamento registrou timeouts de I/O ou alertas de estrutura NTFS nas últimas 48h (${evLabel}).`,
-        prevention: 'Execute o comando CHKDSK Online Scan na Etapa 2 abaixo para reparar índices lógicos sem precisar reiniciar.'
+        prevention: 'A limpeza simples não corrige erros NTFS ou setores defeituosos. Use o CHKDSK Online e audite a saúde física S.M.A.R.T. do disco.',
+        recommendedTools: [
+          { label: 'CHKDSK C: /scan (Online)', cmd: 'chkdsk C: /scan', icon: 'hard-drive', color: '#f59e0b' },
+          { label: 'Saúde Física S.M.A.R.T.', special: 'smart-health-modal', icon: 'activity', color: '#38bdf8' }
+        ]
       });
       addRecommendation({
         id: 'rec-chkdsk-scan',
@@ -1480,7 +2021,16 @@ async function collectSystemDiagnosticsData(options = {}) {
       const totalCrashes = kernelCrashEvents.reduce((acc, e) => acc + (e.count || 1), 0);
       const hasBsodOrKernelPower = kernelCrashEvents.some(e => e.numId === 41 || e.numId === 1001 || e.numId === 6008);
       const evLabel = formatUniqueEventIds(kernelCrashEvents);
+      const stabilityTools = [
+        { label: 'Reparar Arquivos (SFC)', cmd: 'sfc /scannow', icon: 'shield-check', color: '#10b981' },
+        { label: 'Restaurar Imagem (DISM)', cmd: 'DISM /Online /Cleanup-Image /RestoreHealth', icon: 'wrench', color: '#818cf8' }
+      ];
+      if (hasBsodOrKernelPower || kernelCrashEvents.length > 0) {
+        stabilityTools.push({ label: 'Analisador de Telas Azuis (BSOD)', special: 'bsod-analyzer-modal', icon: 'bug', color: '#ef4444' });
+      }
       aiCorruptions.push({
+        id: hasCbsCorruption ? 'cbs-corruption' : 'kernel-crash',
+        canAutoFix: false,
         severity: (hasCbsCorruption || hasBsodOrKernelPower) ? 'critical' : 'warning',
         icon: 'shield-alert',
         category: 'Estabilidade & Integridade do Windows',
@@ -1492,8 +2042,9 @@ async function collectSystemDiagnosticsData(options = {}) {
           : `Fechamento Abrupto de Aplicações ou Serviços (${totalCrashes} ${totalCrashes === 1 ? 'registro' : 'registros'})`,
         diagnosis: hasCbsCorruption
           ? 'O log interno CBS.log aponta componentes ou bibliotecas DLL do Windows que apresentaram falha de integridade.'
-          : `O Event Viewer registrou ${evLabel} nas últimas 48h. Quedas bruscas de energia ou travamentos podem corromper DLLs vitais do sistema.`,
-        prevention: 'Execute o SFC /scannow e o DISM /RestoreHealth abaixo para validar e substituir arquivos danificados por cópias oficiais.'
+          : `O Event Viewer registrou ${evLabel} nas últimas 48h. Quedas bruscas de energia, drivers instáveis ou travamentos podem corromper DLLs vitais.`,
+        prevention: 'Requer reparo estrutural: execute o SFC /scannow e DISM /RestoreHealth e inspecione os despejos no Analisador BSOD.',
+        recommendedTools: stabilityTools
       });
       addRecommendation({
         id: 'rec-sfc',
@@ -1523,7 +2074,15 @@ async function collectSystemDiagnosticsData(options = {}) {
 
     if (wuEvents.length > 0 || spoolerStopped) {
       const evLabel = formatUniqueEventIds(wuEvents);
+      const svcTools = spoolerStopped
+        ? [{ label: 'Gerenciador de Impressoras', special: 'printer-manager-pro', icon: 'printer', color: '#38bdf8' }]
+        : [
+            { label: 'Auditar Imagem (DISM ScanHealth)', cmd: 'DISM /Online /Cleanup-Image /ScanHealth', icon: 'search', color: '#38bdf8' },
+            { label: 'Histórico do Windows Update', special: 'wu-history-kbs', icon: 'refresh-cw', color: '#a855f7' }
+          ];
       aiCorruptions.push({
+        id: spoolerStopped ? 'spooler' : 'wu-errors',
+        canAutoFix: true,
         severity: spoolerStopped ? 'critical' : 'warning',
         icon: 'refresh-cw',
         category: 'Serviços & Windows Update',
@@ -1534,7 +2093,8 @@ async function collectSystemDiagnosticsData(options = {}) {
         diagnosis: spoolerStopped
           ? 'O Spooler de Impressão do Windows encontra-se parado (STOPPED), impedindo impressões locais e em rede.'
           : `Foram detectados erros recentes no Gerenciador de Controle de Serviços ou Windows Update (${evLabel}).`,
-        prevention: 'Clique em "Aplicar Correções Automáticas" para reiniciar os serviços vitais e desobstruir filas travadas.'
+        prevention: 'A Correção Automática reinicia Spooler, Windows Update e BITS e limpa a fila travada. Se persistir, use as ferramentas abaixo.',
+        recommendedTools: svcTools
       });
       addRecommendation({
         id: 'rec-dism-check',
@@ -1550,13 +2110,23 @@ async function collectSystemDiagnosticsData(options = {}) {
     // 6.4 Espaço Livre Reduzido no Disco C:
     if (isDiskCritical || isDiskWarning) {
       aiCorruptions.push({
+        id: 'disk-critical',
+        canAutoFix: reclaimableMB >= 500,
         severity: isDiskCritical ? 'critical' : 'warning',
         icon: 'hard-drive',
         category: 'Armazenamento Crítico',
         impact: isDiskCritical ? '-28 pts' : '-15 pts',
         title: `Pouco Espaço Livre no Disco C: (${freeGBVal.toFixed(1)} GB disponíveis • ${diskUsagePct}% ocupado)`,
-        diagnosis: `Com menos de 15 GB livres, o Windows sofre estrangulamento na memória virtual (pagefile.sys), lentidão de I/O em SSDs e falhas de atualização.`,
-        prevention: `Aplique a Limpeza Automática (${reclaimableMB > 0 ? `libera ~${reclaimableMB} MB imediatos` : 'higieniza caches'}) e compacte a pasta WinSxS.`
+        diagnosis: `Com apenas ${freeGBVal.toFixed(1)} GB livres, o Windows sofre lentidão na memória virtual (pagefile.sys), queda de desempenho em SSDs e falhas de atualização. Lixo temporário imediato detectado: ~${Math.round(reclaimableMB)} MB.`,
+        prevention: reclaimableMB >= 1024
+          ? `Rode a Correção Automática para liberar ~${(reclaimableMB / 1024).toFixed(1)} GB de caches e use o Scanner de Pastas Grandes ou DISM Cleanup para recuperar vários GB extras.`
+          : 'Apenas limpar temporários não será suficiente para sair do estado crítico. Use o Scanner de Armazenamento, Compactar WinSxS ou Desativar Hibernação.',
+        recommendedTools: [
+          { label: 'Scanner de Pastas Grandes', special: 'storage-scanner-modal', icon: 'folder-search', color: '#f59e0b' },
+          { label: 'Compactar WinSxS (DISM)', cmd: 'DISM /Online /Cleanup-Image /StartComponentCleanup', icon: 'package-x', color: '#a855f7' },
+          { label: 'Gerenciar Hibernação (libera GB)', special: 'toggle-hibernation', icon: 'moon', color: '#38bdf8' },
+          { label: 'Limpeza de Disco (cleanmgr)', action: 'cleanmgr', icon: 'hard-drive', color: '#10b981' }
+        ]
       });
       addRecommendation({
         id: 'rec-winsxs',
@@ -1576,13 +2146,18 @@ async function collectSystemDiagnosticsData(options = {}) {
         ? `${(reclaimableMB / 1024).toFixed(2)} GB`
         : `${Math.round(reclaimableMB)} MB`;
       aiCorruptions.push({
+        id: 'reclaimable',
+        canAutoFix: true,
         severity: 'warning',
         icon: 'trash-2',
         category: 'Otimização de Armazenamento & Cache',
         impact: '-7 pts',
         title: `${formattedReclaim} de Arquivos Temporários e Caches Obsoletos Detectados`,
         diagnosis: `Detalhamento: Temporários (${reclaimable.tempMB} MB), Navegadores (${reclaimable.browserMB} MB), Windows Update (${reclaimable.wuMB} MB) e Relatórios WER (${reclaimable.werMB} MB).`,
-        prevention: 'Clique em "Aplicar Correções Automáticas" para higienizar todas essas pastas e recuperar espaço instantaneamente.'
+        prevention: 'Resolvido diretamente clicando em "Aplicar Correções Automáticas" na Etapa 3.',
+        recommendedTools: [
+          { label: 'Limpeza de Disco (cleanmgr)', action: 'cleanmgr', icon: 'hard-drive', color: '#10b981' }
+        ]
       });
     }
 
@@ -1590,6 +2165,8 @@ async function collectSystemDiagnosticsData(options = {}) {
     const shouldAuditUptime = !isWithinMaintenanceGracePeriod && isUptimeExcessive;
     if (isRamCritical || isRamWarning || shouldAuditUptime) {
       aiCorruptions.push({
+        id: 'ram-pressure',
+        canAutoFix: true,
         severity: isRamCritical ? 'critical' : 'warning',
         icon: 'memory-stick',
         category: 'Memória RAM & Desempenho',
@@ -1600,7 +2177,12 @@ async function collectSystemDiagnosticsData(options = {}) {
         diagnosis: isRamCritical || isRamWarning
           ? `O consumo de RAM está alto (${ramUsagePct}%), forçando o Windows a paginar dados no disco e causando engasgos na abertura de janelas.`
           : `O computador está ligado continuamente há ${uptimeFormatted}. Sessões longas acumulam memória não-paginada de drivers e caches ociosos.`,
-        prevention: 'A correção automática inclui o esvaziamento de Working Sets de processos em segundo plano para recuperar RAM imediatamente.'
+        prevention: 'A Correção Automática executa esvaziamento real de Working Sets (RAM). Para identificar vilões de consumo, use as ferramentas abaixo.',
+        recommendedTools: [
+          { label: 'Otimizador de RAM', special: 'smart-ram-cleaner', icon: 'memory-stick', color: '#10b981' },
+          { label: 'Ver Top Processos', special: 'top-processes-modal', icon: 'cpu', color: '#f59e0b' },
+          { label: 'Programas na Inicialização', special: 'manage-startup-full', icon: 'zap', color: '#818cf8' }
+        ]
       });
     }
 
@@ -1608,7 +2190,20 @@ async function collectSystemDiagnosticsData(options = {}) {
     const netEvents = allEvents.filter(e => [1014, 4227, 4231].includes(e.numId) || /dns client|tcpip/i.test(e.source));
     const shouldAuditHosts = !isWithinMaintenanceGracePeriod && hostsModified;
     if (!defenderRunning || !firewallRunning || shouldAuditHosts || netEvents.length > 0) {
+      const secTools = [];
+      if (!defenderRunning || !firewallRunning) {
+        secTools.push({ label: 'Atualizar Assinaturas Defender', cmd: 'powershell -Command "Update-MpSignature"', icon: 'shield', color: '#10b981' });
+        secTools.push({ label: 'Auditar Portas & Processos', special: 'audit-ports-processes', icon: 'radar', color: '#ef4444' });
+      }
+      if (hostsModified) {
+        secTools.push({ label: 'Gerenciador do Arquivo HOSTS', special: 'hosts-manager', icon: 'file-code', color: '#f59e0b' });
+      }
+      if (netEvents.length > 0) {
+        secTools.push({ label: 'Benchmark de DNS', special: 'dns-benchmark-modal', icon: 'globe', color: '#38bdf8' });
+      }
       aiCorruptions.push({
+        id: (!defenderRunning || !firewallRunning) ? 'security-protection' : (hostsModified ? 'hosts-modified' : 'dns-timeout'),
+        canAutoFix: (!defenderRunning || !firewallRunning || netEvents.length > 0) && !hostsModified,
         severity: (!defenderRunning || !firewallRunning) ? 'critical' : 'warning',
         icon: 'shield',
         category: 'Segurança & Conectividade',
@@ -1621,11 +2216,14 @@ async function collectSystemDiagnosticsData(options = {}) {
           ? `Arquivo HOSTS Modificado (${hostsCustomCount} redirecionamentos ativos)`
           : `Timeouts de Resolução DNS Registrados (${netEvents.length} evento(s))`,
         diagnosis: (!defenderRunning || !firewallRunning)
-          ? 'Um dos serviços nativos de proteção do Windows não está em execução, deixando o sistema exposto.'
+          ? 'Um dos serviços nativos de proteção do Windows não está em execução, deixando o sistema exposto (ou há antivírus de terceiros gerenciando).'
           : hostsModified
           ? `O arquivo HOSTS do Windows possui ${hostsCustomCount} regras customizadas que podem alterar ou bloquear o acesso a servidores.`
           : 'O log do sistema aponta atrasos ou falhas de resposta do servidor DNS configurado na interface de rede.',
-        prevention: 'Execute a renovação automática de DNS/Winsock ou acesse a aba Segurança para auditar o arquivo HOSTS e serviços.'
+        prevention: hostsModified
+          ? 'Abra o Gerenciador do Arquivo HOSTS para revisar ou restaurar redirecionamentos suspeitos.'
+          : 'A Correção Automática tenta reativar Firewall/Defender e renovar DNS/Winsock. Você também pode usar as ferramentas abaixo.',
+        recommendedTools: secTools
       });
     }
 
@@ -1878,28 +2476,38 @@ function getStaticHardwareInventory() {
 
   const cimScript = `
 $ErrorActionPreference = 'SilentlyContinue'
-$cs = Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer, Model
-$bios = Get-CimInstance Win32_BIOS | Select-Object Manufacturer, SMBIOSBIOSVersion, SerialNumber, ReleaseDate
-$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1 Name, Manufacturer, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed, Caption
-$mem = @(Get-CimInstance Win32_PhysicalMemory | Select-Object BankLabel, DeviceLocator, Capacity, Speed, SMBIOSMemoryType, Manufacturer, PartNumber)
-$disks = @(Get-CimInstance Win32_DiskDrive | Select-Object Model, MediaType, InterfaceType, Size, SerialNumber)
-$gpu = @(Get-CimInstance Win32_VideoController | Select-Object Name, AdapterCompatibility, AdapterRAM, DriverVersion)
+$os = Get-CimInstance Win32_OperatingSystem -Property Caption,Version,BuildNumber,OSArchitecture | Select-Object Caption,Version,BuildNumber,OSArchitecture
+$cs = Get-CimInstance Win32_ComputerSystem -Property Manufacturer,Model | Select-Object Manufacturer,Model
+$bb = Get-CimInstance Win32_BaseBoard -Property Manufacturer,Product | Select-Object Manufacturer,Product
+$bios = Get-CimInstance Win32_BIOS -Property Manufacturer,SMBIOSBIOSVersion,SerialNumber,ReleaseDate | Select-Object Manufacturer,SMBIOSBIOSVersion,SerialNumber,ReleaseDate
+$cpu = Get-CimInstance Win32_Processor -Property Name,Manufacturer,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed,Caption | Select-Object -First 1 Name,Manufacturer,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed,Caption
+$memArr = @(Get-CimInstance Win32_PhysicalMemoryArray -Property MaxCapacity,MaxCapacityEx,MemoryDevices,Use | Select-Object MaxCapacity,MaxCapacityEx,MemoryDevices,Use)
+$mem = @(Get-CimInstance Win32_PhysicalMemory -Property BankLabel,DeviceLocator,Capacity,Speed,ConfiguredClockSpeed,SMBIOSMemoryType,FormFactor,Manufacturer,PartNumber | Select-Object BankLabel,DeviceLocator,Capacity,Speed,ConfiguredClockSpeed,SMBIOSMemoryType,FormFactor,Manufacturer,PartNumber)
+$disks = @(Get-CimInstance Win32_DiskDrive -Property Model,MediaType,InterfaceType,Size,SerialNumber | Select-Object Model,MediaType,InterfaceType,Size,SerialNumber)
+$vols = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" -Property DeviceID,Size,FreeSpace | Select-Object DeviceID,Size,FreeSpace)
+$gpu = @(Get-CimInstance Win32_VideoController -Property Name,AdapterCompatibility,AdapterRAM,DriverVersion | Select-Object Name,AdapterCompatibility,AdapterRAM,DriverVersion)
 [pscustomobject]@{
+  os = $os
   cs = $cs
+  bb = $bb
   bios = $bios
   cpu = $cpu
+  memArr = $memArr
   mem = $mem
   disks = $disks
+  vols = $vols
   gpu = $gpu
-} | ConvertTo-Json -Depth 3 -Compress
+} | ConvertTo-Json -Depth 4 -Compress
 `;
 
-  staticHardwarePromise = withTimeout(runPowerShellScript(cimScript), 8000, { success: false })
+  staticHardwarePromise = withTimeout(runPowerShellScript(cimScript), 18000, { success: false })
     .then((psRes) => {
       staticHardwarePromise = null;
       if (psRes && psRes.success && psRes.output) {
         try {
-          staticHardwareCache = JSON.parse(psRes.output.trim());
+          const raw = psRes.output.trim();
+          const jsonMatch = raw.match(/\{[\s\S]*\}/);
+          staticHardwareCache = JSON.parse(jsonMatch ? jsonMatch[0] : raw);
           return staticHardwareCache;
         } catch (_) {}
       }
@@ -1921,33 +2529,14 @@ setTimeout(() => {
   }
 }, 1500);
 
-async function collectFastReportHardware(isSimplified = false) {
+async function collectFastReportHardware() {
   const cpus = os.cpus() || [];
   const firstCpu = cpus[0] || {};
   const totalMem = os.totalmem() || 1;
   const freeMem = os.freemem() || 0;
 
-  // 1. Partições instantâneas via fs.statfsSync (0ms, sem travar WMI/systeminformation)
+  // 1. Partições: preenchidas pelos discos locais (DriveType=3) do inventário CIM; fallback seguro só na unidade do sistema (evita travar em drives de rede H..Z)
   const fsSize = [];
-  if (typeof fs.statfsSync === 'function') {
-    for (const letter of 'CDEFGHIJKLMNOPQRSTUVWXYZAB'.split('')) {
-      try {
-        const s = fs.statfsSync(`${letter}:\\`);
-        if (s && s.blocks > 0) {
-          const size = s.blocks * s.bsize;
-          const free = s.bfree * s.bsize;
-          const used = Math.max(0, size - free);
-          fsSize.push({
-            mount: `${letter}:`,
-            fs: 'NTFS',
-            size,
-            used,
-            use: Math.round((used / size) * 100)
-          });
-        }
-      } catch (_) {}
-    }
-  }
 
   // 2. Interfaces de rede instantâneas via os.networkInterfaces()
   const rawNets = os.networkInterfaces() || {};
@@ -2053,6 +2642,41 @@ async function collectFastReportHardware(isSimplified = false) {
         vram: g.AdapterRAM ? Math.round(Number(g.AdapterRAM) / (1024 * 1024)) : null,
         driverVersion: g.DriverVersion || 'WDDM'
       }));
+      const volArr = Array.isArray(parsed.vols) ? parsed.vols : (parsed.vols ? [parsed.vols] : []);
+      for (const v of volArr) {
+        if (!v || !v.DeviceID || !v.Size) continue;
+        const size = Number(v.Size) || 0;
+        const free = Number(v.FreeSpace || 0);
+        const used = Math.max(0, size - free);
+        if (size > 0) {
+          baseData.fsSize.push({
+            mount: String(v.DeviceID),
+            fs: 'NTFS',
+            size,
+            used,
+            use: Math.round((used / size) * 100)
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (!baseData.fsSize.length && typeof fs.statfsSync === 'function') {
+    try {
+      const sysDrive = (process.env.SystemDrive || 'C:').replace(/\\+$/, '');
+      const s = fs.statfsSync(`${sysDrive}\\`);
+      if (s && s.blocks > 0) {
+        const size = s.blocks * s.bsize;
+        const free = s.bfree * s.bsize;
+        const used = Math.max(0, size - free);
+        baseData.fsSize.push({
+          mount: sysDrive,
+          fs: 'NTFS',
+          size,
+          used,
+          use: Math.round((used / size) * 100)
+        });
+      }
     } catch (_) {}
   }
 
@@ -2090,65 +2714,206 @@ ipcMain.handle('get-diagnostic-schedule', async () => {
 
 ipcMain.handle('record-completed-ai-command', async (_, cmd) => {
   const mState = loadMaintenanceState();
-  if (cmd && !mState.completedAiCommands.includes(cmd)) {
-    mState.completedAiCommands.push(cmd);
+  if (cmd) {
+    if (!mState.completedAiCommands.includes(cmd)) {
+      mState.completedAiCommands.push(cmd);
+    }
     if (/sfc|dism/i.test(cmd)) {
       if (!mState.resolvedAlerts.includes('cbs')) mState.resolvedAlerts.push('cbs');
     }
+    if (/chkdsk/i.test(cmd)) {
+      if (!mState.resolvedAlerts.includes('disk-ntfs')) mState.resolvedAlerts.push('disk-ntfs');
+    }
     saveMaintenanceState(mState);
+    lastDiagnosticsCache = { timestamp: 0, data: null };
   }
   return { success: true };
 });
 
 ipcMain.handle('open-cleanmgr', async () => {
-  try {
-    exec('cleanmgr.exe /d C:', { windowsHide: false });
-    return { success: true };
-  } catch (err) {
-    return { success: false, error: err.message };
-  }
+  const systemRoot = process.env.SystemRoot || 'C:\\Windows';
+  const systemDir = (process.arch === 'ia32' && process.env.PROCESSOR_ARCHITEW6432) ? 'Sysnative' : 'System32';
+  const cleanmgrPath = path.join(systemRoot, systemDir, 'cleanmgr.exe');
+  return new Promise((resolve) => {
+    try {
+      const child = spawn(cleanmgrPath, ['/d', 'C:'], { detached: true, stdio: 'ignore' });
+      child.once('spawn', () => {
+        child.unref();
+        resolve({ success: true });
+      });
+      child.once('error', (err) => resolve({ success: false, error: err.message }));
+    } catch (err) {
+      resolve({ success: false, error: err.message });
+    }
+  });
 });
 
 ipcMain.handle('open-storagesense', async () => {
   try {
-    exec('start ms-settings:storagesense', { shell: 'cmd.exe', windowsHide: false });
+    await shell.openExternal('ms-settings:storagesense');
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };
   }
 });
 
-function safePurgeFolder(dirPath) {
+function isSafePurgeTarget(dirPath) {
+  if (!dirPath || typeof dirPath !== 'string') return false;
+  let resolved;
+  try {
+    resolved = path.resolve(dirPath);
+  } catch (_) {
+    return false;
+  }
+  const lower = resolved.toLowerCase().replace(/[\\\/]+$/, '');
+  // Bloqueia raízes de unidade e pastas críticas do sistema ou perfil raiz
+  if (/^[a-z]:$/i.test(lower)) return false;
+  const forbiddenExact = [
+    'c:\\windows',
+    'c:\\windows\\system32',
+    'c:\\windows\\syswow64',
+    'c:\\program files',
+    'c:\\program files (x86)',
+    'c:\\programdata',
+    'c:\\users'
+  ];
+  if (forbiddenExact.includes(lower)) return false;
+  if (/^[a-z]:\\users\\[^\\]+$/i.test(lower)) return false;
+
+  // Permite exclusivamente diretórios temporários, caches conhecidos, WER, CrashDumps, WU Download e Spool\PRINTERS
+  const allowedSubpathRe = /(\\temp($|\\)|\\softwaredistribution\\download($|\\)|\\wer\\reportqueue($|\\)|\\wer\\reportarchive($|\\)|\\crashdumps($|\\)|\\default\\cache($|\\)|\\default\\code cache($|\\)|\\inetcache($|\\)|\\spool\\printers($|\\))/i;
+  return allowedSubpathRe.test(lower);
+}
+
+function safePurgeFolder(dirPath, _isNested = false) {
   let freedBytes = 0;
   let fileCount = 0;
-  if (!dirPath || !fs.existsSync(dirPath)) return { freedBytes, fileCount };
+  let skippedCount = 0;
+  if (!dirPath || !fs.existsSync(dirPath)) return { freedBytes, fileCount, skippedCount };
+  if (!_isNested && !isSafePurgeTarget(dirPath)) {
+    writeAppLog(`[SafePurge] Caminho bloqueado por proteção de segurança: ${dirPath}`);
+    return { freedBytes, fileCount, skippedCount };
+  }
   try {
+    // Nunca atravessa o próprio diretório raiz se for symlink/junction NTFS
+    const rootLstat = fs.lstatSync(dirPath);
+    if (rootLstat.isSymbolicLink()) {
+      return { freedBytes, fileCount, skippedCount: 1 };
+    }
     const entries = fs.readdirSync(dirPath);
     for (const entry of entries) {
       const fullPath = path.join(dirPath, entry);
       try {
-        const stat = fs.statSync(fullPath);
+        // lstatSync NÃO segue junctions nem symlinks NTFS (evita apagar arquivos fora da pasta temporária!)
+        const stat = fs.lstatSync(fullPath);
+        if (stat.isSymbolicLink()) {
+          skippedCount++;
+          continue;
+        }
         if (stat.isDirectory()) {
-          const sub = safePurgeFolder(fullPath);
+          const sub = safePurgeFolder(fullPath, true);
           freedBytes += sub.freedBytes;
           fileCount += sub.fileCount;
+          skippedCount += sub.skippedCount;
           try { fs.rmdirSync(fullPath); } catch (_) {}
-        } else {
+        } else if (stat.isFile()) {
+          // Só contabiliza o espaço DEPOIS de confirmar a exclusão real no disco
+          fs.unlinkSync(fullPath);
           freedBytes += stat.size;
           fileCount++;
-          fs.unlinkSync(fullPath);
         }
-      } catch (_) {}
+      } catch (_) {
+        skippedCount++;
+      }
     }
   } catch (_) {}
-  return { freedBytes, fileCount };
+  return { freedBytes, fileCount, skippedCount };
+}
+
+function runShellStatus(cmd, timeoutMs = 8000) {
+  return new Promise((resolve) => {
+    exec(cmd, { encoding: 'buffer', windowsHide: true, timeout: timeoutMs }, (err, stdout, stderr) => {
+      resolve({
+        ok: !err,
+        code: err && typeof err.code === 'number' ? err.code : (err ? 1 : 0),
+        out: decodeTerminalOutput(stdout || '').trim(),
+        err: decodeTerminalOutput(stderr || '').trim()
+      });
+    });
+  });
+}
+
+async function trimWorkingSetsReal() {
+  const beforeMB = Math.round(os.freemem() / (1024 * 1024));
+  const psScript = `
+$code = @'
+using System;
+using System.Runtime.InteropServices;
+public class TTMemCleaner {
+  [DllImport("psapi.dll")]
+  public static extern int EmptyWorkingSet(IntPtr hwProc);
+}
+'@
+Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
+$count = 0
+Get-Process | ForEach-Object {
+  try {
+    if ($_.Handle -ne [IntPtr]::Zero) {
+      if ([TTMemCleaner]::EmptyWorkingSet($_.Handle) -ne 0) { $count++ }
+    }
+  } catch {}
+}
+[System.GC]::Collect()
+Write-Output $count
+`;
+  const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+  const res = await runShellStatus(`powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`, 10000);
+  await waitCadence(300);
+  const afterMB = Math.round(os.freemem() / (1024 * 1024));
+  const freedMB = Math.max(0, afterMB - beforeMB);
+  const trimmedCount = parseInt((res.out || '').split(/\r?\n/).pop(), 10) || 0;
+  return { ok: res.ok, freedMB, beforeMB, afterMB, trimmedCount };
+}
+
+async function ensureSecurityServicesReal() {
+  const fwBefore = await queryServiceStatus('mpssvc');
+  const defBefore = await queryServiceStatus('WinDefend');
+  const actions = [];
+  let allOk = true;
+
+  if (fwBefore.exists && fwBefore.code !== 4) {
+    const fwRes = await ensureServiceRunningRobust('mpssvc', 'auto', 4000);
+    await runShellStatus('netsh.exe advfirewall set allprofiles state on 2>nul', 5000);
+    if (fwRes.verified) actions.push('Firewall reativado');
+    else { actions.push('Firewall não pôde ser iniciado (requer Admin/política)'); allOk = false; }
+  } else {
+    actions.push('Firewall ativo');
+  }
+
+  if (defBefore.exists && defBefore.code !== 4) {
+    const defRes = await ensureServiceRunningRobust('WinDefend', 'auto', 4000);
+    if (defRes.verified) actions.push('Defender reativado');
+    else { actions.push('Defender inativo (pode haver antivírus de terceiros ou política)'); allOk = false; }
+  } else {
+    actions.push('Defender ativo');
+  }
+
+  return { ok: allOk, summary: actions.join(' • ') };
 }
 
 const waitCadence = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-ipcMain.handle('repair-system-issues', async (event, targetIssueType) => {
-  writeAppLog(`Iniciando rotina de reparo e limpeza profunda com auditoria de serviços para issueType: ${targetIssueType}...`);
+ipcMain.handle('repair-system-issues', async (event, targetIssueArg) => {
+  const repairOpts = (targetIssueArg && typeof targetIssueArg === 'object')
+    ? targetIssueArg
+    : { issueType: targetIssueArg || 'both', clearRecycleBin: false, resetWinsock: false };
+  const issueType = repairOpts.issueType || 'both';
+  const shouldClearRecycleBin = repairOpts.clearRecycleBin === true;
+  const shouldResetWinsock = repairOpts.resetWinsock === true || issueType === 'system-events';
+
+  writeAppLog(`Iniciando rotina de reparo real com verificação de status para issueType: ${issueType} (clearRecycleBin=${shouldClearRecycleBin}, resetWinsock=${shouldResetWinsock})...`);
   try {
+    const hasAdmin = await checkAdminPrivilegesAsync();
     let freeGBBefore = 0;
     try {
       if (typeof fs.statfsSync === 'function') {
@@ -2157,9 +2922,16 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueType) => {
       }
     } catch (_) {}
 
-    const issueType = targetIssueType || 'both';
+    const localAppData = (process.env.LOCALAPPDATA && process.env.LOCALAPPDATA.trim()) ? process.env.LOCALAPPDATA.trim() : null;
+    const taskResults = [];
 
     const sendProgress = (stepIndex, totalSteps, percent, taskId, taskTitle, status, details = '') => {
+      if (status !== 'running') {
+        const idx = taskResults.findIndex(t => t.taskId === taskId);
+        const entry = { taskId, taskTitle, status, details };
+        if (idx >= 0) taskResults[idx] = entry;
+        else taskResults.push(entry);
+      }
       try {
         event.sender.send('repair-progress', {
           stepIndex,
@@ -2173,92 +2945,84 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueType) => {
       } catch (_) {}
     };
 
+    const buildSummary = () => ({
+      completed: taskResults.filter(t => t.status === 'completed').length,
+      warning: taskResults.filter(t => t.status === 'warning').length,
+      error: taskResults.filter(t => t.status === 'error').length,
+      tasks: taskResults
+    });
+
     if (issueType === 'disk-space') {
       const totalSteps = 6;
 
       // 1. Limpeza do Cache e Downloads do Windows Update
       sendProgress(0, totalSteps, 12, 'task-softwaredist', 'Limpeza do Windows Update', 'running', 'Pausando serviços de update e removendo pacotes obsoletos...');
-      await waitCadence(400);
-      await new Promise((resolve) => {
-        exec('net stop wuauserv 2>nul & net stop bits 2>nul', { windowsHide: true }, () => resolve());
-      });
-      const wuDir = 'C:\\Windows\\SoftwareDistribution\\Download';
-      const wuRes = safePurgeFolder(wuDir);
-      
-      // Reinicia e valida serviços com verificação robusta
-      await ensureServiceRunningRobust('wuauserv', 'demand', 4000);
-      await ensureServiceRunningRobust('bits', 'delayed-auto', 4000);
-
+      await waitCadence(300);
+      await runShellStatus('net stop wuauserv 2>nul & net stop bits 2>nul', 8000);
+      const wuRes = safePurgeFolder('C:\\Windows\\SoftwareDistribution\\Download');
+      const wuSvc = await ensureServiceRunningRobust('wuauserv', 'demand', 4000);
+      const bitsSvc = await ensureServiceRunningRobust('bits', 'delayed-auto', 4000);
       const wuMB = (wuRes.freedBytes / (1024 * 1024)).toFixed(1);
-      const wuMsg = `${wuRes.fileCount > 0 ? `${wuMB} MB eliminados. ` : 'Pasta limpa. '}Serviços wuauserv e BITS verificados e normalizados.`;
-      await waitCadence(250);
-      sendProgress(0, totalSteps, 22, 'task-softwaredist', 'Limpeza do Windows Update', 'completed', wuMsg);
+      const wuStatus = (!hasAdmin && wuRes.skippedCount > 0) ? 'warning' : (wuSvc.success && bitsSvc.success ? 'completed' : 'warning');
+      const wuMsg = `${wuRes.fileCount > 0 ? `${wuMB} MB eliminados (${wuRes.fileCount} arq.)` : 'Nenhum pacote obsoleto encontrado'}${wuRes.skippedCount > 0 ? ` • ${wuRes.skippedCount} em uso` : ''}. Serviços Update/BITS ${wuSvc.success ? 'verificados' : 'requerem atenção'}.`;
+      sendProgress(0, totalSteps, 22, 'task-softwaredist', 'Limpeza do Windows Update', wuStatus, wuMsg);
 
-      // 2. Esvaziamento Completo da Lixeira
-      sendProgress(1, totalSteps, 28, 'task-recycle', 'Esvaziamento da Lixeira', 'running', 'Esvaziando lixeira do Windows em todas as unidades de disco...');
-      await waitCadence(500);
-      await new Promise((resolve) => {
-        exec('powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"', { windowsHide: true }, () => resolve());
-      });
-      await waitCadence(250);
-      sendProgress(1, totalSteps, 38, 'task-recycle', 'Esvaziamento da Lixeira', 'completed', 'Lixeira esvaziada e arquivos descartados eliminados definitivamente.');
+      // 2. Lixeira (apenas quando explicitamente autorizado pelo usuário)
+      if (shouldClearRecycleBin) {
+        sendProgress(1, totalSteps, 28, 'task-recycle', 'Esvaziamento da Lixeira', 'running', 'Esvaziando lixeira do Windows em todas as unidades (autorizado pelo usuário)...');
+        const recRes = await runShellStatus('powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"', 10000);
+        sendProgress(1, totalSteps, 38, 'task-recycle', 'Esvaziamento da Lixeira', recRes.ok ? 'completed' : 'warning', recRes.ok ? 'Lixeira esvaziada definitivamente.' : 'Lixeira parcialmente esvaziada (verifique permissões).');
+      } else {
+        sendProgress(1, totalSteps, 38, 'task-recycle', 'Esvaziamento da Lixeira', 'completed', 'Lixeira preservada por segurança (marque a opção correspondente se desejar esvaziá-la permanentemente).');
+      }
 
-      // 3. Higienização Profunda de Pastas Temporárias
-      sendProgress(2, totalSteps, 44, 'task-temp', 'Higienização de Pastas Temporárias', 'running', 'Excluindo arquivos temporários de usuário e sistema (%TEMP%, Windows\\Temp)...');
-      await waitCadence(550);
-      const tempDirs = [
-        process.env.TEMP,
-        path.join(process.env.LOCALAPPDATA || 'C:\\', 'Temp'),
-        'C:\\Windows\\Temp'
-      ].filter(Boolean);
+      // 3. Higienização Profunda de Pastas Temporárias (sem apagar Prefetch e sem seguir links/junções)
+      sendProgress(2, totalSteps, 44, 'task-temp', 'Higienização de Pastas Temporárias', 'running', 'Excluindo arquivos temporários (%TEMP%, Windows\\Temp)...');
+      const rawTempDirs = [process.env.TEMP, 'C:\\Windows\\Temp'];
+      if (localAppData) rawTempDirs.push(path.join(localAppData, 'Temp'));
+      const tempDirs = Array.from(new Set(rawTempDirs.filter(Boolean).map(d => path.resolve(d))));
       let tempTotalBytes = 0;
       let tempTotalCount = 0;
+      let tempSkipped = 0;
       for (const tDir of tempDirs) {
         const tRes = safePurgeFolder(tDir);
         tempTotalBytes += tRes.freedBytes;
         tempTotalCount += tRes.fileCount;
+        tempSkipped += tRes.skippedCount;
       }
       const tempMB = (tempTotalBytes / (1024 * 1024)).toFixed(1);
-      const tempMsg = tempTotalCount > 0 
-        ? `${tempMB} MB eliminados em ${tempTotalCount} arquivos temporários.`
-        : 'Pastas temporárias de sistema higienizadas com sucesso.';
-      await waitCadence(250);
-      sendProgress(2, totalSteps, 56, 'task-temp', 'Higienização de Pastas Temporárias', 'completed', tempMsg);
+      const tempMsg = `${tempTotalCount > 0 ? `${tempMB} MB removidos (${tempTotalCount} arq.)` : 'Nenhum arquivo livre para remoção'}${tempSkipped > 0 ? ` • ${tempSkipped} bloqueados/em uso ignorados` : ''}.`;
+      sendProgress(2, totalSteps, 56, 'task-temp', 'Higienização de Pastas Temporárias', (tempTotalCount === 0 && tempSkipped > 0 && !hasAdmin) ? 'warning' : 'completed', tempMsg);
 
       // 4. Limpeza de Caches de Navegadores e Internet
-      sendProgress(3, totalSteps, 62, 'task-browser-cache', 'Limpeza de Caches de Navegadores', 'running', 'Eliminando caches de navegação e arquivos de internet (Chrome, Edge)...');
-      await waitCadence(600);
-      const webDirs = [
-        path.join(process.env.LOCALAPPDATA || 'C:\\', 'Google', 'Chrome', 'User Data', 'Default', 'Cache'),
-        path.join(process.env.LOCALAPPDATA || 'C:\\', 'Google', 'Chrome', 'User Data', 'Default', 'Code Cache'),
-        path.join(process.env.LOCALAPPDATA || 'C:\\', 'Microsoft', 'Edge', 'User Data', 'Default', 'Cache'),
-        path.join(process.env.LOCALAPPDATA || 'C:\\', 'Microsoft', 'Edge', 'User Data', 'Default', 'Code Cache'),
-        path.join(process.env.LOCALAPPDATA || 'C:\\', 'Microsoft', 'Windows', 'INetCache')
-      ].filter(Boolean);
+      sendProgress(3, totalSteps, 62, 'task-browser-cache', 'Limpeza de Caches de Navegadores', 'running', 'Eliminando caches de navegação (Chrome, Edge, INetCache)...');
+      const webDirs = localAppData ? [
+        path.join(localAppData, 'Google', 'Chrome', 'User Data', 'Default', 'Cache'),
+        path.join(localAppData, 'Google', 'Chrome', 'User Data', 'Default', 'Code Cache'),
+        path.join(localAppData, 'Microsoft', 'Edge', 'User Data', 'Default', 'Cache'),
+        path.join(localAppData, 'Microsoft', 'Edge', 'User Data', 'Default', 'Code Cache'),
+        path.join(localAppData, 'Microsoft', 'Windows', 'INetCache')
+      ] : [];
       let webTotalBytes = 0;
       let webTotalCount = 0;
+      let webSkipped = 0;
       for (const wDir of webDirs) {
         const wRes = safePurgeFolder(wDir);
         webTotalBytes += wRes.freedBytes;
         webTotalCount += wRes.fileCount;
+        webSkipped += wRes.skippedCount;
       }
       const webMB = (webTotalBytes / (1024 * 1024)).toFixed(1);
-      const webMsg = webTotalCount > 0 
-        ? `${webMB} MB de caches de internet liberados em ${webTotalCount} arquivos.`
-        : 'Caches de navegação e arquivos de internet limpos com sucesso.';
-      await waitCadence(250);
+      const webMsg = `${webTotalCount > 0 ? `${webMB} MB liberados (${webTotalCount} arq.)` : 'Caches já limpos ou navegadores abertos'}${webSkipped > 0 ? ` • ${webSkipped} em uso` : ''}.`;
       sendProgress(3, totalSteps, 76, 'task-browser-cache', 'Limpeza de Caches de Navegadores', 'completed', webMsg);
 
-      // 5. Purga de Relatórios de Falhas, Memory Dumps e WER
-      sendProgress(4, totalSteps, 82, 'task-wer', 'Purga de Relatórios e Dumps', 'running', 'Limpando relatórios de erro, dumps de memória e pré-busca...');
-      await waitCadence(550);
+      // 5. Purga de Relatórios de Falhas WER
+      sendProgress(4, totalSteps, 82, 'task-wer', 'Purga de Relatórios WER e Dumps', 'running', 'Limpando filas de erro WER e despejos antigos...');
       const werDirs = [
         'C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportQueue',
-        'C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportArchive',
-        path.join(process.env.LOCALAPPDATA || 'C:\\', 'CrashDumps'),
-        'C:\\Windows\\Minidump',
-        'C:\\Windows\\Prefetch'
+        'C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportArchive'
       ];
+      if (localAppData) werDirs.push(path.join(localAppData, 'CrashDumps'));
       let werTotalBytes = 0;
       let werTotalCount = 0;
       for (const werDir of werDirs) {
@@ -2267,15 +3031,10 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueType) => {
         werTotalCount += wRes.fileCount;
       }
       const werMB = (werTotalBytes / (1024 * 1024)).toFixed(1);
-      const werMsg = werTotalCount > 0 
-        ? `${werMB} MB purgados em ${werTotalCount} arquivos de log e dump.`
-        : 'Filas de falha e relatórios WER desobstruídos com sucesso.';
-      await waitCadence(250);
-      sendProgress(4, totalSteps, 90, 'task-wer', 'Purga de Relatórios e Dumps', 'completed', werMsg);
+      sendProgress(4, totalSteps, 90, 'task-wer', 'Purga de Relatórios WER e Dumps', 'completed', werTotalCount > 0 ? `${werMB} MB removidos em ${werTotalCount} relatórios WER/dumps.` : 'Filas WER já estavam limpas.');
 
-      // 6. Auditoria de Espaço Recuperado na Partição C:
-      sendProgress(5, totalSteps, 94, 'task-audit', 'Auditoria de Espaço Recuperado', 'running', 'Aferindo capacidade liberada em tempo real no disco C:...');
-      await waitCadence(500);
+      // 6. Auditoria Real de Espaço Recuperado na Partição C:
+      sendProgress(5, totalSteps, 94, 'task-audit', 'Auditoria Real de Espaço Recuperado', 'running', 'Recalculando espaço livre real e reauditando saúde do sistema...');
       let freeGBAfter = freeGBBefore;
       try {
         if (typeof fs.statfsSync === 'function') {
@@ -2286,23 +3045,30 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueType) => {
       const totalManualFreedMB = Math.round(((wuRes.freedBytes + tempTotalBytes + webTotalBytes + werTotalBytes) / (1024 * 1024)) * 10) / 10;
       const deltaMB = Math.max(0, Math.round((freeGBAfter - freeGBBefore) * 1024 * 10) / 10);
       const freedMB = Math.max(deltaMB, totalManualFreedMB);
-      const isDiskStillLow = freeGBAfter < 5;
+      const isDiskStillLow = freeGBAfter < 6;
 
       const mState = loadMaintenanceState();
       mState.lastRepairTimestamp = Date.now();
-      mState.resolvedAlerts = Array.from(new Set([...(mState.resolvedAlerts || []), 'disk-space', 'cleanup', 'temp']));
+      mState.resolvedAlerts = Array.from(new Set([...(mState.resolvedAlerts || []), 'cleanup', 'temp']));
       mState.nextScheduledCheck = Date.now() + ((mState.checkIntervalHours || 24) * 3600 * 1000);
       saveMaintenanceState(mState);
 
       lastDiagnosticsCache = { timestamp: 0, data: null };
-      sendProgress(5, totalSteps, 100, 'task-audit', 'Auditoria de Espaço Recuperado', 'completed', `${freedMB > 0 ? `${freedMB} MB liberados com sucesso. ` : ''}Espaço livre atual: ${freeGBAfter.toFixed(2)} GB.`);
+      const postDiagnostics = await collectSystemDiagnosticsData({ force: true });
+      const auditStatus = isDiskStillLow ? 'warning' : 'completed';
+      const auditMsg = `${freedMB > 0 ? `${freedMB} MB liberados de fato. ` : '0 MB adicionais em pastas temporárias. '}Espaço livre real: ${freeGBAfter.toFixed(2)} GB${isDiskStillLow ? ' (ainda crítico — use o Scanner de Pastas Grandes)' : ''}.`;
+      sendProgress(5, totalSteps, 100, 'task-audit', 'Auditoria Real de Espaço Recuperado', auditStatus, auditMsg);
 
       return {
         success: true,
+        hasAdmin,
         issueType: 'disk-space',
         freedMB,
+        ramFreedMB: 0,
         freeGBNow: freeGBAfter,
         isDiskStillLow,
+        taskSummary: buildSummary(),
+        postDiagnostics,
         lastRepairTimestamp: mState.lastRepairTimestamp,
         nextScheduledCheck: mState.nextScheduledCheck,
         nextCheckFormatted: formatScheduleTime(mState.nextScheduledCheck),
@@ -2312,59 +3078,59 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueType) => {
       const totalSteps = 4;
 
       // 1. DNS & Winsock
-      sendProgress(0, totalSteps, 15, 'task-dns', 'Renovação do Cache DNS e Winsock', 'running', 'Limpando tabelas de resolução DNS e catálogo Winsock...');
-      await waitCadence(450);
-      await new Promise((resolve) => {
-        exec('ipconfig.exe /flushdns 2>nul & netsh.exe winsock reset 2>nul', { windowsHide: true }, () => resolve());
-      });
-      await ensureServiceRunningRobust('Dnscache', 'auto', 3500);
-      await waitCadence(200);
-      sendProgress(0, totalSteps, 30, 'task-dns', 'Renovação do Cache DNS e Winsock', 'completed', 'Cache DNS esvaziado, catálogo Winsock renovado e resolução confirmada.');
+      sendProgress(0, totalSteps, 15, 'task-dns', 'Renovação do Cache DNS e Winsock', 'running', 'Executando ipconfig /flushdns e netsh winsock reset...');
+      const dnsCmd = await runShellStatus('ipconfig.exe /flushdns', 6000);
+      const winsockCmd = await runShellStatus('netsh.exe winsock reset', 6000);
+      const dnsSvc = await ensureServiceRunningRobust('Dnscache', 'auto', 3500);
+      const dnsOk = dnsCmd.ok && (winsockCmd.ok || !hasAdmin) && dnsSvc.verified;
+      const dnsMsg = dnsCmd.ok && winsockCmd.ok
+        ? 'Cache DNS esvaziado, catálogo Winsock renovado (reinicialização recomendada para concluir) e Dnscache ativo.'
+        : (dnsCmd.ok ? 'Cache DNS limpo. Reset Winsock requer execução como Administrador.' : 'Falha ao renovar DNS (verifique privilégios).');
+      sendProgress(0, totalSteps, 30, 'task-dns', 'Renovação do Cache DNS e Winsock', dnsOk ? 'completed' : 'warning', dnsMsg);
 
-      // 2. Spooler de Impressão com Verificação Robusta
-      sendProgress(1, totalSteps, 35, 'task-spooler', 'Restauração do Spooler de Impressão', 'running', 'Reiniciando, limpando fila corrompida e verificando serviço...');
-      await waitCadence(450);
+      // 2. Spooler de Impressão com Verificação Real
+      sendProgress(1, totalSteps, 35, 'task-spooler', 'Restauração do Spooler de Impressão', 'running', 'Verificando execução real do serviço Spooler...');
       const spoolRes = await ensureServiceRunningRobust('spooler', 'auto', 5000);
-      await waitCadence(200);
       const spoolMsg = spoolRes.verified
-        ? 'Serviço Spooler verificado e confirmado em execução contínua (100% Operacional).'
-        : 'Spooler reconfigurado para inicialização automática.';
-      sendProgress(1, totalSteps, 60, 'task-spooler', 'Restauração do Spooler de Impressão', 'completed', spoolMsg);
+        ? 'Serviço Spooler verificado em execução contínua (RUNNING).'
+        : `Spooler permaneceu em estado ${spoolRes.state || 'INATIVO'} (requer Administrador ou reparo manual).`;
+      sendProgress(1, totalSteps, 60, 'task-spooler', 'Restauração do Spooler de Impressão', spoolRes.verified ? 'completed' : 'warning', spoolMsg);
 
-      // 3. Windows Update & BITS com Verificação Robusta
-      sendProgress(2, totalSteps, 65, 'task-wuauserv', 'Verificação do Windows Update & BITS', 'running', 'Desobstruindo filas e auditando inicialização dos serviços...');
-      await waitCadence(500);
-      await ensureServiceRunningRobust('wuauserv', 'demand', 4000);
-      await ensureServiceRunningRobust('bits', 'delayed-auto', 4000);
-      await waitCadence(200);
-      sendProgress(2, totalSteps, 85, 'task-wuauserv', 'Verificação do Windows Update & BITS', 'completed', 'Serviços Windows Update e BITS testados e normalizados sem bloqueios.');
+      // 3. Windows Update & BITS com Verificação Real
+      sendProgress(2, totalSteps, 65, 'task-wuauserv', 'Verificação do Windows Update & BITS', 'running', 'Auditando serviços Windows Update e BITS...');
+      const wuRes = await ensureServiceRunningRobust('wuauserv', 'demand', 4000);
+      const bitsRes = await ensureServiceRunningRobust('bits', 'delayed-auto', 4000);
+      const wuOk = wuRes.success && bitsRes.success;
+      sendProgress(2, totalSteps, 85, 'task-wuauserv', 'Verificação do Windows Update & BITS', wuOk ? 'completed' : 'warning', wuOk ? 'Serviços Windows Update e BITS validados.' : 'Algum serviço de atualização não pôde ser iniciado (verifique privilégios).');
 
-      // 4. Limpeza de Logs Corrompidos e Filas WER
-      sendProgress(3, totalSteps, 90, 'task-logs', 'Purga de Registros Corrompidos do Event Viewer', 'running', 'Redefinindo filas acumuladas no log do sistema e WER...');
-      await waitCadence(500);
+      // 4. Segurança (Defender/Firewall) + Filas WER (SEM apagar logs forenses do Event Viewer!)
+      sendProgress(3, totalSteps, 90, 'task-logs', 'Verificação de Proteção & Filas WER', 'running', 'Auditando Firewall/Defender e limpando relatórios WER antigos...');
       safePurgeFolder('C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportQueue');
       safePurgeFolder('C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportArchive');
-      await new Promise((resolve) => {
-        exec('wevtutil.exe cl System 2>nul & wevtutil.exe cl Application 2>nul', { windowsHide: true }, () => resolve());
-      });
-      await waitCadence(250);
+      const secRes = await ensureSecurityServicesReal();
 
       const mState = loadMaintenanceState();
       mState.lastRepairTimestamp = Date.now();
-      mState.resolvedAlerts = Array.from(new Set([...(mState.resolvedAlerts || []), 'services', 'logs', 'dns']));
+      mState.resolvedAlerts = Array.from(new Set([...(mState.resolvedAlerts || []), 'services', 'dns']));
       mState.verifiedServices = ['spooler', 'wuauserv', 'bits', 'Dnscache'];
       mState.nextScheduledCheck = Date.now() + ((mState.checkIntervalHours || 24) * 3600 * 1000);
       saveMaintenanceState(mState);
 
       lastDiagnosticsCache = { timestamp: 0, data: null };
-      sendProgress(3, totalSteps, 100, 'task-logs', 'Purga de Registros Corrompidos do Event Viewer', 'completed', 'Filas de log System, Application e relatórios WER limpos e reindexados.');
+      const postDiagnostics = await collectSystemDiagnosticsData({ force: true });
+      sendProgress(3, totalSteps, 100, 'task-logs', 'Verificação de Proteção & Filas WER', secRes.ok ? 'completed' : 'warning', `${secRes.summary}. Logs do Event Viewer preservados para auditoria.`);
 
       return {
         success: true,
+        hasAdmin,
         issueType: 'system-events',
+        rebootRecommended: Boolean(winsockCmd.ok),
         freedMB: 0,
+        ramFreedMB: 0,
         freeGBNow: freeGBBefore,
         isDiskStillLow: false,
+        taskSummary: buildSummary(),
+        postDiagnostics,
         verifiedServices: mState.verifiedServices,
         lastRepairTimestamp: mState.lastRepairTimestamp,
         nextScheduledCheck: mState.nextScheduledCheck,
@@ -2372,94 +3138,87 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueType) => {
         checkIntervalHours: mState.checkIntervalHours || 24
       };
     } else {
-      // both ou normal (Manutenção Completa Sincronizada com Verificação Robusta em Todas as Etapas)
+      // both ou normal (Manutenção Completa Honesta com Verificação Real em Todas as Etapas)
       const totalSteps = 6;
 
-      // 1. Limpeza do Windows Update e validação dos serviços de transferência
+      // 1. Limpeza do Windows Update e validação dos serviços
       sendProgress(0, totalSteps, 10, 'task-softwaredist', 'Limpeza de Arquivos do Windows Update', 'running', 'Pausando wuauserv e limpando SoftwareDistribution\\Download...');
-      await waitCadence(400);
-      await new Promise((resolve) => {
-        exec('net stop wuauserv 2>nul & net stop bits 2>nul', { windowsHide: true }, () => resolve());
-      });
+      await runShellStatus('net stop wuauserv 2>nul & net stop bits 2>nul', 8000);
       const wuRes = safePurgeFolder('C:\\Windows\\SoftwareDistribution\\Download');
-      await ensureServiceRunningRobust('wuauserv', 'demand', 4000);
-      await ensureServiceRunningRobust('bits', 'delayed-auto', 4000);
-      await waitCadence(200);
-      sendProgress(0, totalSteps, 20, 'task-softwaredist', 'Limpeza de Arquivos do Windows Update', 'completed', 'Pacotes obsoletos removidos e serviços de update verificados.');
+      const wuSvc = await ensureServiceRunningRobust('wuauserv', 'demand', 4000);
+      const bitsSvc = await ensureServiceRunningRobust('bits', 'delayed-auto', 4000);
+      const wuMB = (wuRes.freedBytes / (1024 * 1024)).toFixed(1);
+      const wuStatus = (!hasAdmin && wuRes.skippedCount > 0) ? 'warning' : (wuSvc.success && bitsSvc.success ? 'completed' : 'warning');
+      sendProgress(0, totalSteps, 20, 'task-softwaredist', 'Limpeza de Arquivos do Windows Update', wuStatus, `${wuRes.fileCount > 0 ? `${wuMB} MB removidos` : 'Pasta já limpa'}${wuRes.skippedCount > 0 ? ` (${wuRes.skippedCount} em uso)` : ''}. Update/BITS ${wuSvc.success ? 'ok' : 'pendentes'}.`);
 
-      // 2. Esvaziamento da Lixeira, Temporários, Caches Web e WER
-      sendProgress(1, totalSteps, 28, 'task-recycle', 'Esvaziamento da Lixeira & Temporários', 'running', 'Esvaziando Lixeira, %TEMP%, Caches de Navegadores e Relatórios WER...');
-      await waitCadence(450);
-      await new Promise((resolve) => {
-        exec('powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"', { windowsHide: true }, () => resolve());
-      });
-      const localApp = process.env.LOCALAPPDATA || 'C:\\';
+      // 2. Temporários, Caches Web, WER e Lixeira opcional (sem Prefetch e sem seguir junções/symlinks)
+      sendProgress(1, totalSteps, 28, 'task-recycle', shouldClearRecycleBin ? 'Lixeira, Temporários & Caches Web' : 'Temporários, Caches Web & WER', 'running', shouldClearRecycleBin ? 'Esvaziando Lixeira (autorizado), %TEMP%, Caches de Navegadores e filas WER...' : 'Limpando %TEMP%, Caches de Navegadores e filas WER (Lixeira preservada)...');
+      if (shouldClearRecycleBin) {
+        await runShellStatus('powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"', 10000);
+      }
       const purgeDirs = [
         process.env.TEMP,
-        path.join(localApp, 'Temp'),
         'C:\\Windows\\Temp',
-        'C:\\Windows\\Prefetch',
-        'C:\\Windows\\Minidump',
         'C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportQueue',
-        'C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportArchive',
-        path.join(localApp, 'CrashDumps'),
-        path.join(localApp, 'Google', 'Chrome', 'User Data', 'Default', 'Cache'),
-        path.join(localApp, 'Google', 'Chrome', 'User Data', 'Default', 'Code Cache'),
-        path.join(localApp, 'Microsoft', 'Edge', 'User Data', 'Default', 'Cache'),
-        path.join(localApp, 'Microsoft', 'Edge', 'User Data', 'Default', 'Code Cache'),
-        path.join(localApp, 'Microsoft', 'Windows', 'INetCache')
-      ].filter(Boolean);
+        'C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportArchive'
+      ];
+      if (localAppData) {
+        purgeDirs.push(
+          path.join(localAppData, 'Temp'),
+          path.join(localAppData, 'CrashDumps'),
+          path.join(localAppData, 'Google', 'Chrome', 'User Data', 'Default', 'Cache'),
+          path.join(localAppData, 'Google', 'Chrome', 'User Data', 'Default', 'Code Cache'),
+          path.join(localAppData, 'Microsoft', 'Edge', 'User Data', 'Default', 'Cache'),
+          path.join(localAppData, 'Microsoft', 'Edge', 'User Data', 'Default', 'Code Cache'),
+          path.join(localAppData, 'Microsoft', 'Windows', 'INetCache')
+        );
+      }
       let tempBytes = 0;
       let tempCount = 0;
+      let tempSkipped = 0;
       const visitedDirs = new Set();
-      for (const dir of purgeDirs) {
+      for (const dir of purgeDirs.filter(Boolean)) {
         const norm = path.resolve(dir).toLowerCase();
         if (visitedDirs.has(norm)) continue;
         visitedDirs.add(norm);
         const r = safePurgeFolder(dir);
         tempBytes += r.freedBytes;
         tempCount += r.fileCount;
+        tempSkipped += r.skippedCount;
       }
       const purgedMB = (tempBytes / (1024 * 1024)).toFixed(1);
-      await waitCadence(250);
-      sendProgress(1, totalSteps, 45, 'task-recycle', 'Esvaziamento da Lixeira & Temporários', 'completed', tempCount > 0 ? `${purgedMB} MB removidos em ${tempCount} arquivos temporários e caches.` : 'Lixeira, pastas temporárias e filas WER higienizadas.');
+      const recycleNote = shouldClearRecycleBin ? ' • Lixeira esvaziada' : ' • Lixeira preservada';
+      sendProgress(1, totalSteps, 45, 'task-recycle', shouldClearRecycleBin ? 'Lixeira, Temporários & Caches Web' : 'Temporários, Caches Web & WER', 'completed', `${tempCount > 0 ? `${purgedMB} MB removidos (${tempCount} arq.)` : 'Temporários já limpos'}${tempSkipped > 0 ? ` • ${tempSkipped} em uso ignorados` : ''}${recycleNote}.`);
 
-      // 3. Renovação DNS e Winsock com verificação do Dnscache
-      sendProgress(2, totalSteps, 52, 'task-dns', 'Renovação do Cache DNS e Winsock', 'running', 'Executando ipconfig /flushdns e netsh winsock reset...');
-      await waitCadence(450);
-      await new Promise((resolve) => {
-        exec('ipconfig.exe /flushdns 2>nul & netsh.exe winsock reset 2>nul', { windowsHide: true }, () => resolve());
-      });
-      await ensureServiceRunningRobust('Dnscache', 'auto', 3500);
-      await waitCadence(200);
-      sendProgress(2, totalSteps, 65, 'task-dns', 'Renovação do Cache DNS e Winsock', 'completed', 'Cache DNS esvaziado, catálogo Winsock renovado e resolução validada.');
+      // 3. Renovação DNS com verificação do Dnscache (reset Winsock apenas se solicitado ou em reparo de rede)
+      sendProgress(2, totalSteps, 52, 'task-dns', 'Renovação do Cache DNS', 'running', shouldResetWinsock ? 'Executando ipconfig /flushdns e netsh winsock reset...' : 'Executando ipconfig /flushdns e validando serviço Dnscache...');
+      const dnsCmd = await runShellStatus('ipconfig.exe /flushdns', 6000);
+      const winsockCmd = shouldResetWinsock ? await runShellStatus('netsh.exe winsock reset', 6000) : { ok: true, skipped: true };
+      const dnsSvc = await ensureServiceRunningRobust('Dnscache', 'auto', 3500);
+      const dnsOk = dnsCmd.ok && winsockCmd.ok && dnsSvc.verified;
+      const dnsMsg = shouldResetWinsock
+        ? (dnsOk ? 'DNS limpo, Winsock renovado (reinicialização recomendada) e Dnscache ativo.' : 'Cache DNS limpo; reset Winsock requer privilégios de Administrador.')
+        : (dnsOk ? 'Cache DNS renovado e serviço Dnscache verificado em execução (Winsock preservado sem exigir reinício).' : 'Falha parcial ao validar DNS/Dnscache.');
+      sendProgress(2, totalSteps, 62, 'task-dns', 'Renovação do Cache DNS', dnsOk ? 'completed' : 'warning', dnsMsg);
 
-      // 4. Restauração e Verificação Robusta de Serviços Vitais (Spooler, Windows Update, BITS)
-      sendProgress(3, totalSteps, 72, 'task-spooler', 'Restauração de Serviços Vitais do Windows', 'running', 'Restaurando e confirmando execução de Spooler, Update e BITS...');
-      await waitCadence(500);
+      // 4. Restauração Real de Serviços Vitais + Segurança (Spooler, Update, BITS, Firewall, Defender)
+      sendProgress(3, totalSteps, 70, 'task-spooler', 'Restauração de Serviços & Proteção', 'running', 'Validando Spooler, Update, BITS, Firewall e Windows Defender...');
       const spoolRobust = await ensureServiceRunningRobust('spooler', 'auto', 5000);
-      await ensureServiceRunningRobust('wuauserv', 'demand', 4000);
-      await ensureServiceRunningRobust('bits', 'delayed-auto', 4000);
-      await waitCadence(200);
-      const vitalMsg = spoolRobust.verified
-        ? 'Spooler ativo em execução contínua (100% Operacional). Update e BITS normalizados.'
-        : 'Serviços vitais reconfigurados e normalizados.';
-      sendProgress(3, totalSteps, 82, 'task-spooler', 'Restauração de Serviços Vitais do Windows', 'completed', vitalMsg);
+      const secRes = await ensureSecurityServicesReal();
+      const vitalOk = spoolRobust.verified && secRes.ok;
+      const vitalMsg = `Spooler: ${spoolRobust.verified ? 'Ativo' : spoolRobust.state} • ${secRes.summary}.`;
+      sendProgress(3, totalSteps, 80, 'task-spooler', 'Restauração de Serviços & Proteção', vitalOk ? 'completed' : 'warning', vitalMsg);
 
-      // 5. Purga de Registros Corrompidos do Event Viewer
-      sendProgress(4, totalSteps, 88, 'task-logs', 'Purga de Registros Corrompidos do Event Viewer', 'running', 'Limpando filas de erro nos logs System e Application...');
-      await waitCadence(450);
-      safePurgeFolder('C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportQueue');
-      safePurgeFolder('C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportArchive');
-      await new Promise((resolve) => {
-        exec('wevtutil.exe cl System 2>nul & wevtutil.exe cl Application 2>nul', { windowsHide: true }, () => resolve());
-      });
-      await waitCadence(200);
-      sendProgress(4, totalSteps, 94, 'task-logs', 'Purga de Registros Corrompidos do Event Viewer', 'completed', 'Logs System e Application limpos e reindexados com sucesso.');
+      // 5. Otimização Real de Memória RAM (EmptyWorkingSet) — sem apagar logs forenses!
+      sendProgress(4, totalSteps, 86, 'task-logs', 'Otimização de Memória RAM (Working Sets)', 'running', 'Liberando páginas de RAM ociosas dos processos em segundo plano...');
+      const ramRes = await trimWorkingSetsReal();
+      const ramMsg = ramRes.freedMB > 0
+        ? `+${ramRes.freedMB} MB de RAM liberados (${ramRes.trimmedCount} processos otimizados • ${ramRes.afterMB} MB livres).`
+        : `Working Sets verificados em ${ramRes.trimmedCount} processos (${ramRes.afterMB} MB livres agora).`;
+      sendProgress(4, totalSteps, 93, 'task-logs', 'Otimização de Memória RAM (Working Sets)', ramRes.ok ? 'completed' : 'warning', ramMsg);
 
-      // 6. Auditoria Geral do Sistema e Validação Final de Serviços
-      sendProgress(5, totalSteps, 96, 'task-audit', 'Auditoria de Espaço & Integridade', 'running', 'Validando espaço recuperado e integridade operacional...');
-      await waitCadence(450);
+      // 6. Re-auditoria Real Pós-Correção (NUNCA silencia CBS ou erros graves sem reparo!)
+      sendProgress(5, totalSteps, 96, 'task-audit', 'Re-auditoria Real de Saúde & Espaço', 'running', 'Verificando espaço real liberado e checando se ainda restam alertas...');
       let freeGBAfter = freeGBBefore;
       try {
         if (typeof fs.statfsSync === 'function') {
@@ -2470,24 +3229,34 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueType) => {
       const manualMB = Math.round(((wuRes.freedBytes + tempBytes) / (1024 * 1024)) * 10) / 10;
       const deltaMB = Math.max(0, Math.round((freeGBAfter - freeGBBefore) * 1024 * 10) / 10);
       const freedMB = Math.max(deltaMB, manualMB);
-      const isDiskStillLow = freeGBAfter < 5;
+      const isDiskStillLow = freeGBAfter < 6;
 
       const mState = loadMaintenanceState();
       mState.lastRepairTimestamp = Date.now();
-      mState.resolvedAlerts = Array.from(new Set([...(mState.resolvedAlerts || []), 'disk-space', 'services', 'logs', 'dns', 'cleanup', 'temp', 'cbs']));
+      // NÃO marca 'cbs' nem 'disk-ntfs' como resolvidos automaticamente — só somem quando SFC/DISM/CHKDSK realmente rodar!
+      mState.resolvedAlerts = Array.from(new Set([...(mState.resolvedAlerts || []), 'services', 'dns', 'cleanup', 'temp']));
       mState.nextScheduledCheck = Date.now() + ((mState.checkIntervalHours || 24) * 3600 * 1000);
       mState.verifiedServices = ['spooler', 'wuauserv', 'bits', 'Dnscache'];
       saveMaintenanceState(mState);
 
       lastDiagnosticsCache = { timestamp: 0, data: null };
-      sendProgress(5, totalSteps, 100, 'task-audit', 'Auditoria de Espaço & Integridade', 'completed', `${freedMB > 0 ? `${freedMB} MB liberados. ` : ''}Espaço livre: ${freeGBAfter.toFixed(2)} GB.`);
+      const postDiagnostics = await collectSystemDiagnosticsData({ force: true });
+      const remainingCount = (postDiagnostics.aiCorruptions || []).length;
+      const auditStatus = (isDiskStillLow || remainingCount > 0) ? 'warning' : 'completed';
+      const auditMsg = `${freedMB > 0 ? `${freedMB} MB liberados • ` : ''}Disco C: ${freeGBAfter.toFixed(2)} GB livres • Saúde atual: ${postDiagnostics.healthScore}/100${remainingCount > 0 ? ` (${remainingCount} ponto(s) requerem ferramenta específica)` : ' (sem alertas ativos)'}.`;
+      sendProgress(5, totalSteps, 100, 'task-audit', 'Re-auditoria Real de Saúde & Espaço', auditStatus, auditMsg);
 
       return {
         success: true,
+        hasAdmin,
         issueType: 'both',
+        rebootRecommended: Boolean(shouldResetWinsock && winsockCmd.ok),
         freedMB,
+        ramFreedMB: ramRes.freedMB,
         freeGBNow: freeGBAfter,
         isDiskStillLow,
+        taskSummary: buildSummary(),
+        postDiagnostics,
         verifiedServices: mState.verifiedServices,
         lastRepairTimestamp: mState.lastRepairTimestamp,
         nextScheduledCheck: mState.nextScheduledCheck,
@@ -2543,7 +3312,9 @@ ipcMain.handle('export-system-report-pdf', async (_, reportType = 'technical', e
       collectSystemDiagnosticsData().catch(() => {});
     }
 
-    const hwData = await collectFastReportHardware(isSimplified || isServiceOrder);
+    const hwData = await collectFastReportHardware();
+    const appVer = app.getVersion();
+    const escHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
     const { osInfo, system, bios, cpu, mem, memLayout, diskLayout, fsSize, graphics, netList } = hwData;
 
@@ -2565,8 +3336,10 @@ ipcMain.handle('export-system-report-pdf', async (_, reportType = 'technical', e
     let htmlReport = '';
 
     if (isServiceOrder) {
-      htmlReport = buildServiceOrderHtmlReport(hwData, diagData, extraData);
+      const { buildServiceOrderHtmlReport } = getServiceOrderReport();
+      htmlReport = buildServiceOrderHtmlReport(hwData, diagData, { ...extraData, appVersion: appVer });
     } else if (isSimplified) {
+      const techNameSimple = String(extraData?.techName || '').trim();
       const isHealthy = diskPct < 88 && ramPct < 90 && aiCorruptions.filter(c => c.severity === 'critical').length === 0;
       const statusTitle = isHealthy ? 'EQUIPAMENTO REVISADO E OPERANDO NORMALMENTE' : 'REVISÃO CONCLUÍDA • REQUER ATENÇÃO PREVENTIVA';
       const statusTagText = isHealthy ? 'SAÚDE APROVADA' : 'ATENÇÃO PREVENTIVA';
@@ -2593,11 +3366,11 @@ ipcMain.handle('export-system-report-pdf', async (_, reportType = 'technical', e
             return `
               <div class="alert-item" style="background:${bgCol}; border-left: 4px solid ${bCol};">
                 <div class="alert-head">
-                  <span class="alert-title">${c.title}</span>
-                  <span class="alert-cat" style="color:${bCol}; border-color:${bCol}44;">${c.category}</span>
+                  <span class="alert-title">${escHtml(c.title)}</span>
+                  <span class="alert-cat" style="color:${bCol}; border-color:${bCol}44;">${escHtml(c.category)}</span>
                 </div>
-                <div class="alert-desc">${c.diagnosis}</div>
-                <div class="alert-fix"><strong>Recomendação:</strong> ${c.prevention}</div>
+                <div class="alert-desc">${escHtml(c.diagnosis)}</div>
+                <div class="alert-fix"><strong>Recomendação:</strong> ${escHtml(c.prevention)}</div>
               </div>
             `;
           }).join('')
@@ -2839,13 +3612,13 @@ ipcMain.handle('export-system-report-pdf', async (_, reportType = 'technical', e
               </div>
               <div style="text-align: right; display: flex; flex-direction: column; align-items: flex-end;">
                 <div class="sign-line"></div>
-                <div class="sign-name">Responsável Técnico: Leonardo</div>
+                <div class="sign-name">${techNameSimple ? `Responsável Técnico: ${escHtml(techNameSimple)}` : 'Responsável Técnico'}</div>
                 <div class="sign-role">Thunder • Certificação Oficial ThunderTools</div>
               </div>
             </div>
 
             <div class="footer-info">
-              Laudo de Saúde gerado automaticamente pelo ThunderTools v1.1.1 Enterprise • Documento técnico auditado
+              Laudo de Saúde gerado automaticamente pelo ThunderTools v${escHtml(appVer)} • Documento técnico auditado
             </div>
           </div>
         </body>
@@ -3234,7 +4007,7 @@ ipcMain.handle('export-system-report-pdf', async (_, reportType = 'technical', e
             </div>
 
             <div class="footer">
-              <span>Dossiê Técnico estruturado por categorias • <strong>ThunderTools v1.1.1 Enterprise</strong></span>
+              <span>Dossiê Técnico estruturado por categorias • <strong>ThunderTools v${escHtml(appVer)}</strong></span>
               <span>Thunder • <strong>ThunderTools</strong></span>
             </div>
           </div>
@@ -3282,13 +4055,14 @@ ipcMain.handle('export-system-report-pdf', async (_, reportType = 'technical', e
 
 ipcMain.handle('generate-service-order-html', async (_, extraData = {}) => {
   try {
-    const hwData = await collectFastReportHardware(true);
+    const hwData = await collectFastReportHardware();
     const fallbackDiag = { aiCorruptions: [], aiRecommendedCommands: [], pendingIssues: [] };
     let diagData = lastDiagnosticsCache.data;
     if (!diagData) {
       diagData = await withTimeout(collectSystemDiagnosticsData(), 2500, fallbackDiag);
     }
-    const html = buildServiceOrderHtmlReport(hwData, diagData, extraData);
+    const { buildServiceOrderHtmlReport } = getServiceOrderReport();
+    const html = buildServiceOrderHtmlReport(hwData, diagData, { ...extraData, appVersion: app.getVersion() });
     return { success: true, html };
   } catch (err) {
     writeAppLog(`Erro ao gerar HTML da Ordem de Serviço: ${err.message}`);
@@ -3296,22 +4070,145 @@ ipcMain.handle('generate-service-order-html', async (_, extraData = {}) => {
   }
 });
 
-ipcMain.handle('check-internet-connection', async () => {
-  return await checkInternetConnection();
-});
+function getUserAiKeyFilePath() {
+  return path.join(app.getPath('userData'), 'ai-user-key.bin');
+}
 
-ipcMain.handle('fetch-system-log-snippet', async (_, logType) => {
-  return await fetchSystemLogSnippet(logType);
-});
+function maskApiKey(key) {
+  const s = String(key || '').trim();
+  if (!s) return '';
+  if (s.length <= 10) return '••••••••';
+  return `${s.slice(0, 4)}••••••••${s.slice(-4)}`;
+}
 
-ipcMain.handle('gemini-analyze-diagnostics', async (_, payload) => {
+function loadEncryptedUserAiKey() {
   try {
-    delete require.cache[require.resolve('./geminiService')];
-    const { runGeminiDiagnosticAnalysis: freshAnalyze } = require('./geminiService');
-    return await freshAnalyze(payload);
-  } catch (_) {
-    return await runGeminiDiagnosticAnalysis(payload);
+    const filePath = getUserAiKeyFilePath();
+    if (!fs.existsSync(filePath)) return '';
+    if (!safeStorage || typeof safeStorage.isEncryptionAvailable !== 'function' || !safeStorage.isEncryptionAvailable()) {
+      return '';
+    }
+    const encrypted = fs.readFileSync(filePath);
+    if (!encrypted || !encrypted.length) return '';
+    return String(safeStorage.decryptString(encrypted) || '').trim();
+  } catch (err) {
+    writeAppLog(`Falha ao ler chave personalizada DPAPI: ${err.message}`);
+    return '';
   }
+}
+
+function saveEncryptedUserAiKey(rawKey) {
+  const filePath = getUserAiKeyFilePath();
+  const cleanKey = String(rawKey || '').trim();
+  if (!cleanKey) {
+    try {
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    } catch (_) {}
+    return { success: true, hasCustomKey: false, maskedCustomKey: '' };
+  }
+  if (!safeStorage || typeof safeStorage.isEncryptionAvailable !== 'function' || !safeStorage.isEncryptionAvailable()) {
+    return { success: false, error: 'Criptografia do sistema (Windows DPAPI) indisponível neste ambiente.' };
+  }
+  const encrypted = safeStorage.encryptString(cleanKey);
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, encrypted, { mode: 0o600 });
+  return { success: true, hasCustomKey: true, maskedCustomKey: maskApiKey(cleanKey) };
+}
+
+ipcMain.handle('get-ai-key-status', async () => {
+  const customKey = loadEncryptedUserAiKey();
+  const gs = getGeminiService();
+  return {
+    hasCustomKey: Boolean(customKey),
+    maskedCustomKey: customKey ? maskApiKey(customKey) : '',
+    hasBundledKey: Boolean(process.env.GEMINI_API_KEY || (typeof gs.hasBundledGeminiKey === 'function' && gs.hasBundledGeminiKey())),
+    dpapiAvailable: Boolean(safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable())
+  };
+});
+
+ipcMain.handle('save-ai-user-key', async (_, rawKey = '') => {
+  try {
+    const res = saveEncryptedUserAiKey(rawKey);
+    const gs = getGeminiService();
+    return {
+      ...res,
+      hasBundledKey: Boolean(process.env.GEMINI_API_KEY || (typeof gs.hasBundledGeminiKey === 'function' && gs.hasBundledGeminiKey()))
+    };
+  } catch (err) {
+    writeAppLog(`Erro ao salvar chave personalizada DPAPI: ${err.message}`);
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('check-internet-connection', async () => {
+  return await getGeminiService().checkInternetConnection();
+});
+
+ipcMain.handle('get-gemini-models', async () => {
+  return getGeminiService().getFreeModelsWithStatus();
+});
+
+ipcMain.handle('gemini-analyze-diagnostics', async (event, payload) => {
+  const onProgress = (progress) => {
+    try {
+      if (event && event.sender && !event.sender.isDestroyed()) {
+        event.sender.send('ai-analysis-progress', progress);
+      }
+    } catch (_) {}
+  };
+
+  // Monta contexto real e instantâneo do hardware deste PC (usa cache pré-carregado no boot)
+  let deviceContext = null;
+  try {
+    const inv = await withTimeout(getStaticHardwareInventory(), 9000, staticHardwareCache || null);
+    const volumes = [];
+    const cimVols = Array.isArray(inv?.vols) ? inv.vols : (inv?.vols ? [inv.vols] : []);
+    if (cimVols.length) {
+      for (const v of cimVols) {
+        if (!v || !v.DeviceID || !v.Size) continue;
+        const totalGB = Number((Number(v.Size) / (1024 ** 3)).toFixed(1));
+        const freeGB = Number((Number(v.FreeSpace || 0) / (1024 ** 3)).toFixed(1));
+        volumes.push({ mount: String(v.DeviceID), totalGB, freeGB, usedPct: Math.round(((totalGB - freeGB) / Math.max(0.1, totalGB)) * 100) });
+      }
+    } else if (typeof fs.statfsSync === 'function') {
+      // Apenas unidade do sistema (nunca varrer letras de rede H..Z sincronamente!)
+      try {
+        const sysDrive = (process.env.SystemDrive || 'C:').replace(/\\+$/, '');
+        const s = fs.statfsSync(`${sysDrive}\\`);
+        if (s && s.blocks > 0) {
+          const totalGB = Number(((s.blocks * s.bsize) / (1024 ** 3)).toFixed(1));
+          const freeGB = Number(((s.bfree * s.bsize) / (1024 ** 3)).toFixed(1));
+          volumes.push({ mount: sysDrive, totalGB, freeGB, usedPct: Math.round(((totalGB - freeGB) / Math.max(0.1, totalGB)) * 100) });
+        }
+      } catch (_) {}
+    }
+    const totalMemBytes = os.totalmem() || 0;
+    const freeMemBytes = os.freemem() || 0;
+    const cpus = os.cpus() || [];
+    deviceContext = {
+      inventory: inv,
+      runtime: {
+        hostname: os.hostname(),
+        arch: os.arch(),
+        release: os.release(),
+        uptimeHours: Math.floor((os.uptime() || 0) / 3600),
+        cpuModelFallback: cpus[0]?.model || null,
+        logicalCoresFallback: cpus.length || null,
+        totalMemGB: Number((totalMemBytes / (1024 ** 3)).toFixed(1)),
+        freeMemGB: Number((freeMemBytes / (1024 ** 3)).toFixed(1)),
+        usedMemPct: totalMemBytes ? Math.round(((totalMemBytes - freeMemBytes) / totalMemBytes) * 100) : 0,
+        volumes
+      }
+    };
+  } catch (_) {}
+
+  const providedKey = String(payload?.apiKey || '').trim();
+  const effectiveApiKey = providedKey || loadEncryptedUserAiKey();
+
+  return await getGeminiService().runGeminiDiagnosticAnalysis(
+    { ...(payload || {}), apiKey: effectiveApiKey, deviceContext },
+    onProgress
+  );
 });
 
 ipcMain.handle('reset-system-maintenance', async () => {
@@ -3329,6 +4226,7 @@ ipcMain.handle('reset-system-maintenance', async () => {
     if (fs.existsSync(fPath)) {
       fs.unlinkSync(fPath);
     }
+    lastDiagnosticsCache = { timestamp: 0, data: null };
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };
@@ -3356,17 +4254,6 @@ ipcMain.handle('show-item-in-folder', async (_, targetPath) => {
   }
 });
 
-
-ipcMain.on('minimize-window', () => {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
-});
-
-ipcMain.on('maximize-window', () => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMaximized()) mainWindow.unmaximize();
-    else mainWindow.maximize();
-  }
-});
 
 ipcMain.on('close-window', () => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
@@ -3445,6 +4332,74 @@ ipcMain.on('cancel-speed-test', () => {
   }
 });
 
+async function getActiveNetworkAndGateway() {
+  // 100% nativo Windows em ~150ms (ZERO PowerShell lento e ZERO systeminformation):
+  // route.exe print 0.0.0.0 retorna o gateway padrão, IP da interface ativa e descrições das placas.
+  const routeText = await new Promise((resolve) => {
+    execFile('route.exe', ['print', '0.0.0.0'], { encoding: 'buffer', windowsHide: true, timeout: 3000 }, (_, outBuf) => {
+      resolve(decodeTerminalOutput(outBuf || Buffer.alloc(0)));
+    });
+  });
+
+  // Extrai rota padrão 0.0.0.0 -> gateway e IP local (menor métrica/custo)
+  const routeRows = [];
+  for (const line of routeText.split(/\r?\n/)) {
+    const m = line.match(/^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d+)/);
+    if (m) {
+      routeRows.push({ gateway: m[1], ip4: m[2], metric: parseInt(m[3], 10) || 999 });
+    }
+  }
+  routeRows.sort((a, b) => a.metric - b.metric);
+  const bestRoute = routeRows[0] || null;
+
+  // Mapeia MAC -> descrição da placa a partir da tabela de interfaces do route.exe
+  const macDescMap = new Map();
+  for (const line of routeText.split(/\r?\n/)) {
+    const m = line.match(/^\s*\d+\.{2,}([0-9a-f]{2}(?:\s+[0-9a-f]{2}){5})\s*\.{2,}\s*(.+?)\s*$/i);
+    if (m) {
+      const normMac = m[1].trim().toLowerCase().replace(/\s+/g, ':');
+      macDescMap.set(normMac, m[2].trim());
+    }
+  }
+
+  // Cruza com os.networkInterfaces() (0ms) para obter nome amigável (Wi-Fi / Ethernet) e MAC
+  const rawNets = os.networkInterfaces() || {};
+  let matched = null;
+  let firstExternal = null;
+  for (const [name, addrs] of Object.entries(rawNets)) {
+    if (!Array.isArray(addrs)) continue;
+    for (const a of addrs) {
+      if (!a || (a.family !== 'IPv4' && a.family !== 4) || a.internal || a.address === '127.0.0.1') continue;
+      const mac = (a.mac || '').toLowerCase();
+      const candidate = {
+        iface: name,
+        ifaceName: macDescMap.get(mac) || name,
+        mediaType: macDescMap.get(mac) || name,
+        ip4: a.address,
+        mac: a.mac || '',
+        speed: null,
+        gateway: bestRoute ? bestRoute.gateway : ''
+      };
+      if (!firstExternal) firstExternal = candidate;
+      if (bestRoute && a.address === bestRoute.ip4) {
+        matched = candidate;
+        break;
+      }
+    }
+    if (matched) break;
+  }
+
+  return matched || firstExternal || {
+    iface: 'Adaptador de Rede',
+    ifaceName: 'Placa de Rede',
+    mediaType: '',
+    ip4: bestRoute?.ip4 || '',
+    mac: '',
+    speed: null,
+    gateway: bestRoute?.gateway || ''
+  };
+}
+
 ipcMain.handle('run-speed-test', async (event) => {
   isSpeedTestCancelled = false;
   activeSpeedTestReq = null;
@@ -3464,29 +4419,22 @@ ipcMain.handle('run-speed-test', async (event) => {
   try {
     sendProgress({ phase: 'init', statusText: 'Identificando placas de rede e roteador...' });
 
-    // 1. Informações de Adaptador e Gateway
-    const [ifaces, defaultGw] = await Promise.all([
-      si.networkInterfaces().catch(() => []),
-      si.networkGatewayDefault().catch(() => null)
-    ]);
+    // 1. Informações de Adaptador e Gateway (100% nativo Windows, sem systeminformation)
+    const activeIface = await getActiveNetworkAndGateway();
+    const defaultGw = activeIface.gateway || null;
 
-    const activeIface = ifaces.find(i => i.ip4 && i.ip4 !== '127.0.0.1' && i.operstate === 'up')
-      || ifaces.find(i => i.ip4 && i.ip4 !== '127.0.0.1')
-      || ifaces[0]
-      || {};
-
-    const isWireless = activeIface.type === 'wireless' || /wi-fi|wireless|wlan/i.test(activeIface.iface || '');
+    const isWireless = /802\.11|wireless|wi-fi|wlan/i.test(`${activeIface.mediaType || ''} ${activeIface.iface || ''} ${activeIface.ifaceName || ''}`);
     let wifiDetails = null;
 
     if (isWireless) {
       try {
-        const wlanText = await new Promise(r => exec('netsh wlan show interfaces', { windowsHide: true }, (_, out) => r(out || '')));
-        const cleanWlan = decodeTerminalOutput(wlanText);
-        const ssidMatch = cleanWlan.match(/SSID\s*:\s*([^\r\n]+)/i);
+        const wlanBuf = await new Promise(r => execFile('netsh.exe', ['wlan', 'show', 'interfaces'], { encoding: 'buffer', windowsHide: true, timeout: 4000 }, (_, out) => r(out || Buffer.alloc(0))));
+        const cleanWlan = decodeTerminalOutput(wlanBuf);
+        const ssidMatch = cleanWlan.match(/^\s*SSID\s*:\s*([^\r\n]+)/im);
         const signalMatch = cleanWlan.match(/(?:Sinal|Signal)\s*:\s*(\d+)%/i);
         const bandMatch = cleanWlan.match(/(?:Banda|Band)\s*:\s*([^\r\n]+)/i);
         const channelMatch = cleanWlan.match(/(?:Canal|Channel)\s*:\s*(\d+)/i);
-        const rxRateMatch = cleanWlan.match(/(?:Taxa de recepção|Receive rate)[^:]*:\s*([\d\.]+)/i);
+        const rxRateMatch = cleanWlan.match(/(?:Taxa de recep[cç][aã]o|Receive rate)[^:]*:\s*([\d\.]+)/i);
 
         wifiDetails = {
           ssid: ssidMatch ? ssidMatch[1].trim() : 'Rede Sem Fio',
@@ -3510,15 +4458,11 @@ ipcMain.handle('run-speed-test', async (event) => {
       wifi: wifiDetails
     };
 
-    sendProgress({ phase: 'info_done', networkInfo, statusText: 'Testando conexão com o roteador local (Gateway)...' });
-
-    if (isSpeedTestCancelled) return { cancelled: true };
-
     sendProgress({ phase: 'info_done', networkInfo, statusText: 'Medindo latência do roteador e da internet em tempo real...' });
 
     if (isSpeedTestCancelled) return { cancelled: true };
 
-    // 2 & 3. Latência do Gateway e Internet em Paralelo (Otimizado: ~1.2s total)
+    // 2 & 3. Latência do Gateway e Internet em Paralelo (buffer + decodificação CP850/UTF-8 segura)
     let gatewayLatency = null;
     let gatewayJitter = null;
     let gatewayPacketLoss = 0;
@@ -3526,24 +4470,25 @@ ipcMain.handle('run-speed-test', async (event) => {
     let internetJitter = null;
     let internetPacketLoss = 0;
 
-    const pingGwPromise = (networkInfo.gateway && networkInfo.gateway !== 'Desconhecido')
-      ? new Promise(r => exec(`ping -n 2 -w 1000 ${networkInfo.gateway}`, { windowsHide: true }, (_, out) => r(out || '')))
-      : Promise.resolve('');
+    const validGwIp = networkInfo.gateway && /^[0-9a-fA-F:.]+$/.test(networkInfo.gateway) ? networkInfo.gateway : null;
+    const pingGwPromise = validGwIp
+      ? new Promise(r => execFile('ping.exe', ['-n', '2', '-w', '1000', validGwIp], { encoding: 'buffer', windowsHide: true, timeout: 4500 }, (_, out) => r(out || Buffer.alloc(0))))
+      : Promise.resolve(Buffer.alloc(0));
 
-    const pingInetPromise = new Promise(r => exec('ping -n 2 -w 1000 1.1.1.1', { windowsHide: true }, (_, out) => r(out || '')));
+    const pingInetPromise = new Promise(r => execFile('ping.exe', ['-n', '2', '-w', '1000', '1.1.1.1'], { encoding: 'buffer', windowsHide: true, timeout: 4500 }, (_, out) => r(out || Buffer.alloc(0))));
 
     const [gwPingOut, inetPingOut] = await Promise.all([pingGwPromise, pingInetPromise]);
 
-    if (gwPingOut) {
+    if (gwPingOut && gwPingOut.length) {
       const parsedGw = parseOutputPing(gwPingOut);
-      gatewayLatency = parsedGw.avgLatency;
+      gatewayLatency = parsedGw.avg;
       gatewayJitter = parsedGw.jitter;
       gatewayPacketLoss = parsedGw.lossPercent;
     }
 
-    if (inetPingOut) {
+    if (inetPingOut && inetPingOut.length) {
       const parsedInet = parseOutputPing(inetPingOut);
-      internetLatency = parsedInet.avgLatency;
+      internetLatency = parsedInet.avg;
       internetJitter = parsedInet.jitter;
       internetPacketLoss = parsedInet.lossPercent;
     }
@@ -3732,15 +4677,15 @@ ipcMain.handle('run-speed-test', async (event) => {
           });
 
           function sendNextChunk() {
-            if (isSpeedTestCancelled) {
-              req.destroy();
+            if (isSpeedTestCancelled || req.destroyed || req.writableEnded) {
+              if (!req.destroyed) req.destroy();
               resolve();
               return;
             }
 
             const now = Date.now();
             if (now - uploadStart >= targetUploadDurationMs) {
-              req.end();
+              try { req.end(); } catch (_) {}
               return;
             }
 
@@ -3766,11 +4711,15 @@ ipcMain.handle('run-speed-test', async (event) => {
               }
             }
 
-            const ok = req.write(chunkBuf);
-            if (!ok) {
-              req.once('drain', sendNextChunk);
-            } else {
-              setImmediate(sendNextChunk);
+            try {
+              const ok = req.write(chunkBuf);
+              if (!ok) {
+                req.once('drain', sendNextChunk);
+              } else {
+                setImmediate(sendNextChunk);
+              }
+            } catch (_) {
+              resolve();
             }
           }
 
@@ -3888,10 +4837,11 @@ ipcMain.handle('run-speed-test', async (event) => {
       peakMbps,
       uploadMbps: avgUploadMbps !== null ? avgUploadMbps : 0,
       peakUploadMbps: peakUploadMbps || 0,
-      internetLatency: internetLatency || 0,
-      internetJitter: internetJitter || 0,
+      internetLatency: internetLatency !== null ? internetLatency : 0,
+      internetJitter: internetJitter !== null ? internetJitter : 0,
       internetPacketLoss,
       gatewayLatency,
+      gatewayJitter,
       gatewayPacketLoss,
       quality,
       tips,

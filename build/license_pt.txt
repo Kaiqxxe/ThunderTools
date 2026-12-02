@@ -1,0 +1,39 @@
+﻿TERMOS DE USO, SEGURANÇA E TRANSPARÊNCIA — THUNDERTOOLS
+========================================================================
+
+Portal Oficial: https://thundertools.app.br
+Código-Fonte Público: https://github.com/Kaiqxxe/ThunderTools
+
+Bem-vindo ao ThunderTools! Antes de concluir a instalação, confira como
+o aplicativo funciona e o nosso compromisso com a sua segurança:
+
+1. TRANSPARÊNCIA E FERRAMENTAS NATIVAS DO WINDOWS
+O ThunderTools reúne utilitários de diagnóstico, telemetria em tempo real
+e manutenção preventiva utilizando exclusivamente comandos e APIs oficiais
+do próprio sistema operacional Windows (como DISM, SFC, PowerShell,
+Gerenciador de Serviços e WMI/CIM).
+
+2. SEGURANÇA NAS OPERAÇÕES DO SISTEMA
+• Nenhuma alteração crítica é executada sem a sua confirmação explícita.
+• Antes de operações avançadas, recomendamos manter um Ponto de
+  Restauração do Windows atualizado (disponível dentro do próprio app).
+• O aplicativo solicita privilégios de Administrador apenas para executar
+  diagnósticos de hardware, leitura de sensores e reparos oficiais do
+  sistema quando acionados por você.
+
+3. PRIVACIDADE — ZERO TELEMETRIA OCULTA
+• O ThunderTools NÃO coleta dados pessoais, arquivos do usuário, senhas
+  ou histórico de navegação.
+• Não exibe anúncios nem instala softwares de terceiros em segundo plano.
+• Os recursos opcionais de Diagnóstico por IA só se comunicam com a API
+  externa quando você configura voluntariamente a sua própria chave de API.
+
+4. VERIFICAÇÃO DE INTEGRIDADE
+Baixe o ThunderTools exclusivamente pelo portal oficial
+(https://thundertools.app.br) ou pelo repositório oficial no GitHub,
+conferindo sempre o hash SHA-256 publicado na página de download.
+
+5. LICENÇA DE USO
+Este software é distribuído gratuitamente "como está" (AS IS), para uso
+pessoal e técnico profissional. Ao clicar em "Eu concordo", você confirma
+estar ciente destes termos e autoriza a instalação do ThunderTools.

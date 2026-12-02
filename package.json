@@ -1,11 +1,20 @@
 {
   "name": "thundertools",
-  "version": "1.1.1",
-  "description": "Ferramentas de manutenção Windows",
+  "version": "2.0.5",
+  "description": "ThunderTools — Diagnóstico, Telemetria e Manutenção Segura para Windows",
+  "homepage": "https://thundertools.app.br",
+  "author": {
+    "name": "ThunderTools",
+    "url": "https://thundertools.app.br"
+  },
   "main": "main.js",
   "scripts": {
     "start": "node scripts/start-electron.js",
-    "dist": "electron-builder"
+    "start:admin": "node scripts/start-electron.js --admin",
+    "seal:ai": "node scripts/seal-ai-key.js",
+    "assets:installer": "node -e \"const {spawnSync}=require('child_process');const e=require('electron');const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;process.exit(spawnSync(e,['scripts/build-installer-assets.js'],{env,stdio:'inherit'}).status??1)\"",
+    "dist:installer": "node scripts/build-custom-installer.js",
+    "dist": "node scripts/seal-ai-key.js --require-key && electron-builder && node scripts/build-custom-installer.js"
   },
   "devDependencies": {
     "electron": "^28.0.0",
@@ -15,31 +24,33 @@
   "build": {
     "appId": "com.thundertools.app",
     "productName": "ThunderTools",
+    "copyright": "Copyright © 2026 ThunderTools (thundertools.app.br)",
     "files": [
       "*.js",
-      "main.js",
-      "renderer.js",
-      "telemetry.js",
-      "dashboardController.js",
-      "networkInfoModal.js",
-      "pingModal.js",
-      "speedTestModal.js",
-      "uiUtils.js",
-      "preload.js",
       "index.html",
+      "splash.html",
       "index.css",
       "icon.ico",
       "assets/**",
-      "node_modules/systeminformation/**",
-      "src/**"
+      "src/components/dashboard/dashboard.css"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/sensors",
+        "to": "sensors",
+        "filter": [
+          "**/*"
+        ]
+      }
     ],
     "directories": {
+      "buildResources": "build",
       "output": "dist"
     },
     "win": {
       "target": [
         {
-          "target": "nsis",
+          "target": "dir",
           "arch": [
             "x64"
           ]
@@ -52,15 +63,8 @@
         }
       ],
       "icon": "icon.ico",
+      "legalTrademarks": "ThunderTools",
       "requestedExecutionLevel": "requireAdministrator"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "shortcutName": "ThunderTools"
     }
-  },
-  "dependencies": {
-    "systeminformation": "^5.31.7"
   }
 }

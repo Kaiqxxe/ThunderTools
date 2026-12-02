@@ -20,6 +20,13 @@ function createLucideIcons(root = document) {
   }
 }
 
+function toUtf8Base64(str) {
+  const bytes = new TextEncoder().encode(String(str || ''));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
 const STORAGE_KEY_CUSTOM_PATHS = 'thundertools_driver_backup_custom_paths';
 
 function getSavedCustomPaths() {
@@ -261,7 +268,7 @@ export function showDriverBackupModal(ctx = {}) {
     createLucideIcons(backupsViewport);
 
     const customPaths = getSavedCustomPaths();
-    const customPathsJson = JSON.stringify(customPaths).replace(/"/g, '`"');
+    const customPathsB64 = toUtf8Base64(JSON.stringify(customPaths));
 
     const script = `
 $desktop = [Environment]::GetFolderPath('Desktop')
@@ -273,10 +280,17 @@ $candidates = @(
   'C:\\DriversBackup*'
 )
 
-$customList = '${customPathsJson}' | ConvertFrom-Json
-if ($customList) {
+$customList = @()
+try {
+  $customJson = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${customPathsB64}'))
+  $parsedCustom = $customJson | ConvertFrom-Json
+  if ($parsedCustom -is [System.Array]) { $customList = $parsedCustom }
+  elseif ($parsedCustom) { $customList = @($parsedCustom) }
+} catch {}
+
+if ($customList.Count -gt 0) {
   foreach ($cp in $customList) {
-    if ($cp -and (Test-Path $cp)) {
+    if ($cp -and (Test-Path -LiteralPath $cp)) {
       $candidates += $cp
     }
   }
@@ -291,15 +305,15 @@ foreach ($pattern in $candidates) {
     $norm = $dir.FullName.ToLower()
     if (-not $seen.ContainsKey($norm)) {
       $seen[$norm] = $true
-      $infs = @(Get-ChildItem -Path $dir.FullName -Filter '*.inf' -Recurse -ErrorAction SilentlyContinue)
+      $infs = @(Get-ChildItem -LiteralPath $dir.FullName -Filter '*.inf' -Recurse -ErrorAction SilentlyContinue)
       if ($infs.Count -gt 0) {
-        $allFiles = @(Get-ChildItem -Path $dir.FullName -Recurse -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer })
+        $allFiles = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer })
         $sizeBytes = ($allFiles | Measure-Object -Property Length -Sum -ErrorAction SilentlyContinue).Sum
         $manifestFile = Join-Path $dir.FullName 'manifest.json'
         $manifestData = $null
-        if (Test-Path $manifestFile) {
+        if (Test-Path -LiteralPath $manifestFile) {
           try {
-            $manifestData = Get-Content -Path $manifestFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue | ConvertFrom-Json
+            $manifestData = Get-Content -LiteralPath $manifestFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue | ConvertFrom-Json
           } catch {}
         }
 
@@ -311,6 +325,7 @@ foreach ($pattern in $candidates) {
           InfCount = $infs.Count
           SizeMB = [math]::Round(($sizeBytes / 1MB), 1)
           Manifest = $manifestData
+          CurrentHost = $env:COMPUTERNAME
         }
       }
     }
@@ -470,13 +485,20 @@ if ($backups.Count -eq 0) {
       };
     });
 
-    backupsViewport.querySelectorAll('.btn-restore-backup').forEach(btn => {
+    backupsViewport.querySelectorAll('.btn-restore-backup').forEach((btn, idx) => {
       btn.onclick = (e) => {
         e.stopPropagation();
         const path = btn.dataset.path;
         const name = btn.dataset.name;
         const count = btn.dataset.count;
-        promptRestoreBackup({ path, name, count });
+        const bk = discoveredBackups.find(b => b.Path === path) || discoveredBackups[idx] || {};
+        promptRestoreBackup({
+          path,
+          name,
+          count,
+          manifest: bk.Manifest || null,
+          currentHost: bk.CurrentHost || ''
+        });
       };
     });
   };
@@ -557,7 +579,7 @@ $manifestFile = Join-Path $dest 'manifest.json'
       backupStepMsg.innerHTML = '<i data-lucide="loader-2" class="spinner" style="width:14px;height:14px;color:#34d399"></i> Extraindo pacotes de drivers do repositório DriverStore...';
       createLucideIcons(backupStepMsg);
 
-      const res = await runPsJson(script, { Success: false });
+      const res = await runPsJson(script, { Success: false }, { timeoutMs: 900000 });
       backupPbar.style.width = '100%';
 
       if (res && res.Success) {
@@ -583,9 +605,13 @@ $manifestFile = Join-Path $dest 'manifest.json'
   };
 
   // 3. RESTAURAÇÃO DE DRIVERS (pnputil.exe /add-driver ... /subdirs /install)
-  const promptRestoreBackup = ({ path, name, count }) => {
+  const promptRestoreBackup = ({ path, name, count, manifest = null, currentHost = '' }) => {
     const existingConfirm = document.getElementById('tt-driver-restore-confirm-overlay');
     if (existingConfirm) existingConfirm.remove();
+
+    const backupHost = manifest && manifest.HostName ? String(manifest.HostName).trim() : '';
+    const backupOS = manifest && manifest.OS ? String(manifest.OS).trim() : '';
+    const hostMismatch = Boolean(backupHost && currentHost && backupHost.toLowerCase() !== String(currentHost).trim().toLowerCase());
 
     const confirmOverlay = document.createElement('div');
     confirmOverlay.id = 'tt-driver-restore-confirm-overlay';
@@ -611,7 +637,17 @@ $manifestFile = Join-Path $dest 'manifest.json'
           </div>
         </div>
 
-        <div style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; font-size: 12.5px; color: #cbd5e1; line-height: 1.5;">
+        ${hostMismatch ? `
+          <div style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.42); border-radius: 10px; padding: 11px 14px; margin-bottom: 12px; font-size: 12px; color: #fde68a; line-height: 1.5; display: flex; gap: 10px; align-items: flex-start;">
+            <i data-lucide="alert-triangle" style="width:18px;height:18px;color:#fbbf24;flex-shrink:0;margin-top:2px;"></i>
+            <div>
+              <strong>Atenção — Computador diferente detectado:</strong><br>
+              Este backup foi gerado em <strong>${escapeHtml(backupHost)}</strong>${backupOS ? ` (${escapeHtml(backupOS)})` : ''}, enquanto este equipamento é <strong>${escapeHtml(currentHost)}</strong>. Restaurar drivers de outro hardware pode causar instabilidade ou Tela Azul (BSOD).
+            </div>
+          </div>
+        ` : ''}
+
+        <div style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; font-size: 12.5px; color: #cbd5e1; line-height: 1.5;">
           <div style="display: flex; align-items: flex-start; gap: 10px; margin-bottom: 8px;">
             <i data-lucide="shield-check" style="width:20px;height:20px;color:#34d399;flex-shrink:0;margin-top:2px;"></i>
             <div>
@@ -621,9 +657,14 @@ $manifestFile = Join-Path $dest 'manifest.json'
             </div>
           </div>
           <div style="border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 8px; margin-top: 8px; font-size: 11.5px; color: #94a3b8;">
-            O comando nativo <code>pnputil.exe /add-driver "*.inf" /subdirs /install</code> adicionará todos os pacotes de volta à pasta do sistema e atualizará imediatamente os periféricos e componentes compatíveis para que voltem a funcionar normalmente.
+            O comando nativo <code>pnputil.exe /add-driver "*.inf" /subdirs /install</code> adicionará os pacotes compatíveis ao DriverStore e atualizará os dispositivos correspondentes.
           </div>
         </div>
+
+        <label style="display: flex; align-items: center; gap: 9px; padding: 10px 12px; margin-bottom: 16px; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 9px; cursor: pointer; font-size: 12px; color: #bae6fd;">
+          <input type="checkbox" id="chk-driver-restore-point" checked style="accent-color: #38bdf8; width: 15px; height: 15px; flex-shrink: 0;" />
+          <span><strong>Criar Ponto de Restauração antes de restaurar drivers</strong> (Recomendado para reverter em caso de conflito)</span>
+        </label>
 
         <div class="details-modal-footer" style="display: flex; justify-content: flex-end; gap: 8px;">
           <button type="button" class="modal-btn secondary" id="btn-cancel-restore" style="padding: 8px 18px; font-size: 12px;">Cancelar</button>
@@ -641,13 +682,14 @@ $manifestFile = Join-Path $dest 'manifest.json'
     confirmOverlay.querySelector('#btn-cancel-restore').onclick = closeConfirm;
 
     confirmOverlay.querySelector('#btn-confirm-restore-exec').onclick = async () => {
+      const createRestorePoint = Boolean(confirmOverlay.querySelector('#chk-driver-restore-point')?.checked);
       closeConfirm();
-      await executeDriverRestore({ path, name, count });
+      await executeDriverRestore({ path, name, count, createRestorePoint });
     };
   };
 
   // Executa a Restauração via pnputil
-  const executeDriverRestore = async ({ path, name, count }) => {
+  const executeDriverRestore = async ({ path, name, count, createRestorePoint = true }) => {
     isRestoring = true;
 
     // Janela de Progresso da Restauração
@@ -665,12 +707,12 @@ $manifestFile = Join-Path $dest 'manifest.json'
           <div>
             <div style="font-size: 16px; font-weight: 800; color: #f8fafc;">Restaurando Drivers no Windows...</div>
             <div style="font-size: 12px; color: #94a3b8; margin-top: 2px;">
-              Executando PnPUtil: adicionando pacotes ao DriverStore e reinstalando dispositivos compatíveis.
+              ${createRestorePoint ? 'Criando Ponto de Restauração e executando PnPUtil (pode levar alguns minutos)...' : 'Executando PnPUtil: adicionando pacotes ao DriverStore e reinstalando dispositivos compatíveis.'}
             </div>
           </div>
         </div>
 
-        <div style="background: rgba(2, 6, 23, 0.65); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 14px; max-height: 200px; overflow-y: auto; font-family: 'Consolas', monospace; font-size: 11.5px; color: #a7f3d0; line-height: 1.5;" id="restore-terminal-log">
+        <div style="background: rgba(2, 6, 23, 0.65); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 14px; max-height: 220px; overflow-y: auto; font-family: 'Consolas', monospace; font-size: 11.5px; color: #a7f3d0; line-height: 1.5; white-space: pre-wrap;" id="restore-terminal-log">
           Iniciando varredura recursiva de arquivos .INF em: ${escapeHtml(path)}...
         </div>
 
@@ -690,7 +732,21 @@ $manifestFile = Join-Path $dest 'manifest.json'
 
     const script = `
 $target = '${cleanPath}'
-$rawOutput = pnputil.exe /add-driver "$target\\*.inf" /subdirs /install 2>&1 | Out-String
+$rpNote = ''
+if (${createRestorePoint ? '$true' : '$false'}) {
+  try {
+    Enable-ComputerRestore -Drive 'C:\\' -ErrorAction SilentlyContinue
+    Checkpoint-Computer -Description 'ThunderTools - Pre-Restauracao Drivers' -RestorePointType 'DEVICE_DRIVER_INSTALL' -ErrorAction Stop
+    $rpNote = 'Ponto de Restauracao criado antes da instalacao dos drivers.'
+  } catch {
+    $rpNote = 'Aviso ao criar Ponto de Restauracao: ' + $_.Exception.Message
+  }
+}
+
+$rawOutput = (& pnputil.exe /add-driver "$target\\*.inf" /subdirs /install 2>&1 | Out-String)
+$exitCode = $LASTEXITCODE
+# 0 = sucesso, 3010 = sucesso (requer reinicializacao), 259 = nenhum driver mais recente/aplicavel para instalar
+$ok = ($exitCode -eq 0 -or $exitCode -eq 3010 -or $exitCode -eq 259)
 
 $added = 0
 $installed = 0
@@ -700,7 +756,10 @@ foreach ($line in ($rawOutput -split "\\r?\\n")) {
 }
 
 [PSCustomObject]@{
-  Success = $true
+  Success = [bool]$ok
+  ExitCode = $exitCode
+  RebootRequired = [bool]($exitCode -eq 3010)
+  RestorePointNote = $rpNote
   AddedCount = $added
   InstalledCount = $installed
   Log = $rawOutput
@@ -708,21 +767,28 @@ foreach ($line in ($rawOutput -split "\\r?\\n")) {
 `;
 
     try {
-      const res = await runPsJson(script, { Success: false, Log: '', AddedCount: 0, InstalledCount: 0 });
+      const res = await runPsJson(script, { Success: false, ExitCode: -1, RebootRequired: false, RestorePointNote: '', Log: '', AddedCount: 0, InstalledCount: 0 }, { timeoutMs: 900000 });
       isRestoring = false;
 
-      if (res && res.Success) {
-        termLog.textContent = res.Log || 'Restauração finalizada sem saída detalhada.';
-        termLog.scrollTop = termLog.scrollHeight;
+      const fullLog = [res?.RestorePointNote, res?.Log].filter(Boolean).join('\n\n') || 'Sem saída detalhada do PnPUtil.';
+      termLog.textContent = fullLog;
+      termLog.scrollTop = termLog.scrollHeight;
 
-        toastFn('success', 'Restauração Concluída', `Drivers restaurados com sucesso a partir de ${name}!`);
-        addHistoryFn(`Restauração de Drivers (${name})`, `pnputil /add-driver em ${path}`, true, 'rotate-ccw');
+      if (res && res.Success) {
+        const rebootMsg = res.RebootRequired
+          ? 'Concluído! Reinicialização necessária para ativar os drivers instalados.'
+          : (res.ExitCode === 259
+            ? 'Verificação concluída: todos os drivers aplicáveis já estavam atualizados.'
+            : `Operação concluída! (${res.AddedCount || 0} pacote(s) adicionado(s), ${res.InstalledCount || 0} instalado(s))`);
+
+        toastFn('success', 'Restauração Concluída', res.RebootRequired ? 'Drivers restaurados! Reinicie o computador para concluir.' : `Drivers processados com sucesso a partir de ${name}!`);
+        addHistoryFn(`Restauração de Drivers (${name})`, `pnputil /add-driver em ${path} (exit=${res.ExitCode})`, true, 'rotate-ccw');
 
         footerWrap.innerHTML = `
           <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; flex-wrap: wrap; gap: 10px;">
-            <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #34d399; font-weight: 600;">
-              <i data-lucide="check-circle-2" style="width:16px;height:16px"></i>
-              <span>Operação concluída com sucesso!</span>
+            <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: ${res.RebootRequired ? '#fbbf24' : '#34d399'}; font-weight: 600;">
+              <i data-lucide="${res.RebootRequired ? 'alert-circle' : 'check-circle-2'}" style="width:16px;height:16px"></i>
+              <span>${escapeHtml(rebootMsg)}</span>
             </div>
             <div style="display: flex; gap: 8px;">
               <button type="button" class="modal-btn secondary" id="btn-reboot-hint" style="font-size: 11.5px;">Reiniciar se necessário</button>
@@ -741,10 +807,13 @@ foreach ($line in ($rawOutput -split "\\r?\\n")) {
           toastFn('info', 'Reinicialização', 'Caso tenha atualizado drivers de vídeo ou chipset, reinicie o computador para carregar todos os binários.');
         };
       } else {
-        throw new Error('Falha durante a execução do PnPUtil.');
+        const codeInfo = (res && typeof res.ExitCode === 'number') ? ` (código PnPUtil: ${res.ExitCode})` : '';
+        addHistoryFn(`Restauração de Drivers - Falha (${name})`, `pnputil /add-driver em ${path}${codeInfo}`, false, 'rotate-ccw');
+        throw new Error(`Falha durante a execução do PnPUtil${codeInfo}. Verifique o log acima.`);
       }
     } catch (err) {
       isRestoring = false;
+      termLog.style.color = '#fca5a5';
       termLog.textContent += `\n\nErro: ${err.message || 'Falha ao executar PnPUtil'}`;
       footerWrap.innerHTML = `
         <button type="button" class="modal-btn secondary" id="btn-err-close">Fechar</button>

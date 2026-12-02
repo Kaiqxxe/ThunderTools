@@ -18,7 +18,7 @@ const { spawn } = require('child_process')
 
 const FAST_INTERVAL_MS = 2000
 const DISK_REFRESH_MS = 30000
-const AGENT_START_DELAY_MS = 200
+const AGENT_START_DELAY_MS = 700
 const AGENT_MAX_RESTARTS = 3
 
 // Script do agente. Lê a existência do arquivo-flag a cada ciclo para saber se a
@@ -29,6 +29,43 @@ $flag = $env:TT_DASH_FLAG
 $skipNet = 'isatap|Teredo|Loopback|Pseudo|vEthernet|Hyper-V|Virtual|VMware|VirtualBox|WAN Miniport|6to4'
 $i = 0
 $cachedAdapter = ''
+$lhmMiss = @{}
+
+# Temperatura do CPU com cadeia de fontes (a 1a que responder vence):
+#  1) LibreHardwareMonitor/OpenHardwareMonitor via WMI (sensor real do CPU, se o
+#     programa estiver aberto) - cobre desktops/Ryzen que não expõem zona ACPI.
+#  2) MSAcpi_ThermalZoneTemperature (requer admin) - TODAS as zonas, não só a 1a.
+#  3) Contador "Thermal Zone Information" (mesma origem ACPI, funciona sem admin).
+# Zonas "falsas" comuns são descartadas: 2732 (0 °C) e 3010 (27,85 °C fixos).
+function Get-TTCpuTemp {
+  foreach ($ns in 'root/LibreHardwareMonitor', 'root/OpenHardwareMonitor') {
+    if ($lhmMiss.ContainsKey($ns) -and ($i - $lhmMiss[$ns]) -lt 60) { continue }
+    $s = @(Get-CimInstance -Namespace $ns -ClassName Sensor -Filter "SensorType='Temperature'" |
+      Where-Object { $_.Parent -match '/(intel|amd)cpu/' -and $_.Value -gt 5 -and $_.Value -lt 125 })
+    if ($s.Count -eq 0) { $lhmMiss[$ns] = $i; continue }
+    $lhmMiss.Remove($ns)
+    foreach ($pref in '^CPU Package$', 'Tctl/Tdie', '^Core \(Tctl', '^Tdie$', '^Tctl$', '^Core Max$', '^Core Average$') {
+      $hit = $s | Where-Object { $_.Name -match $pref } | Select-Object -First 1
+      if ($hit) { return @{ c = [math]::Round($hit.Value); src = 'lhm' } }
+    }
+    return @{ c = [math]::Round(($s | Measure-Object Value -Maximum).Maximum); src = 'lhm' }
+  }
+
+  $vals = @(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature |
+    Where-Object { $_.CurrentTemperature -and $_.CurrentTemperature -ne 2732 -and $_.CurrentTemperature -ne 3010 } |
+    ForEach-Object { $_.CurrentTemperature / 10 - 273.15 } | Where-Object { $_ -ge 10 -and $_ -lt 125 })
+  if ($vals.Count -gt 0) { return @{ c = [math]::Round(($vals | Measure-Object -Maximum).Maximum); src = 'acpi' } }
+
+  $vals = @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation |
+    ForEach-Object {
+      $k10 = if ($_.HighPrecisionTemperature) { [double]$_.HighPrecisionTemperature } else { [double]$_.Temperature * 10 }
+      if ($k10 -ne 2732 -and $k10 -ne 3010) { $k10 / 10 - 273.15 }
+    } | Where-Object { $_ -ge 10 -and $_ -lt 125 })
+  if ($vals.Count -gt 0) { return @{ c = [math]::Round(($vals | Measure-Object -Maximum).Maximum); src = 'perf' } }
+
+  return $null
+}
+
 while ($true) {
   $full = $true
   if ($flag -and (Test-Path -LiteralPath $flag)) {
@@ -69,11 +106,8 @@ while ($true) {
   }
   $tempEvery = if ($full) { 5 } else { 2 }
   if (($i % $tempEvery) -eq 0) {
-    $t = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature | Select-Object -First 1
-    if ($t -and $t.CurrentTemperature) {
-      $c = [math]::Round($t.CurrentTemperature / 10 - 273.15)
-      if ($c -gt 0 -and $c -lt 130) { $o.temp = $c }
-    }
+    $t = Get-TTCpuTemp
+    if ($t) { $o.temp = [int]$t.c; $o.tempSrc = $t.src } else { $o.tempSrc = 'none' }
   }
   $i++
   [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 4))
@@ -122,41 +156,64 @@ function createTelemetry({ getWindow, log = () => {} }) {
   const volumeLabels = new Map([['C:', 'Windows']])
   let allDisks = []
 
+  let volumeLabelsPs = null
   function fetchVolumeLabels() {
-    if (process.platform !== 'win32') return
+    if (stopped || volumeLabelsPs || process.platform !== 'win32') return
     try {
-      const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', 'Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID, VolumeName | ConvertTo-Json -Compress'], { windowsHide: true })
+      volumeLabelsPs = spawn(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-InputFormat', 'None',
+          '-ExecutionPolicy', 'Bypass',
+          '-Command',
+          'Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" -Property DeviceID,VolumeName | Select-Object DeviceID, VolumeName | ConvertTo-Json -Compress'
+        ],
+        { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }
+      )
       let buf = ''
-      ps.stdout.on('data', chunk => { buf += chunk })
-      ps.on('close', () => {
+      volumeLabelsPs.stdout.setEncoding('utf8')
+      volumeLabelsPs.stdout.on('data', chunk => { buf += chunk })
+      volumeLabelsPs.on('error', () => {
+        volumeLabelsPs = null
+      })
+      volumeLabelsPs.on('close', () => {
+        volumeLabelsPs = null
+        if (stopped) return
         try {
-          const parsed = JSON.parse(buf)
+          const parsed = JSON.parse(buf.trim())
           const list = Array.isArray(parsed) ? parsed : [parsed]
+          volumeLabels.clear()
           for (const item of list) {
-            if (item && item.DeviceID && item.VolumeName) {
-              volumeLabels.set(item.DeviceID.toUpperCase(), item.VolumeName)
+            if (item && item.DeviceID) {
+              const id = String(item.DeviceID).toUpperCase()
+              volumeLabels.set(id, item.VolumeName || (id === 'C:' ? 'Windows' : ''))
             }
           }
+          if (!volumeLabels.size) volumeLabels.set('C:', 'Windows')
           refreshDisk(true)
         } catch (_) {}
       })
-    } catch (_) {}
+    } catch (_) {
+      volumeLabelsPs = null
+    }
   }
 
   function scanAllDisks() {
-    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
+    const devs = volumeLabels.size > 0 ? Array.from(volumeLabels.keys()) : ['C:']
     const result = []
-    for (const l of letters) {
+    for (const dev of devs) {
       try {
-        const root = l + ':\\\\'
+        const dName = dev.toUpperCase().endsWith(':') ? dev.toUpperCase() : (dev.toUpperCase() + ':')
+        const root = `${dName}\\`
         const s = fs.statfsSync(root)
         if (s && s.blocks > 0) {
           const total = s.blocks * s.bsize
           const free = s.bfree * s.bsize
-          const dev = l + ':'
-          const label = volumeLabels.get(dev) || (l === 'C' ? 'Windows' : '')
+          const label = volumeLabels.get(dName) || (dName === 'C:' ? 'Windows' : '')
           result.push({
-            mount: dev,
+            mount: dName,
             label: label || '',
             totalGB: +(total / (1024 ** 3)).toFixed(1),
             usedGB: +((total - free) / (1024 ** 3)).toFixed(1),
@@ -177,7 +234,167 @@ function createTelemetry({ getWindow, log = () => {} }) {
     ramCacheGB: null,
     processesCount: null,
     topProcesses: null,
-    temp: null
+    temp: null,
+    tempSource: null, // 'lhm_cpu' | 'lhm_board' | 'lhm' | 'acpi' | 'perf' | 'none'
+    tempSensor: null,
+    pawnio: false,
+    pawnioAdmin: false,
+    canInstallPawnio: false,
+    hwCpuName: null
+  }
+  let tempMisses = 0
+  let nativeTempActive = false
+  let sensorsRestartTimer = null
+  let agentRestartTimer = null
+
+  function getSensorsDir() {
+    const candidates = [
+      process.resourcesPath ? path.join(process.resourcesPath, 'sensors') : null,
+      path.join(__dirname, 'resources', 'sensors'),
+      path.join(__dirname, 'native', 'tt-sensors', 'bin', 'Release', 'net472')
+    ].filter(Boolean)
+
+    for (const dir of candidates) {
+      if (fs.existsSync(path.join(dir, 'tt-sensors.exe'))) {
+        return dir
+      }
+    }
+    return null
+  }
+
+  function findPawnIoSetup() {
+    const sensorsDir = getSensorsDir()
+    if (sensorsDir) {
+      const setup = path.join(sensorsDir, 'PawnIO_setup.exe')
+      if (fs.existsSync(setup)) return setup
+    }
+    return null
+  }
+
+  heavy.canInstallPawnio = !!findPawnIoSetup()
+
+  let sensorsProcess = null
+  let sensorsBuffer = ''
+  let sensorsRestarts = 0
+  const MAX_SENSORS_RESTARTS = 5
+
+  function startSensorsHelper() {
+    if (stopped || sensorsProcess || process.platform !== 'win32') return
+    const sensorsDir = getSensorsDir()
+    if (!sensorsDir) {
+      log('tt-sensors.exe não encontrado, utilizando fallback PowerShell')
+      return
+    }
+    const exePath = path.join(sensorsDir, 'tt-sensors.exe')
+    try {
+      sensorsProcess = spawn(exePath, ['--interval', '2000'], {
+        cwd: sensorsDir,
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'ignore']
+      })
+      log(`Helper nativo de sensores iniciado: ${exePath}`)
+
+      sensorsProcess.stdout.setEncoding('utf8')
+      sensorsProcess.stdout.on('data', (chunk) => {
+        sensorsBuffer += chunk
+        let idx
+        while ((idx = sensorsBuffer.indexOf('\n')) >= 0) {
+          const line = sensorsBuffer.slice(0, idx).trim()
+          sensorsBuffer = sensorsBuffer.slice(idx + 1)
+          if (line) handleSensorsLine(line)
+        }
+      })
+
+      sensorsProcess.on('exit', (code) => {
+        sensorsProcess = null
+        sensorsBuffer = ''
+        log(`Helper de sensores encerrou (código ${code})`)
+        if (!stopped && sensorsRestarts < MAX_SENSORS_RESTARTS) {
+          sensorsRestarts++
+          if (sensorsRestartTimer) clearTimeout(sensorsRestartTimer)
+          sensorsRestartTimer = setTimeout(() => {
+            sensorsRestartTimer = null
+            startSensorsHelper()
+          }, 3000)
+        }
+      })
+
+      sensorsProcess.on('error', (err) => {
+        log(`Erro no helper de sensores: ${err.message}`)
+        sensorsProcess = null
+      })
+    } catch (err) {
+      log(`Falha ao iniciar helper de sensores: ${err.message}`)
+    }
+  }
+
+  function handleSensorsLine(line) {
+    let o
+    try { o = JSON.parse(line) } catch { return }
+    if (typeof o.pawnio === 'boolean') heavy.pawnio = o.pawnio
+    if (typeof o.admin === 'boolean') heavy.pawnioAdmin = o.admin
+    if (o.pawnioVersion) heavy.pawnioVersion = o.pawnioVersion
+    if (o.hw) heavy.hwCpuName = o.hw
+
+    if (typeof o.temp === 'number' && o.temp > 0 && o.temp < 130) {
+      heavy.temp = Math.round(o.temp)
+      heavy.tempSource = o.source === 'board' ? 'lhm_board' : 'lhm_cpu'
+      heavy.tempSensor = o.sensor || 'CPU'
+      nativeTempActive = true
+      tempMisses = 0
+    } else {
+      nativeTempActive = false
+      // Segurança: NÃO instalar o driver de kernel PawnIO silenciosamente na inicialização.
+      // O usuário pode optar explicitamente pela instalação clicando em "Ativar Leitura Térmica" no painel.
+    }
+  }
+
+  function installPawnIo() {
+    const setupExe = findPawnIoSetup()
+    if (!setupExe) return Promise.resolve({ success: false, error: 'Instalador do PawnIO não encontrado.' })
+    log(`Iniciando instalação do driver PawnIO: ${setupExe}`)
+
+    return new Promise((resolve) => {
+      const child = spawn(setupExe, ['-install', '-silent'], { windowsHide: true })
+      child.on('close', (code) => {
+        log(`PawnIO setup finalizado com código: ${code}`)
+        if (code === 0 || code === 3010 || code === 183) {
+          restartSensorsHelper()
+          resolve({ success: true, rebootRequired: code === 3010 })
+        } else {
+          // Se falhou direta (ex: sem elevação), tenta via PowerShell Start-Process -Verb RunAs
+          log('Instalação direta falhou, solicitando elevação...')
+          const psCmd = `Start-Process -FilePath '${setupExe.replace(/'/g, "''")}' -ArgumentList '-install -silent' -Verb RunAs -Wait`
+          const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psCmd], { windowsHide: true })
+          ps.on('close', (psCode) => {
+            log(`Instalação elevada finalizada com código: ${psCode}`)
+            restartSensorsHelper()
+            resolve({ success: psCode === 0, rebootRequired: false })
+          })
+          ps.on('error', (err) => resolve({ success: false, error: err.message }))
+        }
+      })
+      child.on('error', (err) => {
+        log(`Erro ao executar instalador do PawnIO: ${err.message}`)
+        resolve({ success: false, error: err.message })
+      })
+    })
+  }
+
+  function restartSensorsHelper() {
+    if (sensorsRestartTimer) {
+      clearTimeout(sensorsRestartTimer)
+      sensorsRestartTimer = null
+    }
+    if (sensorsProcess) {
+      try { sensorsProcess.kill() } catch (_) {}
+      sensorsProcess = null
+    }
+    sensorsRestarts = 0
+    sensorsRestartTimer = setTimeout(() => {
+      sensorsRestartTimer = null
+      startSensorsHelper()
+    }, 1200)
   }
 
   function sendToRenderer(payload) {
@@ -236,6 +453,12 @@ function createTelemetry({ getWindow, log = () => {} }) {
       cpu,
       ram: Math.round((usedMem / totalMem) * 100),
       temp: heavy.temp,
+      tempSource: heavy.tempSource,
+      tempSensor: heavy.tempSensor,
+      pawnio: heavy.pawnio,
+      pawnioAdmin: heavy.pawnioAdmin,
+      canInstallPawnio: heavy.canInstallPawnio,
+      hwCpuName: heavy.hwCpuName,
       cpuFreq,
       osLabel,
       ramTotalGB: +(totalMem / 1024 ** 3).toFixed(1),
@@ -266,7 +489,21 @@ function createTelemetry({ getWindow, log = () => {} }) {
   function handleAgentLine(line) {
     let o
     try { o = JSON.parse(line) } catch { return }
-    if (typeof o.temp === 'number') heavy.temp = o.temp
+    if (typeof o.tempSrc === 'string') {
+      if (!nativeTempActive) {
+        if (typeof o.temp === 'number') {
+          heavy.temp = o.temp
+          heavy.tempSource = o.tempSrc
+          heavy.tempSensor = o.tempSrc === 'lhm' ? 'LibreHardware WMI' : (o.tempSrc === 'acpi' ? 'Zona ACPI' : 'Contador Térmico')
+          tempMisses = 0
+        } else if (++tempMisses >= 3) {
+          // 3 leituras seguidas sem fonte: considera indisponível nesta máquina
+          heavy.temp = null
+          heavy.tempSource = 'none'
+          heavy.tempSensor = null
+        }
+      }
+    }
     if (typeof o.netAdapter === 'string' && o.netAdapter) heavy.netAdapter = o.netAdapter
     if (!o.full) {
       prevRaw = null // modo econômico: a próxima amostra completa reinicia o delta
@@ -324,7 +561,11 @@ function createTelemetry({ getWindow, log = () => {} }) {
       log(`Telemetry agent exited (code ${code})`)
       if (agentRestarts < AGENT_MAX_RESTARTS) {
         agentRestarts++
-        setTimeout(startAgent, 3000 * agentRestarts)
+        if (agentRestartTimer) clearTimeout(agentRestartTimer)
+        agentRestartTimer = setTimeout(() => {
+          agentRestartTimer = null
+          startAgent()
+        }, 3000 * agentRestarts)
       }
     })
     agent.on('error', (err) => log(`Telemetry agent error: ${err.message}`))
@@ -343,6 +584,7 @@ function createTelemetry({ getWindow, log = () => {} }) {
         agentStartTimer = setTimeout(() => {
           agentStartTimer = null
           startAgent()
+          startSensorsHelper()
         }, AGENT_START_DELAY_MS)
       }
     },
@@ -352,12 +594,28 @@ function createTelemetry({ getWindow, log = () => {} }) {
       writeFlag()
     },
 
+    installThermalDriver() {
+      return installPawnIo()
+    },
+
     stop() {
       stopped = true
       if (fastTimer) clearInterval(fastTimer)
       if (agentStartTimer) clearTimeout(agentStartTimer)
+      if (sensorsRestartTimer) clearTimeout(sensorsRestartTimer)
+      if (agentRestartTimer) clearTimeout(agentRestartTimer)
       fastTimer = null
       agentStartTimer = null
+      sensorsRestartTimer = null
+      agentRestartTimer = null
+      if (volumeLabelsPs) {
+        try { volumeLabelsPs.kill() } catch (_) {}
+        volumeLabelsPs = null
+      }
+      if (sensorsProcess) {
+        try { sensorsProcess.kill() } catch (_) {}
+        sensorsProcess = null
+      }
       if (agent) {
         try { agent.kill() } catch { /* já encerrado */ }
         agent = null

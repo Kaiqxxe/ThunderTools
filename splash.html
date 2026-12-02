@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self' 'unsafe-inline';" />
+  <title>ThunderTools</title>
+  <link rel="stylesheet" href="assets/fonts/fonts.css" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      font-family: 'Poppins', 'Segoe UI', system-ui, sans-serif;
+      color: #f1f5f9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .splash-card {
+      position: relative;
+      width: 440px;
+      height: 264px;
+      border-radius: 18px;
+      background:
+        radial-gradient(ellipse 80% 60% at 50% 0%, rgba(99, 102, 241, 0.24), transparent 72%),
+        radial-gradient(ellipse 60% 50% at 92% 100%, rgba(79, 70, 229, 0.16), transparent 70%),
+        linear-gradient(155deg, #0b1022 0%, #10162f 52%, #0a0e1d 100%);
+      border: 1px solid rgba(129, 140, 248, 0.28);
+      box-shadow:
+        0 20px 44px rgba(2, 6, 23, 0.72),
+        0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+      padding: 20px 26px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      animation: cardIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .splash-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(129, 140, 248, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(129, 140, 248, 0.045) 1px, transparent 1px);
+      background-size: 28px 28px;
+      mask-image: radial-gradient(ellipse 85% 75% at 50% 25%, #000 15%, transparent 80%);
+      -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 25%, #000 15%, transparent 80%);
+      pointer-events: none;
+    }
+
+    .top-accent {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2.5px;
+      background: linear-gradient(90deg, transparent 5%, #4f46e5 30%, #818cf8 50%, #4f46e5 70%, transparent 95%);
+    }
+
+    .splash-top {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .trust-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: #a7f3d0;
+      background: rgba(16, 185, 129, 0.11);
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .trust-dot {
+      width: 6.5px;
+      height: 6.5px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 8px #10b981;
+      animation: pulseDot 1.8s ease-in-out infinite;
+    }
+
+    .version-pill {
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: #c7d2fe;
+      background: rgba(99, 102, 241, 0.16);
+      border: 1px solid rgba(129, 140, 248, 0.3);
+      padding: 3.5px 10px;
+      border-radius: 999px;
+    }
+
+    .splash-brand {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      margin: 6px 0 4px;
+    }
+
+    .icon-frame {
+      position: relative;
+      width: 68px;
+      height: 68px;
+      border-radius: 17px;
+      padding: 4px;
+      background: linear-gradient(145deg, rgba(129, 140, 248, 0.38), rgba(79, 70, 229, 0.12));
+      box-shadow:
+        0 10px 26px rgba(37, 47, 170, 0.45),
+        0 0 22px rgba(99, 102, 241, 0.25);
+      flex-shrink: 0;
+    }
+
+    .icon-frame img {
+      width: 100%;
+      height: 100%;
+      display: block;
+      border-radius: 13px;
+      object-fit: contain;
+    }
+
+    .brand-copy h1 {
+      font-size: 25px;
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #ffffff 0%, #e0e7ff 58%, #a5b4fc 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-copy p {
+      margin-top: 4px;
+      font-size: 12px;
+      font-weight: 400;
+      color: #94a3b8;
+      line-height: 1.38;
+    }
+
+    .progress-wrap {
+      position: relative;
+      z-index: 1;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 11px;
+    }
+
+    #splash-status {
+      color: #cbd5e1;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #splash-pct {
+      color: #818cf8;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      margin-left: 10px;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.14);
+      overflow: hidden;
+      position: relative;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 24%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #4f46e5 0%, #6366f1 55%, #a5b4fc 100%);
+      box-shadow: 0 0 12px rgba(99, 102, 241, 0.7);
+      transition: width 0.35s ease;
+      position: relative;
+    }
+
+    .progress-fill::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
+      animation: shimmer 1.2s linear infinite;
+    }
+
+    .splash-footer {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      border-top: 1px solid rgba(148, 163, 184, 0.12);
+      font-size: 10.5px;
+      color: #64748b;
+    }
+
+    .domain-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #94a3b8;
+      font-weight: 500;
+    }
+
+    .domain-tag svg {
+      width: 12px;
+      height: 12px;
+      color: #6366f1;
+      flex-shrink: 0;
+    }
+
+    @keyframes cardIn {
+      from { opacity: 0; transform: scale(0.96); }
+      to   { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%      { opacity: 0.55; transform: scale(0.85); }
+    }
+
+    @keyframes shimmer {
+      from { transform: translateX(-100%); }
+      to   { transform: translateX(180%); }
+    }
+  </style>
+</head>
+<body>
+  <div class="splash-card">
+    <div class="top-accent"></div>
+
+    <div class="splash-top">
+      <span class="trust-pill">
+        <span class="trust-dot"></span>
+        Aplicativo Oficial Verificado
+      </span>
+      <span class="version-pill" id="splash-version">v2.0.5</span>
+    </div>
+
+    <div class="splash-brand">
+      <div class="icon-frame">
+        <img src="assets/app-icon-256.png" alt="ThunderTools" />
+      </div>
+      <div class="brand-copy">
+        <h1>ThunderTools</h1>
+        <p>Diagnóstico, Telemetria e Manutenção<br />Segura para Windows</p>
+      </div>
+    </div>
+
+    <div class="progress-wrap">
+      <div class="status-row">
+        <span id="splash-status">Inicializando ambiente seguro...</span>
+        <span id="splash-pct">25%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="splash-bar"></div>
+      </div>
+    </div>
+
+    <div class="splash-footer">
+      <span class="domain-tag">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
+        thundertools.app.br
+      </span>
+      <span>Windows x64</span>
+    </div>
+  </div>
+
+  <script>
+    window.setSplashStatus = function (text, pct) {
+      const statusEl = document.getElementById('splash-status');
+      const pctEl = document.getElementById('splash-pct');
+      const barEl = document.getElementById('splash-bar');
+      if (statusEl && typeof text === 'string' && text.trim()) {
+        statusEl.textContent = text;
+      }
+      if (typeof pct === 'number' && Number.isFinite(pct)) {
+        const clamped = Math.max(5, Math.min(100, Math.round(pct)));
+        if (pctEl) pctEl.textContent = clamped + '%';
+        if (barEl) barEl.style.width = clamped + '%';
+      }
+    };
+
+    window.setSplashVersion = function (ver) {
+      const el = document.getElementById('splash-version');
+      if (el && ver) el.textContent = 'v' + String(ver).replace(/^v/i, '');
+    };
+
+    // Progresso suave automático caso o carregamento leve mais de 500ms
+    const autoSteps = [
+      { delay: 420, text: 'Carregando módulos de diagnóstico...', pct: 52 },
+      { delay: 980, text: 'Preparando telemetria e interface...', pct: 78 }
+    ];
+    autoSteps.forEach((step) => {
+      setTimeout(() => {
+        const barEl = document.getElementById('splash-bar');
+        const current = barEl ? parseInt(barEl.style.width || '24', 10) : 24;
+        if (current < step.pct) {
+          window.setSplashStatus(step.text, step.pct);
+        }
+      }, step.delay);
+    });
+  </script>
+</body>
+</html>

@@ -4,8 +4,56 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ThunderTools — Diagnóstico Avançado, Otimização Windows & Thunder IA</title>
-  <meta name="description" content="ThunderTools: A mais completa suíte de manutenção e diagnóstico Windows com a revolucionária Thunder IA integrada, laudos em PDF e mais de 60 ferramentas.">
+  <meta name="description" content="ThunderTools: A suíte completa de manutenção, diagnóstico inteligente e otimização para Windows 10 e 11 com Thunder IA integrada, laudos em PDF e mais de 60 ferramentas.">
+  <meta name="keywords" content="ThunderTools, manutenção Windows, otimização Windows 11, diagnóstico PC, Thunder IA, laudo técnico PDF, reparo Windows, SFC, DISM, backup drivers">
+  <meta name="author" content="ThunderTools">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#030308">
+  <link rel="canonical" href="https://thundertools.app.br/">
+
+  <!-- Open Graph / Facebook / WhatsApp -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="ThunderTools">
+  <meta property="og:url" content="https://thundertools.app.br/">
+  <meta property="og:title" content="ThunderTools — Diagnóstico Avançado, Otimização Windows & Thunder IA">
+  <meta property="og:description" content="Mais de 60 ferramentas profissionais para otimizar o Windows, diagnosticar falhas com IA e gerar laudos técnicos em PDF. Gratuito para Windows 10 e 11 (64-bit).">
+  <meta property="og:image" content="https://thundertools.app.br/assets/og-logo.jpg?v=2">
+  <meta property="og:image:secure_url" content="https://thundertools.app.br/assets/og-logo.jpg?v=2">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Logo oficial do ThunderTools — Diagnóstico e Manutenção Windows">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:url" content="https://thundertools.app.br/">
+  <meta name="twitter:title" content="ThunderTools — Diagnóstico Avançado, Otimização Windows & Thunder IA">
+  <meta name="twitter:description" content="Suíte profissional de manutenção Windows com Thunder IA, Smart Care 1-clique, Backup de Drivers e Laudos em PDF.">
+  <meta name="twitter:image" content="https://thundertools.app.br/assets/og-logo.jpg?v=2">
+
   <link rel="icon" href="assets/icon.ico" type="image/x-icon">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ThunderTools",
+    "operatingSystem": "Windows 10, Windows 11 (64-bit)",
+    "applicationCategory": "UtilitiesApplication",
+    "softwareVersion": "2.0.5",
+    "url": "https://thundertools.app.br/",
+    "downloadUrl": "https://thundertools.app.br/download.php?type=setup",
+    "image": "https://thundertools.app.br/assets/og-logo.jpg?v=2",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "BRL"
+    },
+    "description": "Suíte completa de diagnóstico, manutenção preventiva e otimização para Windows com Thunder IA integrada, backup de drivers e emissão de laudos técnicos em PDF."
+  }
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
@@ -18,6 +66,7 @@
     }
 
     :root {
+      color-scheme: dark;
       --bg-primary:    #030308;
       --bg-secondary:  #080814;
       --bg-card:       rgba(13, 15, 30, 0.78);
@@ -85,29 +134,104 @@
       padding: 14px 32px;
       position: relative;
     }
-    .nav-brand { display: flex; align-items: center; text-decoration: none; }
+    .nav-brand { display: flex; align-items: center; text-decoration: none; flex-shrink: 0; }
     .nav-brand img { height: 34px; width: auto; display: block; transition: transform 0.2s ease; }
     .nav-brand img:hover { transform: scale(1.02); }
-    .nav-links { display: flex; align-items: center; gap: 26px; list-style: none; }
-    .nav-links a {
-      color: var(--text-secondary); text-decoration: none; font-size: 0.9rem;
-      font-weight: 500; transition: color 0.2s ease;
-    }
-    .nav-links a:hover { color: #ffffff; }
 
-    .nav-ai-link {
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 5px 14px; border-radius: 999px;
-      background: linear-gradient(135deg, rgba(168,85,247,0.18), rgba(99,102,241,0.18));
-      border: 1px solid rgba(168,85,247,0.4) !important;
-      color: #e9d5ff !important; font-weight: 600 !important;
-      box-shadow: 0 0 14px rgba(168,85,247,0.25);
-      transition: all 0.25s ease !important;
+    /* ── Glide Pill Tabs (Barra Superior de Opções) ── */
+    .glide-pill-tabs {
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: fit-content;
+      max-width: 100%;
+      gap: 2px;
+      overflow-x: auto;
+      border: 1px solid rgba(242, 244, 246, .08);
+      border-color: light-dark(rgba(20, 24, 30, .06), rgba(242, 244, 246, .08));
+      border-radius: 999px;
+      background: rgba(242, 244, 246, .04);
+      background: light-dark(rgba(20, 24, 30, .035), rgba(242, 244, 246, .04));
+      padding: 4px;
+      scrollbar-width: none;
     }
-    .nav-ai-link:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 0 22px rgba(168,85,247,0.5);
-      border-color: rgba(168,85,247,0.7) !important;
+    .glide-pill-tabs,
+    .glide-pill-tabs * {
+      box-sizing: border-box;
+    }
+    .glide-pill-tabs::-webkit-scrollbar {
+      display: none;
+    }
+    .glide-pill-tabs__glide,
+    .glide-pill-tabs__indicator {
+      position: absolute;
+      left: 0;
+      z-index: 0;
+      display: block;
+      width: 0;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .glide-pill-tabs__glide {
+      top: 4px;
+      bottom: 4px;
+      background: rgba(242, 244, 246, .11);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+      will-change: transform, width, opacity;
+      transition:
+        transform .36s cubic-bezier(.22, 1, .36, 1),
+        width .36s cubic-bezier(.22, 1, .36, 1),
+        opacity .22s ease;
+    }
+    .glide-pill-tabs__indicator {
+      top: 4px;
+      bottom: 4px;
+      background: #f2f4f6;
+      box-shadow: 0 2px 12px rgba(242, 244, 246, .22);
+      will-change: transform, width, opacity;
+      transition:
+        transform .42s cubic-bezier(.22, 1, .36, 1),
+        width .42s cubic-bezier(.22, 1, .36, 1),
+        opacity .26s ease;
+    }
+    .glide-pill-tabs__glide[data-visible],
+    .glide-pill-tabs__indicator[data-visible] {
+      opacity: 1;
+    }
+    .glide-pill-tab {
+      position: relative;
+      z-index: 1;
+      display: inline-flex;
+      flex-shrink: 0;
+      align-items: center;
+      gap: 5px;
+      height: 32px;
+      margin: 0;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      padding: 0 13px;
+      color: rgba(242, 244, 246, .66);
+      text-decoration: none;
+      font: inherit;
+      font-size: 0.82rem;
+      font-weight: 500;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: color .28s cubic-bezier(.4, 0, .2, 1);
+    }
+    .glide-pill-tab:hover {
+      color: #f2f4f6;
+    }
+    .glide-pill-tab[data-selected],
+    .glide-pill-tab[data-selected]:hover {
+      color: #101216;
+    }
+    .glide-pill-tab:focus-visible {
+      outline: 1.5px solid rgba(242, 244, 246, .6);
+      outline-offset: -1.5px;
     }
 
     .nav-cta {
@@ -431,6 +555,7 @@
     .ai-pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 10px #10b981; }
     
     .ai-mock-badge-status {
+      display: inline-flex; align-items: center; gap: 5px;
       font-size: 0.74rem; padding: 4px 10px; border-radius: 999px;
       background: rgba(239,68,68,0.25); border: 1px solid #ef4444;
       color: #fca5a5; font-weight: 800; text-transform: uppercase;
@@ -458,6 +583,7 @@
       border: 1px solid rgba(56,189,248,0.25);
     }
     .ai-mock-btn-exec {
+      display: inline-flex; align-items: center; gap: 5px;
       background: rgba(16,185,129,0.25); border: 1px solid #10b981;
       color: #6ee7b7; padding: 4px 12px; border-radius: 6px;
       font-size: 0.74rem; font-weight: 800; cursor: pointer;
@@ -549,24 +675,130 @@
     .changelog-item li { font-size: 0.93rem; color: var(--text-secondary); padding-left: 20px; position: relative; line-height: 1.6; }
     .changelog-item li::before { content: '✦'; position: absolute; left: 0; color: #a855f7; font-weight: 600; font-size: 0.8rem; }
 
-    .req-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; max-width: 900px; margin: 0 auto; }
-    .req-item { display: flex; align-items: center; gap: 16px; padding: 20px 22px; border-radius: var(--radius-sm); background: var(--bg-card); border: 1px solid var(--border-card); }
-    .req-icon { font-size: 1.6rem; }
-    .req-item .req-label { font-size: 0.82rem; color: var(--text-muted); font-weight: 500; }
-    .req-item .req-value { font-size: 1rem; font-weight: 700; color: #f8fafc; }
+    .req-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; max-width: 1120px; margin: 0 auto; }
+    .req-item { display: flex; align-items: center; gap: 15px; padding: 20px 20px; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--border-card); transition: border-color 0.25s ease, transform 0.25s ease; }
+    .req-item:hover { border-color: rgba(129, 140, 248, 0.35); transform: translateY(-2px); }
+    .req-icon {
+      width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(99, 102, 241, 0.14); border: 1px solid rgba(129, 140, 248, 0.28);
+      color: #a5b4fc;
+    }
+    .req-icon svg { width: 21px; height: 21px; display: block; }
+    .req-icon--os { background: rgba(56, 189, 248, 0.13); border-color: rgba(56, 189, 248, 0.32); color: #38bdf8; }
+    .req-icon--ram { background: rgba(168, 85, 247, 0.14); border-color: rgba(168, 85, 247, 0.34); color: #c084fc; }
+    .req-icon--disk { background: rgba(99, 102, 241, 0.14); border-color: rgba(129, 140, 248, 0.34); color: #818cf8; }
+    .req-icon--admin { background: rgba(16, 185, 129, 0.13); border-color: rgba(16, 185, 129, 0.34); color: #34d399; }
+    .req-item .req-label { font-size: 0.8rem; color: var(--text-muted); font-weight: 500; margin-bottom: 2px; }
+    .req-item .req-value { font-size: 0.96rem; font-weight: 700; color: #f8fafc; line-height: 1.3; }
+
+    .feature-icon svg { width: 22px; height: 22px; display: block; color: #a5b4fc; }
+    .feature-icon.ai-icon svg { color: #d8b4fe; }
+    .inline-ico { width: 15px; height: 15px; display: inline-block; vertical-align: -2px; flex-shrink: 0; }
+    .trust-badge-item, .hero-sublinks a, .ai-mock-badge-status { display: inline-flex; align-items: center; gap: 6px; }
+    .mock-sidebar-item svg { width: 15px; height: 15px; flex-shrink: 0; }
 
     /* ═══════════════════════════════════════════════════════════
-       CTA FINAL & GLOBAL BUTTONS SYSTEM
+       CTA FINAL, CARDS DE DOWNLOAD & GLOBAL BUTTONS SYSTEM
        ═══════════════════════════════════════════════════════════ */
-    .cta-section { text-align: center; padding: 100px 32px 130px; }
+    .cta-section { text-align: center; padding: 90px 32px 120px; }
     .cta-box {
-      max-width: 860px; margin: 0 auto; padding: 68px 52px;
-      background: linear-gradient(135deg, rgba(99,102,241,0.16), rgba(168,85,247,0.18), rgba(6,182,212,0.12));
-      border: 1px solid rgba(168,85,247,0.4); border-radius: 28px;
+      max-width: 1040px; margin: 0 auto; padding: 56px 44px;
+      background: linear-gradient(135deg, rgba(99,102,241,0.14), rgba(168,85,247,0.14), rgba(6,182,212,0.10));
+      border: 1px solid rgba(168,85,247,0.38); border-radius: 28px;
       position: relative; overflow: hidden; box-shadow: 0 25px 80px rgba(0,0,0,0.6);
     }
-    .cta-box h2 { font-size: clamp(2rem, 3.5vw, 2.7rem); font-weight: 900; margin-bottom: 16px; letter-spacing: -0.02em; }
-    .cta-box p { color: var(--text-secondary); margin-bottom: 38px; font-size: 1.1rem; max-width: 600px; margin-left: auto; margin-right: auto; }
+    .cta-box h2 { font-size: clamp(1.9rem, 3.3vw, 2.6rem); font-weight: 900; margin-bottom: 14px; letter-spacing: -0.02em; }
+    .cta-box > p { color: var(--text-secondary); margin-bottom: 24px; font-size: 1.05rem; max-width: 680px; margin-left: auto; margin-right: auto; }
+
+    .dl-live-bar {
+      display: inline-flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap;
+      padding: 8px 18px; border-radius: 999px; margin-bottom: 30px;
+      background: rgba(5, 8, 22, 0.72); border: 1px solid rgba(99, 102, 241, 0.3);
+      font-size: 0.84rem; color: #cbd5e1;
+    }
+    .dl-live-pill { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+    .dl-live-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 10px #10b981; }
+    .dl-live-sep { color: rgba(148, 163, 184, 0.4); }
+
+    .dl-cards-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px;
+      text-align: left; margin-bottom: 26px;
+    }
+    .dl-card {
+      background: rgba(8, 10, 24, 0.88);
+      border: 1px solid rgba(99, 102, 241, 0.25);
+      border-radius: 20px; padding: 26px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 18px;
+      position: relative; transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+    .dl-card:hover {
+      transform: translateY(-4px);
+      border-color: rgba(168, 85, 247, 0.55);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+    }
+    .dl-card--featured {
+      border-color: rgba(168, 85, 247, 0.5);
+      background: linear-gradient(155deg, rgba(24, 18, 52, 0.92), rgba(8, 10, 24, 0.92));
+      box-shadow: 0 12px 45px rgba(124, 58, 237, 0.2);
+    }
+    .dl-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .dl-card-title { font-size: 1.2rem; font-weight: 800; color: #ffffff; margin-bottom: 4px; }
+    .dl-card-sub { font-size: 0.86rem; color: var(--text-muted); }
+    .dl-tag {
+      font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
+      padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+    }
+    .dl-tag--rec { background: linear-gradient(135deg, #7c3aed, #4f46e5); color: #ffffff; }
+    .dl-tag--port { background: rgba(6, 182, 212, 0.16); border: 1px solid rgba(6, 182, 212, 0.4); color: #67e8f9; }
+
+    .dl-meta-row {
+      display: flex; flex-wrap: wrap; gap: 8px;
+    }
+    .dl-meta-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 10px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 0.76rem; color: #cbd5e1; font-weight: 600;
+    }
+    .dl-meta-chip strong { color: #f8fafc; }
+
+    .dl-benefits { list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: 0.86rem; color: #cbd5e1; }
+    .dl-benefits li { display: flex; align-items: center; gap: 8px; }
+    .dl-benefits li::before { content: '✔'; color: #10b981; font-weight: 700; font-size: 0.82rem; }
+
+    .dl-card-btn {
+      width: 100%; text-align: center; justify-content: center;
+    }
+
+    .dl-hash-box {
+      background: rgba(2, 6, 23, 0.78); border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px; padding: 10px 12px;
+    }
+    .dl-hash-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 5px; font-size: 0.72rem; color: #94a3b8; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .dl-hash-copy {
+      background: rgba(99, 102, 241, 0.16); border: 1px solid rgba(99, 102, 241, 0.35);
+      color: #c7d2fe; font-size: 0.7rem; font-weight: 700; padding: 3px 9px;
+      border-radius: 6px; cursor: pointer; transition: all 0.2s ease;
+    }
+    .dl-hash-copy:hover { background: rgba(99, 102, 241, 0.32); color: #ffffff; }
+    .dl-hash-copy.copied { background: rgba(16, 185, 129, 0.22); border-color: rgba(16, 185, 129, 0.5); color: #6ee7b7; }
+    .dl-hash-val {
+      display: block; font-family: 'JetBrains Mono', monospace; font-size: 0.7rem;
+      color: #7dd3fc; word-break: break-all; line-height: 1.4;
+    }
+    .dl-verify-note {
+      font-size: 0.82rem; color: #94a3b8; line-height: 1.6;
+      background: rgba(2, 6, 23, 0.5); border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 12px; padding: 12px 16px; max-width: 780px; margin: 0 auto 18px;
+    }
+    .dl-verify-note code {
+      font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; color: #c4b5fd;
+      background: rgba(99, 102, 241, 0.14); padding: 2px 6px; border-radius: 5px;
+    }
 
     /* BOTÕES DA SEÇÃO FINAL */
     .btn-ai {
@@ -616,21 +848,36 @@
     /* ═══════════════════════════════════════════════════════════
        RESPONSIVE
        ═══════════════════════════════════════════════════════════ */
+    @media (max-width: 1080px) {
+      .nav-inner { padding: 14px 18px; gap: 10px; }
+      .glide-pill-tab { padding: 0 10px; font-size: 0.78rem; }
+    }
     @media (max-width: 960px) {
       .ai-spotlight-grid { grid-template-columns: 1fr; }
       .so-section-card { grid-template-columns: 1fr; }
       .stats-bar { grid-template-columns: repeat(2, 1fr); }
+      .req-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .dl-cards-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 768px) {
       .nav-mobile-toggle { display: block; }
-      .nav-links {
+      .nav-links.glide-pill-tabs {
         display: none; position: absolute; top: 100%; left: 0; width: 100%;
+        border: 0; border-radius: 0;
         background: rgba(5, 5, 13, 0.98); backdrop-filter: blur(24px);
         border-bottom: 1px solid rgba(99, 102, 241, 0.2);
-        flex-direction: column; padding: 20px 24px; gap: 16px;
+        flex-direction: column; align-items: stretch; padding: 16px 20px; gap: 8px;
         box-shadow: 0 20px 40px rgba(0, 0, 0, 0.8);
       }
-      .nav-links.nav-open { display: flex; }
+      .nav-links.glide-pill-tabs.nav-open { display: flex; }
+      .nav-links.glide-pill-tabs .glide-pill-tabs__glide,
+      .nav-links.glide-pill-tabs .glide-pill-tabs__indicator { display: none; }
+      .nav-links.glide-pill-tabs .glide-pill-tab {
+        height: 40px; justify-content: center; font-size: 0.9rem;
+      }
+      .nav-links.glide-pill-tabs .glide-pill-tab[data-selected] {
+        background: #f2f4f6; color: #101216;
+      }
       .nav-cta, .nav-right { display: none; }
       .hero { padding: 105px 18px 45px; }
       .hero-actions, .cta-actions { flex-direction: column; align-items: stretch; width: 100%; max-width: 340px; margin-left: auto; margin-right: auto; }
@@ -644,6 +891,7 @@
     }
     @media (max-width: 480px) {
       .stats-bar { grid-template-columns: 1fr; }
+      .req-grid { grid-template-columns: 1fr; }
       .so-preview-paper { padding: 16px; }
       .hero-differentials { grid-template-columns: 1fr; }
     }
@@ -663,21 +911,22 @@
       <a href="#" class="nav-brand" aria-label="ThunderTools">
         <img src="assets/logo.png" alt="ThunderTools Logo">
       </a>
-      <ul class="nav-links" id="nav-menu-links">
-        <li><a href="#thunder-ia" class="nav-ai-link">✨ Thunder IA</a></li>
-        <li><a href="#laudos">Laudos &amp; O.S.</a></li>
-        <li><a href="#features">Recursos</a></li>
-        <li><a href="#preview">Interface</a></li>
-        <li><a href="#changelog">Novidades</a></li>
-        <li><a href="#requisitos">Requisitos</a></li>
-        <li><a href="https://github.com/Kaiqxxe/ThunderTools" target="_blank" rel="noopener" style="color:#cbd5e1;">⭐ GitHub</a></li>
-      </ul>
+      <div class="nav-links glide-pill-tabs" id="nav-menu-links" role="tablist" aria-label="Navegação principal">
+        <span class="glide-pill-tabs__glide" id="nav-pill-glide" aria-hidden="true"></span>
+        <span class="glide-pill-tabs__indicator" id="nav-pill-indicator" aria-hidden="true"></span>
+        <a href="#thunder-ia" role="tab" class="glide-pill-tab" data-pill-tab="" data-key="thunder-ia" data-selected="" aria-selected="true"><svg class="inline-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>Thunder IA</a>
+        <a href="#laudos" role="tab" class="glide-pill-tab" data-pill-tab="" data-key="laudos" aria-selected="false">Laudos &amp; O.S.</a>
+        <a href="#features" role="tab" class="glide-pill-tab" data-pill-tab="" data-key="features" aria-selected="false">Recursos</a>
+        <a href="#preview" role="tab" class="glide-pill-tab" data-pill-tab="" data-key="preview" aria-selected="false">Interface</a>
+        <a href="#changelog" role="tab" class="glide-pill-tab" data-pill-tab="" data-key="changelog" aria-selected="false">Novidades</a>
+        <a href="#requisitos" role="tab" class="glide-pill-tab" data-pill-tab="" data-key="requisitos" aria-selected="false">Requisitos</a>
+      </div>
       <div class="nav-right">
         <a href="https://github.com/Kaiqxxe/ThunderTools" target="_blank" rel="noopener" class="nav-github-link" title="Repositório no GitHub" aria-label="Repositório no GitHub">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
           <span>GitHub</span>
         </a>
-        <a href="https://github.com/Kaiqxxe/ThunderTools/releases/download/Execut%C3%A1vel/ThunderTools.Setup.1.1.1.exe" class="nav-cta" target="_blank" rel="noopener">
+        <a href="#download" class="nav-cta">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           <span>Download Grátis</span>
         </a>
@@ -696,7 +945,7 @@
         <svg class="hero-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
         </svg>
-        <span>NOVA GERAÇÃO 2.0 • THUNDER IA INTEGRADA</span>
+        <span>VERSÃO v2.0.5 • THUNDER IA INTEGRADA</span>
       </div>
 
       <!-- Título Principal com Foco Estruturado (CRO) -->
@@ -711,31 +960,49 @@
 
       <!-- Botões de Ação com Destaque Absoluto no CTA Principal -->
       <div class="hero-actions">
-        <a href="https://github.com/Kaiqxxe/ThunderTools/releases/download/Execut%C3%A1vel/ThunderTools.Setup.1.1.1.exe" class="btn-hero-primary" id="btn-hero-download" target="_blank" rel="noopener">
+        <a href="download.php?type=setup" class="btn-hero-primary js-track-dl" id="btn-hero-download" data-dl-type="setup" rel="noopener">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Baixar gratuitamente</span>
+          <span>Baixar gratuitamente (v2.0.5)</span>
         </a>
-        <a href="#features" class="btn-hero-secondary" id="btn-hero-features">
+        <a href="#download" class="btn-hero-secondary" id="btn-hero-features">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-          <span>Conhecer funcionalidades</span>
+          <span>Ver opções de download</span>
         </a>
       </div>
 
       <!-- Prova Social & Selos de Confiança -->
       <div class="trust-badges">
-        <div class="trust-badge-item">🛡️ 100% Livre de Vírus &amp; Malware</div>
-        <div class="trust-badge-item">⚡ Versão Portátil (Sem Instalação)</div>
-        <div class="trust-badge-item">🪟 Compatível com Windows 10 e 11</div>
+        <div class="trust-badge-item">
+          <svg class="inline-ico" style="color:#34d399;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>Código Aberto &amp; Seguro</span>
+        </div>
+        <div class="trust-badge-item">
+          <svg class="inline-ico" style="color:#818cf8;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span>Instalador &amp; Versão Portátil</span>
+        </div>
+        <div class="trust-badge-item">
+          <svg class="inline-ico" style="color:#38bdf8;" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.55L10.6 4.5v7.1H3V5.55zm8.7-1.2L21 3v8.6h-9.3V4.35zM3 12.6h7.6v7.1L3 18.65V12.6zm8.7 0H21V21l-9.3-1.35V12.6z"/></svg>
+          <span>Windows 10 e 11 (64-bit)</span>
+        </div>
       </div>
 
       <!-- Opções Rápidas de Download -->
       <div class="hero-sublinks">
-        <span>Opções de download:</span>
-        <a href="https://github.com/Kaiqxxe/ThunderTools/releases/download/Execut%C3%A1vel/ThunderTools.Setup.1.1.1.exe" target="_blank" rel="noopener">⚡ Instalador (.exe)</a>
+        <span>Opções rápidas:</span>
+        <a href="download.php?type=setup" class="js-track-dl" data-dl-type="setup" rel="noopener">
+          <svg class="inline-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Instalador (.exe • 108,4 MB)</span>
+        </a>
         <span>•</span>
-        <a href="https://github.com/Kaiqxxe/ThunderTools/releases/download/Execut%C3%A1vel/ThunderTools.1.1.1.exe" target="_blank" rel="noopener">📦 Portátil (.exe)</a>
+        <a href="download.php?type=portable" class="js-track-dl" data-dl-type="portable" rel="noopener">
+          <svg class="inline-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          <span>Portátil (.exe • 71,3 MB)</span>
+        </a>
         <span>•</span>
-        <a href="https://github.com/Kaiqxxe/ThunderTools" target="_blank" rel="noopener">⭐ Repositório no GitHub</a>
+        <a href="https://github.com/Kaiqxxe/ThunderTools" target="_blank" rel="noopener">
+          <svg class="inline-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span>Repositório no GitHub</span>
+        </a>
       </div>
 
       <!-- Indicadores de Diferenciais -->
@@ -774,7 +1041,7 @@
         <div class="hero-showcase-glow"></div>
         <div class="hero-showcase-frame">
           <div class="hero-showcase-img-wrap">
-            <img src="assets/dashboard-preview.png" alt="Interface Principal do ThunderTools 2.0" class="hero-showcase-img" loading="eager" width="1024" height="540">
+            <img src="assets/dashboard-preview.png" alt="Interface Principal do ThunderTools" class="hero-showcase-img" loading="eager" width="1024" height="540">
           </div>
         </div>
       </div>
@@ -806,8 +1073,9 @@
     <div class="ai-spotlight-wrapper reveal">
       <div class="ai-spotlight-grid">
         <div class="ai-spotlight-left">
-          <div class="section-label ai">
-            <span>✨</span> Destaque Exclusivo
+          <div class="section-label ai" style="display:inline-flex;align-items:center;gap:6px;">
+            <svg class="inline-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+            <span>Destaque Exclusivo</span>
           </div>
           <h2>Thunder IA: O Cérebro Neural do Diagnóstico Windows</h2>
           <p>
@@ -836,7 +1104,8 @@
 
           <div style="display:flex; gap:14px; flex-wrap:wrap;">
             <a href="#download" class="btn-ai">
-              <span>⚡</span> Experimentar a Thunder IA Agora
+              <svg class="inline-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span>Experimentar a Thunder IA Agora</span>
             </a>
           </div>
         </div>
@@ -848,7 +1117,10 @@
               <span class="ai-pulse-dot"></span>
               <span>Thunder IA • Diagnóstico Neural Ativo</span>
             </div>
-            <span class="ai-mock-badge-status">⚠️ Alerta Crítico</span>
+            <span class="ai-mock-badge-status">
+              <svg class="inline-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <span>Alerta Crítico</span>
+            </span>
           </div>
 
           <div class="ai-mock-body">
@@ -868,7 +1140,10 @@
               </div>
               <div class="ai-mock-code">
                 <code>dism /online /cleanup-image /restorehealth</code>
-                <span class="ai-mock-btn-exec" style="background:rgba(56,189,248,0.2);border-color:#38bdf8;color:#7dd3fc;">⏳ Executando...</span>
+                <span class="ai-mock-btn-exec" style="background:rgba(56,189,248,0.2);border-color:#38bdf8;color:#7dd3fc;">
+                  <svg style="width:13px;height:13px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                  <span>Executando...</span>
+                </span>
               </div>
               <!-- Status bar logo abaixo do comando -->
               <div style="margin-top:8px;background:rgba(2,6,23,0.7);border:1px solid rgba(56,189,248,0.3);border-radius:6px;padding:7px 10px;">
@@ -892,7 +1167,10 @@
               </div>
               <div class="ai-mock-code">
                 <code>sfc /scannow</code>
-                <span class="ai-mock-btn-exec">▶ Executar</span>
+                <span class="ai-mock-btn-exec">
+                  <svg style="width:12px;height:12px;" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                  <span>Executar</span>
+                </span>
               </div>
               <!-- Status bar logo abaixo do comando -->
               <div style="margin-top:8px;background:rgba(2,6,23,0.4);border:1px solid rgba(255,255,255,0.06);border-radius:6px;padding:6px 10px;">
@@ -1009,84 +1287,84 @@
     <div class="features-grid">
       <!-- 1. Thunder IA -->
       <div class="feature-card card-ai-badge reveal">
-        <div class="feature-icon ai-icon">✨</div>
+        <div class="feature-icon ai-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg></div>
         <h3>Thunder IA Neural</h3>
         <p>Varredura automática de logs do sistema, códigos de erro BSOD, diagnóstico de causa raiz e geração instantânea de comandos de correção.</p>
       </div>
 
       <!-- 2. Smart Care -->
       <div class="feature-card card-ai-badge reveal">
-        <div class="feature-icon">⚡</div>
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
         <h3>Smart Care 1-Clique</h3>
         <p>Checklist guiado de alta velocidade: Limpeza Temp, Flush DNS, Fila de Impressão, TRIM e SFC executados em fila com relatório antes vs. depois.</p>
       </div>
 
       <!-- 3. Laudos & O.S. -->
       <div class="feature-card card-ai-badge reveal">
-        <div class="feature-icon">📄</div>
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg></div>
         <h3>Laudos em PDF / HTML</h3>
         <p>Gere ordens de serviço detalhadas para clientes e assistências técnicas, com inventário de hardware, espaço liberado e assinaturas.</p>
       </div>
 
       <!-- 4. Backup de Drivers -->
       <div class="feature-card card-ai-badge reveal">
-        <div class="feature-icon">💾</div>
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg></div>
         <h3>Backup Total de Drivers</h3>
         <p>Exporte todos os drivers de terceiros instalados (DISM / PnPUtil) para uma pasta segura antes de formatar a máquina do cliente.</p>
       </div>
 
       <!-- 5. Diagnóstico de RAM -->
       <div class="feature-card card-ai-badge reveal">
-        <div class="feature-icon">🧠</div>
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg></div>
         <h3>Topologia Física de RAM</h3>
         <p>Mapeamento detalhado de pentes físicos, barramento (MHz), slots livres, tecnologia (DDR4/DDR5) e limpador de Standby List em cache.</p>
       </div>
 
       <!-- 6. Disco & S.M.A.R.T. -->
       <div class="feature-card reveal">
-        <div class="feature-icon">💽</div>
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg></div>
         <h3>Saúde S.M.A.R.T. &amp; SSD</h3>
         <p>Percentual de saúde do SSD/NVMe, temperatura, horas de uso e Radar de Arquivos Gigantes para liberar gigabytes de espaço.</p>
       </div>
 
       <!-- 7. Rede, DNS & Speedtest -->
       <div class="feature-card reveal">
-        <div class="feature-icon">🌐</div>
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div>
         <h3>Rede, DNS &amp; Speedtest</h3>
         <p>Teste de velocidade de conexão integrado (ping, jitter, download e upload), benchmark de DNS rápido e visualizador de senhas Wi-Fi salvas.</p>
       </div>
 
       <!-- 8. Windows Update Pro -->
       <div class="feature-card reveal">
-        <div class="feature-icon">🔄</div>
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></div>
         <h3>Windows Update Pro</h3>
         <p>Pause atualizações por até 365 dias, desinstale KBs problemáticos com 1 clique e bloqueie a substituição de drivers de vídeo/áudio.</p>
       </div>
 
       <!-- 9. Impressão sem Travamentos -->
       <div class="feature-card reveal">
-        <div class="feature-icon">🖨️</div>
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></div>
         <h3>Impressão sem Falhas</h3>
         <p>Correção automática dos famosos erros de rede 0x0000011b, 0x00000709 e backup completo de impressoras (PrintBRM) para pós-formatação.</p>
       </div>
 
       <!-- 10. Desempenho Máximo -->
       <div class="feature-card reveal">
-        <div class="feature-icon">🚀</div>
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></div>
         <h3>Desempenho Extremo</h3>
         <p>Desbloqueie o plano oculto "Ultimate Performance", otimize efeitos visuais para PCs lentos e encerre processos pesados em tempo real.</p>
       </div>
 
       <!-- 11. Segurança & Debloat -->
       <div class="feature-card reveal">
-        <div class="feature-icon">🛡️</div>
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div>
         <h3>Segurança &amp; Debloat</h3>
         <p>Remoção segura de telemetria e anúncios do Windows, auditoria de portas por executável, restauração do arquivo HOSTS e scan Defender.</p>
       </div>
 
       <!-- 12. Softwares & Runtimes -->
       <div class="feature-card reveal">
-        <div class="feature-icon">📦</div>
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>
         <h3>Kits de Softwares Winget</h3>
         <p>Instalação automatizada pós-formatação de Runtimes Visual C++ All-in-One, .NET, DirectX, navegadores e programas essenciais em lote.</p>
       </div>
@@ -1106,22 +1384,22 @@
         <div class="screenshot-dot screenshot-dot--red"></div>
         <div class="screenshot-dot screenshot-dot--yellow"></div>
         <div class="screenshot-dot screenshot-dot--green"></div>
-        <span>ThunderTools v2.0 • Thunder IA Neural</span>
+        <span>ThunderTools v2.0.5 • Thunder IA</span>
       </div>
       <div class="screenshot-body">
         <!-- Mock Sidebar -->
         <div class="mock-sidebar">
-          <div class="mock-sidebar-item active"><span style="color:#c084fc;">✨</span> Thunder IA</div>
-          <div class="mock-sidebar-item"><span style="color:#60a5fa;">📄</span> Laudos &amp; OS</div>
-          <div class="mock-sidebar-item"><span>⚡</span> Smart Care</div>
-          <div class="mock-sidebar-item"><span>📊</span> Desempenho</div>
-          <div class="mock-sidebar-item"><span>💾</span> Disco &amp; SSD</div>
-          <div class="mock-sidebar-item"><span>🌐</span> Rede &amp; Wi-Fi</div>
-          <div class="mock-sidebar-item"><span>🖨️</span> Impressão</div>
-          <div class="mock-sidebar-item"><span>🔄</span> Windows Update</div>
-          <div class="mock-sidebar-item"><span>🔒</span> Segurança</div>
-          <div class="mock-sidebar-item"><span>📦</span> Programas</div>
-          <div class="mock-sidebar-item"><span>📜</span> Histórico</div>
+          <div class="mock-sidebar-item active"><svg style="color:#c084fc;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg> Thunder IA</div>
+          <div class="mock-sidebar-item"><svg style="color:#60a5fa;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Laudos &amp; OS</div>
+          <div class="mock-sidebar-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Smart Care</div>
+          <div class="mock-sidebar-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg> Desempenho</div>
+          <div class="mock-sidebar-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Disco &amp; SSD</div>
+          <div class="mock-sidebar-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> Rede &amp; Wi-Fi</div>
+          <div class="mock-sidebar-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Impressão</div>
+          <div class="mock-sidebar-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> Windows Update</div>
+          <div class="mock-sidebar-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> Segurança</div>
+          <div class="mock-sidebar-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> Programas</div>
+          <div class="mock-sidebar-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Histórico</div>
         </div>
 
         <!-- Mock Main Area -->
@@ -1129,7 +1407,7 @@
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:12px;">
             <div>
               <h3 style="font-size:1.15rem; font-weight:800; color:#f8fafc; display:flex; align-items:center; gap:8px;">
-                <span style="color:#c084fc;">✨</span> Thunder IA • Diagnóstico Especializado
+                <svg class="inline-ico" style="color:#c084fc;width:18px;height:18px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg> Thunder IA • Diagnóstico Especializado
               </h3>
               <div style="font-size:0.75rem; color:#94a3b8;">Motor neural ativo com chave de sistema integrada oficial</div>
             </div>
@@ -1151,7 +1429,7 @@
               <div style="font-family:'JetBrains Mono', monospace; font-size:0.75rem; color:#38bdf8; background:#020617; padding:6px 10px; border-radius:6px; margin-bottom:6px;">
                 dism /online /cleanup-image /restorehealth
               </div>
-              <div style="font-size:0.7rem; color:#34d399; font-weight:600;">✔ Pronto para execução direta com 1 clique</div>
+              <div style="font-size:0.7rem; color:#34d399; font-weight:600; display:flex; align-items:center; gap:5px;"><svg style="width:12px;height:12px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Pronto para execução direta com 1 clique</div>
             </div>
 
             <div style="background:rgba(15,23,42,0.7); border:1px solid rgba(255,255,255,0.06); border-radius:10px; padding:12px;">
@@ -1159,7 +1437,7 @@
               <div style="font-size:0.75rem; color:#cbd5e1; line-height:1.45; margin-bottom:6px;">
                 "Auditoria estrutural concluída. Pacotes do Windows reparados e estabilidade restaurada."
               </div>
-              <div style="font-size:0.7rem; color:#c084fc; font-weight:600;">📄 Vinculado ao Laudo do Cliente</div>
+              <div style="font-size:0.7rem; color:#c084fc; font-weight:600; display:flex; align-items:center; gap:5px;"><svg style="width:12px;height:12px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Vinculado ao Laudo do Cliente</div>
             </div>
           </div>
         </div>
@@ -1175,35 +1453,53 @@
 
     <div class="changelog-list">
       <div class="changelog-item reveal">
-        <div class="changelog-ver">v2.0.0 — Geração Thunder IA &amp; Laudos Pro (Mais Recente)</div>
-        <h3>Lançamento Oficial da Thunder IA &amp; Ordens de Serviço</h3>
+        <div class="changelog-ver">v2.0.5 — Thunder IA 2.0, Novo Design System &amp; Back-end Blindado (Mais Recente)</div>
+        <h3>Respostas Diretas com Hardware Real, Cofre AES-256-GCM/DPAPI &amp; Modais Unificados</h3>
         <ul>
-          <li><strong>Motor Thunder IA Integrado:</strong> Inteligência artificial para análise de logs, BSOD e causa raiz sem exigir chave própria do usuário.</li>
-          <li><strong>Gerador de Laudos &amp; O.S.:</strong> Exportação profissional em PDF e HTML com inventário de hardware e assinaturas.</li>
-          <li><strong>Isolamento de Sessão:</strong> Novos botões para zerar testes e iniciar novos atendimentos sem interferência de dados antigos.</li>
-          <li><strong>Backup Total de Drivers:</strong> Exportação de drivers de terceiros via DISM e PnPUtil para pré-formatação.</li>
-          <li><strong>Diagnóstico de Memória RAM:</strong> Mapa físico de slots, velocidade em MHz, tecnologia e liberador de Standby List.</li>
-          <li><strong>Speedtest &amp; Benchmark DNS:</strong> Medição de ping, jitter, download/upload e aplicação de DNS otimizado.</li>
-          <li><strong>Busca Global Instantânea (Ctrl + K):</strong> Filtre qualquer uma das mais de 60 ferramentas em milissegundos.</li>
+          <li><strong>Thunder IA 2.0:</strong> Novo layout focado no diagnóstico com respostas diretas objetivas, gaveta expansível de modelos gratuitos e leitura física exata de pentes de RAM, slots livres e limite SMBIOS.</li>
+          <li><strong>Cofre Criptográfico &amp; Proxy Corporativo:</strong> Chave selada localmente com <code>AES-256-GCM + PBKDF2-SHA256</code>, chave própria protegida via Windows DPAPI e conexões por <code>electron.net.fetch</code> compatíveis com proxies empresariais.</li>
+          <li><strong>Modais Premium &amp; Laudos Personalizáveis:</strong> Novo sistema visual para todos os modais (Dark &amp; Light), filtros rápidos no Gerenciador de Inicialização e assinatura configurável de Responsável Técnico nos relatórios PDF/HTML.</li>
+          <li><strong>Back-end Mais Leve e Estável:</strong> Remoção de dependências pesadas, rede/gateway nativos em ~220ms, correção de concorrência em comandos simultâneos, Speed Test em PT-BR e telemetria sem travamentos em unidades de rede.</li>
         </ul>
       </div>
 
       <div class="changelog-item reveal">
-        <div class="changelog-ver">v1.2.0</div>
-        <h3>Gestão de Programas &amp; Winget</h3>
+        <div class="changelog-ver">v1.1.2 — Instalador Exclusivo, Blindagem &amp; Estabilidade</div>
+        <h3>Assistente Visual Personalizado, Segurança Reforçada &amp; Controle Único de Serviços</h3>
         <ul>
-          <li>Aba Programas com instalação automatizada de navegadores, utilitários e softwares comuns.</li>
-          <li>Feedback visual de progresso e cancelamento seguro de tarefas.</li>
+          <li><strong>Instalador e Desinstalador Exclusivos (WPF Nativo):</strong> Novo assistente 100% personalizado no tema escuro/índigo do ThunderTools com escolha de pasta, checagem de espaço livre em disco, seleção de atalhos e desinstalador dedicado integrado ao Windows.</li>
+          <li><strong>Splash Screen &amp; Identidade do Executável:</strong> Tela de inicialização própria na abertura, ícones multi-resolução (16px a 256px) e metadados oficiais PE do Windows.</li>
+          <li><strong>Blindagem das Funções de Risco &amp; Windows 11 24H2:</strong> Classificação de segurança em camadas na Thunder IA, proteção contra junções NTFS na limpeza de temporários, substituição do legado <code>wmic</code> por cmdlets nativos PowerShell, backup/restauração de drivers com Ponto de Restauração e driver térmico PawnIO 100% opcional.</li>
+          <li><strong>Janela Única de Progresso &amp; Autodiagnóstico Estável:</strong> Corrigida a abertura de janelas flutuantes duplicadas e o fechamento precoce dos modais de diagnóstico e Smart Care ao iniciar serviços como <code>SFC</code> e <code>DISM</code>.</li>
         </ul>
       </div>
 
       <div class="changelog-item reveal">
-        <div class="changelog-ver">v1.1.0</div>
-        <h3>Melhorias de UX &amp; Parsers Inteligentes</h3>
+        <div class="changelog-ver">v1.1.1 — Thunder IA, Laudos &amp; Ferramentas Pro</div>
+        <h3>Diagnóstico Inteligente com IA, Ordens de Serviço e Telemetria em Tempo Real</h3>
         <ul>
-          <li>Indicadores visuais de CPU/RAM em tempo real e microanimações fluidas.</li>
-          <li>Abas Segurança, Avançado, Histórico e Favoritos persistentes.</li>
-          <li>Mais de 30 parsers inteligentes para formatação legível de saídas do Windows.</li>
+          <li><strong>Thunder IA Integrada:</strong> Análise inteligente de logs de eventos, BSOD e causa raiz com barra de progresso em tempo real nos comandos sugeridos e priorização segura de <code>SFC</code> antes de <code>DISM</code>.</li>
+          <li><strong>Gerador de Laudos &amp; O.S.:</strong> Exportação profissional em PDF e HTML com inventário de hardware e histórico do atendimento.</li>
+          <li><strong>Novas Ferramentas Técnicas:</strong> Diagnóstico de Memória RAM, Backup de Drivers, Speedtest, Benchmark DNS, Info de Rede com exportação em <code>.txt</code>, Aba Programas (Winget) e Busca Rápida (<code>Ctrl + K</code>).</li>
+          <li><strong>Dashboards em Tempo Real:</strong> Monitoramento ao vivo de CPU, RAM, Temperatura e Saúde do Sistema.</li>
+        </ul>
+      </div>
+
+      <div class="changelog-item reveal">
+        <div class="changelog-ver">v1.1.0 — Expansão de Abas, UX &amp; Parsers Inteligentes</div>
+        <h3>Segurança, Manutenção Avançada, Histórico e Favoritos</h3>
+        <ul>
+          <li><strong>Novas Abas:</strong> Segurança (Windows Defender, Firewall, portas e conexões), Avançado (DNS rápido, TRIM em SSD, limpeza WinSxS e Ponto de Restauração), Histórico local persistente e Favoritos.</li>
+          <li><strong>Experiência Visual:</strong> Alternância entre Tema Escuro e Claro, microanimações, indicadores gráficos de CPU/RAM e mais de 30 parsers inteligentes para formatação legível das saídas do Windows.</li>
+        </ul>
+      </div>
+
+      <div class="changelog-item reveal">
+        <div class="changelog-ver">v1.0.0 — Versão Inicial</div>
+        <h3>Base de Manutenção &amp; Diagnóstico para Windows</h3>
+        <ul>
+          <li>6 abas principais (<em>Impressão, Windows Update, Desempenho, Disco, Rede e Sistema</em>) com 30 ferramentas essenciais de manutenção.</li>
+          <li>Sistema de notificações flutuantes (toasts) e monitoramento inicial de CPU, RAM e clock em tempo real.</li>
         </ul>
       </div>
     </div>
@@ -1217,28 +1513,36 @@
 
     <div class="req-grid reveal">
       <div class="req-item">
-        <div class="req-icon">🪟</div>
+        <div class="req-icon req-icon--os">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.55L10.6 4.5v7.1H3V5.55zm8.7-1.2L21 3v8.6h-9.3V4.35zM3 12.6h7.6v7.1L3 18.65V12.6zm8.7 0H21V21l-9.3-1.35V12.6z"/></svg>
+        </div>
         <div>
           <div class="req-label">Sistema Operacional</div>
           <div class="req-value">Windows 10 / 11 (64-bit)</div>
         </div>
       </div>
       <div class="req-item">
-        <div class="req-icon">🧠</div>
+        <div class="req-icon req-icon--ram">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+        </div>
         <div>
           <div class="req-label">Memória RAM</div>
           <div class="req-value">4 GB recomendado</div>
         </div>
       </div>
       <div class="req-item">
-        <div class="req-icon">💾</div>
+        <div class="req-icon req-icon--disk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg>
+        </div>
         <div>
           <div class="req-label">Espaço em Disco</div>
-          <div class="req-value">~200 MB livres</div>
+          <div class="req-value">~300 MB livres</div>
         </div>
       </div>
       <div class="req-item">
-        <div class="req-icon">🔑</div>
+        <div class="req-icon req-icon--admin">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+        </div>
         <div>
           <div class="req-label">Permissões de Execução</div>
           <div class="req-value">Administrador do Windows</div>
@@ -1247,30 +1551,105 @@
     </div>
   </section>
 
-  <!-- ═══════════ CTA FINAL ═══════════ -->
+  <!-- ═══════════ CENTRAL DE DOWNLOAD ═══════════ -->
   <section class="cta-section" id="download">
     <div class="cta-box reveal">
-      <div class="section-label ai" style="margin-bottom:14px;">Download Gratuito</div>
-      <h2>Pronto para elevar o nível das suas manutenções?</h2>
+      <div class="section-label ai" style="margin-bottom:14px;">Download Oficial Gratuito</div>
+      <h2>Escolha a versão ideal do ThunderTools</h2>
       <p>
-        Baixe o <strong>ThunderTools</strong> agora mesmo e tenha em mãos a potência da <strong>Thunder IA</strong>, geração de laudos em PDF e mais de 60 ferramentas especializadas.
+        Baixe a compilação mais recente para <strong>Windows 10 e 11 (64-bit)</strong> com blindagem de segurança das funções de sistema, <strong>Thunder IA</strong> e mais de 60 ferramentas técnicas.
       </p>
-      <div class="cta-actions" style="display:flex; gap:16px; justify-content:center; flex-wrap:wrap;">
-        <a href="https://github.com/Kaiqxxe/ThunderTools/releases/download/Execut%C3%A1vel/ThunderTools.Setup.1.1.1.exe" class="btn-ai" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download Instalador Oficial (.exe)
-        </a>
-        <a href="https://github.com/Kaiqxxe/ThunderTools/releases/download/Execut%C3%A1vel/ThunderTools.1.1.1.exe" class="btn-secondary" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-          Versão Portátil (.exe)
-        </a>
-        <a href="https://github.com/Kaiqxxe/ThunderTools" class="btn-secondary" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24" fill="currentColor" style="width:20px;height:20px"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
-          Visitar Projeto no GitHub
-        </a>
+
+      <!-- Barra de Telemetria ao Vivo dos Downloads -->
+      <div class="dl-live-bar">
+        <span class="dl-live-pill">
+          <span class="dl-live-dot"></span>
+          <span>Versão atual: <strong id="dl-live-version" style="color:#ffffff;">v2.0.5</strong></span>
+        </span>
+        <span class="dl-live-sep">•</span>
+        <span class="dl-live-pill">
+          <span>Downloads registrados: <strong id="dl-total-count" style="color:#c4b5fd;">—</strong></span>
+        </span>
+        <span class="dl-live-sep">•</span>
+        <span class="dl-live-pill">
+          <span>Distribuição oficial via <strong style="color:#38bdf8;">GitHub Releases</strong></span>
+        </span>
       </div>
-      <div style="margin-top:22px; font-size:0.86rem; color:#94a3b8;">
-        Repositório oficial e código aberto: <a href="https://github.com/Kaiqxxe/ThunderTools" target="_blank" rel="noopener" style="color:#c084fc; font-weight:600; text-decoration:underline;">github.com/Kaiqxxe/ThunderTools</a>
+
+      <!-- Cards Comparativos: Instalador vs Portátil -->
+      <div class="dl-cards-grid">
+        <!-- Card 1: Instalador Oficial Personalizado -->
+        <div class="dl-card dl-card--featured">
+          <div>
+            <div class="dl-card-head">
+              <div>
+                <div class="dl-card-title">Instalador Oficial (.exe)</div>
+                <div class="dl-card-sub" id="dl-setup-filename">ThunderTools.Setup.2.0.5.exe</div>
+              </div>
+              <span class="dl-tag dl-tag--rec">Recomendado</span>
+            </div>
+
+            <div class="dl-meta-row" style="margin: 14px 0;">
+              <span class="dl-meta-chip">Versão: <strong class="js-dl-ver">v2.0.5</strong></span>
+              <span class="dl-meta-chip">Tamanho: <strong id="dl-setup-size">108,4 MB</strong></span>
+              <span class="dl-meta-chip">Arquitetura: <strong>x64</strong></span>
+              <span class="dl-meta-chip">Downloads: <strong id="dl-setup-count">—</strong></span>
+            </div>
+
+            <ul class="dl-benefits">
+              <li>Assistente visual exclusivo com escolha de pasta e atalhos</li>
+              <li>Cria atalho no Menu Iniciar e na Área de Trabalho</li>
+              <li>Desinstalador oficial dedicado integrado ao Windows</li>
+            </ul>
+          </div>
+
+          <div>
+            <a href="download.php?type=setup" class="btn-ai dl-card-btn js-track-dl" id="btn-dl-setup" data-dl-type="setup" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Baixar Instalador Oficial
+            </a>
+          </div>
+        </div>
+
+        <!-- Card 2: Versão Portátil -->
+        <div class="dl-card">
+          <div>
+            <div class="dl-card-head">
+              <div>
+                <div class="dl-card-title">Versão Portátil (.exe)</div>
+                <div class="dl-card-sub" id="dl-portable-filename">ThunderTools.2.0.5.exe</div>
+              </div>
+              <span class="dl-tag dl-tag--port">Para Pendrive</span>
+            </div>
+
+            <div class="dl-meta-row" style="margin: 14px 0;">
+              <span class="dl-meta-chip">Versão: <strong class="js-dl-ver">v2.0.5</strong></span>
+              <span class="dl-meta-chip">Tamanho: <strong id="dl-portable-size">71,3 MB</strong></span>
+              <span class="dl-meta-chip">Arquitetura: <strong>x64</strong></span>
+              <span class="dl-meta-chip">Downloads: <strong id="dl-portable-count">—</strong></span>
+            </div>
+
+            <ul class="dl-benefits">
+              <li>Executa direto sem precisar instalar na máquina do cliente</li>
+              <li>Ideal para técnicos de campo e kits de manutenção em USB</li>
+              <li>Mesmos recursos completos da versão instalada</li>
+            </ul>
+          </div>
+
+          <div>
+            <a href="download.php?type=portable" class="btn-secondary dl-card-btn js-track-dl" id="btn-dl-portable" data-dl-type="portable" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              Baixar Versão Portátil
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex; align-items:center; justify-content:center; gap:16px; flex-wrap:wrap; font-size:0.86rem; color:#94a3b8; margin-top: 8px;">
+        <span>Código aberto e releases oficiais:</span>
+        <a href="https://github.com/Kaiqxxe/ThunderTools/releases" target="_blank" rel="noopener" style="color:#c084fc; font-weight:600; text-decoration:underline;">Ver todas as versões no GitHub</a>
+        <span>•</span>
+        <a href="https://github.com/Kaiqxxe/ThunderTools" target="_blank" rel="noopener" style="color:#7dd3fc; font-weight:600; text-decoration:underline;">github.com/Kaiqxxe/ThunderTools</a>
       </div>
     </div>
   </section>
@@ -1282,11 +1661,13 @@
         <img src="assets/logo.png" alt="ThunderTools" style="height:28px;">
         <strong style="color:#f8fafc; font-size:1rem;">ThunderTools</strong>
       </div>
-      <p>© 2026 ThunderTools. Desenvolvido e mantido com excelência técnica por <strong>Thunder</strong>.</p>
+      <p>© 2026 ThunderTools (<a href="https://thundertools.app.br/">thundertools.app.br</a>). Desenvolvido e mantido com excelência técnica por <strong>Thunder</strong>.</p>
       <div class="footer-links">
-        <span>ThunderTools Enterprise v2.0</span>
+        <span>ThunderTools v2.0.5</span>
         <span>•</span>
         <span>Thunder IA Neural</span>
+        <span>•</span>
+        <a href="#download">Central de Downloads</a>
         <span>•</span>
         <a href="https://github.com/Kaiqxxe/ThunderTools" target="_blank" rel="noopener" style="display:inline-flex; align-items:center; gap:6px;">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
@@ -1296,7 +1677,7 @@
     </div>
   </footer>
 
-  <!-- ═══════════ SCROLL REVEAL & TILT SCRIPT ═══════════ -->
+  <!-- ═══════════ SCROLL REVEAL, DOWNLOAD STATS & COPY HASH SCRIPT ═══════════ -->
   <script>
     const observer = new IntersectionObserver((entries) => {
       entries.forEach(entry => {
@@ -1333,6 +1714,229 @@
         });
       });
     }
+
+    // ── Glide Pill Tabs (indicador deslizante + hover glide + scrollspy) ──
+    (function initGlidePillNav() {
+      const track = document.getElementById('nav-menu-links');
+      const indicator = document.getElementById('nav-pill-indicator');
+      const glide = document.getElementById('nav-pill-glide');
+      if (!track || !indicator || !glide) return;
+
+      const tabs = Array.from(track.querySelectorAll('[data-pill-tab]'));
+      if (!tabs.length) return;
+
+      let activeKey = tabs[0].dataset.key;
+      let placed = false;
+      let glideShown = false;
+      let hideGlideTimer = null;
+      let scrollLockUntil = 0;
+      let animatingUntil = 0;
+
+      const placeIndicator = (animate) => {
+        const escapedKey = (window.CSS && CSS.escape) ? CSS.escape(activeKey) : activeKey;
+        const tab = track.querySelector(`[data-key="${escapedKey}"]`);
+        if (!tab || tab.offsetWidth === 0) return;
+
+        if (!animate) {
+          indicator.style.transition = 'none';
+        } else {
+          animatingUntil = Date.now() + 460;
+        }
+        indicator.style.transform = `translateX(${tab.offsetLeft}px)`;
+        indicator.style.width = `${tab.offsetWidth}px`;
+        indicator.dataset.visible = '';
+        if (!animate) {
+          void indicator.offsetWidth;
+          indicator.style.transition = '';
+        }
+
+        const left = tab.offsetLeft - 24;
+        const right = tab.offsetLeft + tab.offsetWidth + 24;
+        if (left < track.scrollLeft) {
+          track.scrollTo({ left, behavior: animate ? 'smooth' : 'auto' });
+        } else if (right > track.scrollLeft + track.clientWidth) {
+          track.scrollTo({ left: right - track.clientWidth, behavior: animate ? 'smooth' : 'auto' });
+        }
+      };
+
+      const setActive = (key, animate = true) => {
+        if (!key) return;
+        const changed = key !== activeKey;
+        activeKey = key;
+        tabs.forEach((tab) => {
+          const isSelected = tab.dataset.key === key;
+          if (isSelected) tab.dataset.selected = '';
+          else delete tab.dataset.selected;
+          tab.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+        });
+        placeIndicator(animate && placed && changed);
+        placed = true;
+      };
+
+      const placeGlide = (tab) => {
+        if (!tab || tab.offsetWidth === 0) return;
+        if (hideGlideTimer) {
+          clearTimeout(hideGlideTimer);
+          hideGlideTimer = null;
+        }
+        if (!glideShown) {
+          glide.style.transition = 'none';
+          glide.style.transform = `translateX(${tab.offsetLeft}px)`;
+          glide.style.width = `${tab.offsetWidth}px`;
+          void glide.offsetWidth;
+          glide.style.transition = '';
+          glideShown = true;
+        } else {
+          glide.style.transform = `translateX(${tab.offsetLeft}px)`;
+          glide.style.width = `${tab.offsetWidth}px`;
+        }
+        glide.dataset.visible = '';
+      };
+
+      const scheduleHideGlide = () => {
+        if (hideGlideTimer) clearTimeout(hideGlideTimer);
+        hideGlideTimer = setTimeout(() => {
+          glideShown = false;
+          delete glide.dataset.visible;
+          hideGlideTimer = null;
+        }, 120);
+      };
+
+      // Posição inicial (respeita hash da URL se houver) e pré-aquece camada GPU do glide
+      const initialHash = (window.location.hash || '').replace(/^#/, '');
+      const hasInitial = tabs.some((t) => t.dataset.key === initialHash);
+      setActive(hasInitial ? initialHash : activeKey, false);
+      const activeTabEl = track.querySelector(`[data-key="${activeKey}"]`);
+      if (activeTabEl && activeTabEl.offsetWidth > 0) {
+        glide.style.transition = 'none';
+        glide.style.transform = `translateX(${activeTabEl.offsetLeft}px)`;
+        glide.style.width = `${activeTabEl.offsetWidth}px`;
+        void glide.offsetWidth;
+        glide.style.transition = '';
+      }
+
+      // Recalcula sem deslizar quando fontes carregarem ou barra redimensionar de fato
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          if (Date.now() >= animatingUntil) placeIndicator(false);
+        });
+      }
+      if (typeof ResizeObserver !== 'undefined') {
+        let lastWidth = track.getBoundingClientRect().width;
+        const ro = new ResizeObserver(() => {
+          if (Date.now() < animatingUntil) return;
+          const width = track.getBoundingClientRect().width;
+          if (Math.abs(width - lastWidth) < 2) return;
+          lastWidth = width;
+          placeIndicator(false);
+        });
+        ro.observe(track);
+      }
+
+      // Hover / foco deslizante suave entre os botões
+      tabs.forEach((tab) => {
+        tab.addEventListener('pointerenter', () => placeGlide(tab));
+        tab.addEventListener('focus', () => placeGlide(tab));
+      });
+      track.addEventListener('pointerleave', scheduleHideGlide);
+      track.addEventListener('focusout', (event) => {
+        const inside = event.relatedTarget instanceof Node && track.contains(event.relatedTarget);
+        if (!inside && !track.matches(':hover')) scheduleHideGlide();
+      });
+
+      // Clique nas opções: desliza a pílula ativa + rola suavemente para a seção
+      tabs.forEach((tab) => {
+        tab.addEventListener('click', (event) => {
+          const targetId = tab.dataset.key;
+          const targetEl = document.getElementById(targetId);
+          scrollLockUntil = Date.now() + 900;
+          setActive(targetId, true);
+          placeGlide(tab);
+          if (targetEl) {
+            event.preventDefault();
+            targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            if (window.history && window.history.replaceState) {
+              window.history.replaceState(null, '', `#${targetId}`);
+            }
+          }
+        });
+      });
+
+      // ScrollSpy suave: acompanha a seção visível ao rolar a página
+      const sectionItems = tabs
+        .map((tab) => ({ key: tab.dataset.key, el: document.getElementById(tab.dataset.key) }))
+        .filter((item) => item.el);
+
+      if (sectionItems.length) {
+        let rafPending = false;
+        const syncByScroll = () => {
+          rafPending = false;
+          if (Date.now() < scrollLockUntil) return;
+          const marker = window.scrollY + 180;
+          let current = sectionItems[0].key;
+          for (const item of sectionItems) {
+            if (item.el.offsetTop <= marker) current = item.key;
+          }
+          if (current !== activeKey) setActive(current, true);
+        };
+        window.addEventListener('scroll', () => {
+          if (!rafPending) {
+            rafPending = true;
+            requestAnimationFrame(syncByScroll);
+          }
+        }, { passive: true });
+      }
+    })();
+
+    // Carrega contador real de downloads e metadados do banco (PHP + thundertools_db)
+    const fmtNum = (n) => Number(n || 0).toLocaleString('pt-BR');
+    async function loadDownloadStats() {
+      try {
+        const res = await fetch('api/downloads.php', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || !data.ok) return;
+
+        const verText = data.version ? `v${data.version}` : 'v2.0.5';
+        const verEl = document.getElementById('dl-live-version');
+        if (verEl) verEl.textContent = verText;
+        document.querySelectorAll('.js-dl-ver').forEach(el => { el.textContent = verText; });
+
+        const totalEl = document.getElementById('dl-total-count');
+        if (totalEl) totalEl.textContent = fmtNum(data.total);
+
+        const setup = data.artifacts && data.artifacts.setup;
+        if (setup) {
+          const elSize = document.getElementById('dl-setup-size');
+          const elCount = document.getElementById('dl-setup-count');
+          const elFile = document.getElementById('dl-setup-filename');
+          if (elSize && setup.sizeLabel) elSize.textContent = setup.sizeLabel;
+          if (elCount) elCount.textContent = fmtNum(setup.count);
+          if (elFile && setup.filename) elFile.textContent = setup.filename;
+        }
+
+        const portable = data.artifacts && data.artifacts.portable;
+        if (portable) {
+          const elSize = document.getElementById('dl-portable-size');
+          const elCount = document.getElementById('dl-portable-count');
+          const elFile = document.getElementById('dl-portable-filename');
+          if (elSize && portable.sizeLabel) elSize.textContent = portable.sizeLabel;
+          if (elCount) elCount.textContent = fmtNum(portable.count);
+          if (elFile && portable.filename) elFile.textContent = portable.filename;
+        }
+      } catch (_) {
+        // Modo offline / arquivo local sem PHP: mantém valores embutidos no HTML
+      }
+    }
+
+    loadDownloadStats();
+
+    // Atualiza contador na tela logo após o usuário clicar para baixar
+    document.querySelectorAll('.js-track-dl').forEach(link => {
+      link.addEventListener('click', () => {
+        setTimeout(loadDownloadStats, 1400);
+      });
+    });
   </script>
 </body>
 </html>

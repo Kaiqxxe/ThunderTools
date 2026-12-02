@@ -3,12 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <title>ThunderTools</title>
-  <script src="assets/vendor/lucide.min.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&family=Raleway:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/fonts/fonts.css">
   <link rel="stylesheet" href="index.css">
   <link rel="stylesheet" href="src/components/dashboard/dashboard.css">
+  <script defer src="assets/vendor/lucide.min.js"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -580,111 +578,7 @@
       color: #fca5a5;
       border: 1px solid rgba(239, 68, 68, 0.25);
     }
-    /* Modal para input */
-    .modal-overlay {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: rgba(0, 0, 0, 0.7);
-      backdrop-filter: blur(8px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 9999;
-      animation: fadeIn 0.2s ease-out;
-    }
-    .modal {
-      background: linear-gradient(135deg, rgba(30, 35, 55, 0.7) 0%, rgba(20, 25, 45, 0.8) 100%);
-      backdrop-filter: blur(12px) saturate(180%);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 16px;
-      padding: 28px 32px;
-      min-width: 420px;
-      max-width: 500px;
-      max-height: 90vh;
-      overflow-y: auto;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6),
-                  0 0 0 1px rgba(139, 92, 246, 0.2),
-                  inset 0 1px 0 rgba(255, 255, 255, 0.1);
-      animation: slideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    .modal-title {
-      font-size: 18px;
-      font-weight: 600;
-      color: #e8eaed;
-      margin-bottom: 8px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .modal-title svg {
-      color: #818cf8;
-    }
-    .modal-desc {
-      font-size: 13px;
-      color: #9ca3af;
-      margin-bottom: 24px;
-      font-family: 'Raleway', sans-serif;
-      line-height: 1.6;
-    }
-    .modal-input {
-      width: 100%;
-      padding: 12px 16px;
-      background: rgba(0, 0, 0, 0.4);
-      border: 1px solid rgba(139, 92, 246, 0.3);
-      border-radius: 10px;
-      color: #e8eaed;
-      font-size: 14px;
-      font-family: 'Poppins', sans-serif;
-      outline: none;
-      transition: all 0.3s ease;
-      margin-bottom: 20px;
-    }
-    .modal-input:focus {
-      border-color: rgba(139, 92, 246, 0.6);
-      background: rgba(0, 0, 0, 0.5);
-      box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
-    }
-    .modal-input::placeholder {
-      color: #6b7280;
-    }
-    .modal-buttons {
-      display: flex;
-      gap: 12px;
-      justify-content: flex-end;
-      flex-wrap: wrap;
-    }
-    .modal-btn {
-      padding: 10px 24px;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: 600;
-      font-family: 'Raleway', sans-serif;
-      cursor: pointer;
-      transition: all 0.3s ease;
-      border: none;
-      outline: none;
-    }
-    .modal-btn.primary {
-      background: linear-gradient(135deg, #6366f1, #4f46e5);
-      color: #fff;
-      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
-    }
-    .modal-btn.primary:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 20px rgba(99, 102, 241, 0.4);
-    }
-    .modal-btn.secondary {
-      background: rgba(255, 255, 255, 0.05);
-      color: #9ca3af;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-    .modal-btn.secondary:hover {
-      background: rgba(255, 255, 255, 0.08);
-      color: #e8eaed;
-    }
+    /* Estilos de modais centralizados em index.css (Sistema Unificado de Modais) */
     .tool-btn:hover .btn-icon { 
       color: #818cf8;
       filter: drop-shadow(0 0 12px rgba(129, 140, 248, 0.5));
@@ -742,7 +636,7 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
-      z-index: 999;
+      z-index: 10030;
       pointer-events: none;
     }
     .toast {
@@ -1074,7 +968,7 @@
       position: fixed;
       right: 24px;
       bottom: 24px;
-      z-index: 1001;
+      z-index: 10020;
       width: min(520px, calc(100vw - 32px));
       color: #e8eaed;
       background: linear-gradient(145deg, rgba(20, 25, 38, 0.7) 0%, rgba(12, 17, 28, 0.8) 100%);
@@ -1464,7 +1358,11 @@
           <span class="stat-value" id="cpu-temp">—</span>
         </div>
       </div>
-      <div class="header-version">v1.1.1</div>
+      <button type="button" id="admin-status-btn" class="header-admin-pill" style="display:none;" title="Status de privilégios">
+        <i data-lucide="shield-alert" style="width:13px;height:13px;"></i>
+        <span id="admin-status-label">Executar como Admin</span>
+      </button>
+      <div class="header-version">v2.0.5</div>
       <button id="theme-toggle" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.06); border-radius: 6px; padding: 6px 10px; cursor: pointer; transition: all 0.3s ease;" title="Alternar tema">
         <i data-lucide="sun" style="width:16px;height:16px;color:#fbbf24;"></i>
       </button>
@@ -1676,6 +1574,11 @@
                 <span>Status Térmico: <strong id="dash-temp-status" style="color:#22c55e">Normal</strong></span>
                 <span>Alerta: <strong id="dash-temp-alert">85°C</strong></span>
               </div>
+              <div id="dash-temp-driver-banner" style="display:none; margin-top: 6px; text-align: center;">
+                <button type="button" id="btn-install-thermal-driver" style="background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.4); color: #93c5fd; border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.2s;" title="Instala o driver assinado PawnIO para monitorar a temperatura de CPUs AMD Ryzen e Intel em desktops">
+                  <i data-lucide="zap" style="width:13px;height:13px;"></i> Ativar Leitura Térmica
+                </button>
+              </div>
             </div>
 
             <!-- Armazenamento Disco Card -->
@@ -1765,7 +1668,7 @@
               <span>Monitoramento de Hardware Ativo</span>
             </div>
             <span style="color:#64748b">•</span>
-            <span style="font-size:12px; color:#94a3b8">ThunderTools v1.1.1 (Windows Enterprise 64-bit)</span>
+            <span style="font-size:12px; color:#94a3b8">ThunderTools v2.0.5 (Windows Enterprise 64-bit)</span>
           </div>
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <button type="button" class="tt-export-pdf-btn" id="btn-open-service-order" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(5, 150, 105, 0.25)); border-color: rgba(16, 185, 129, 0.45); color: #a7f3d0;" title="Gerar Ordem de Serviço / Laudo para o Cliente">
@@ -1781,31 +1684,45 @@
       </div>
 
       <!-- THUNDER IA • DIAGNÓSTICO E SUPORTE ESPECIALIZADO -->
-      <div class="tab-content" id="tab-ia-diagnostico" style="flex-direction: column; flex-wrap: nowrap; width: 100%; gap: 14px; padding: 18px 20px;">
-        
-        <!-- HERO BANNER COM STATUS DE REDE E CONFIGURAÇÃO DE CHAVE -->
-        <div class="ai-hero-header">
-          <div class="ai-hero-left">
+      <div class="tab-content" id="tab-ia-diagnostico" style="flex-direction: column; flex-wrap: nowrap; width: 100%; gap: 12px; padding: 12px 20px 18px;">
+
+        <!-- NÍVEL 1: CABEÇALHO ÚNICO E ENXUTO (IDENTIDADE + SELETOR DE MODELO + STATUS) -->
+        <div class="ai-topbar-unified">
+          <div class="ai-topbar-brand">
             <div class="ai-hero-icon-box">
-              <i data-lucide="sparkles" style="width:26px;height:26px"></i>
+              <i data-lucide="sparkles" style="width:16px;height:16px"></i>
             </div>
-            <div>
+            <div class="ai-topbar-titles">
               <div class="ai-hero-title-row">
-                <span class="ai-hero-title">Thunder IA • Diagnóstico Especializado</span>
-                <span class="ai-model-tag">Thunder IA Neural</span>
+                <h1 class="ai-hero-title">Thunder IA</h1>
+                <span class="ai-topbar-sep" aria-hidden="true">•</span>
+                <span class="ai-hero-desc">Assistente de hardware, erros e manutenção Windows</span>
               </div>
-              <div class="ai-hero-desc">Avaliação neural de logs do Windows (CBS, DISM, Event Viewer, BSOD) com geração de causas raízes e comandos de reparo sob medida.</div>
             </div>
           </div>
-          <div class="ai-hero-right">
-            <div id="ai-net-status" class="ai-status-pill online">
-              <span class="status-dot"></span> Verificando Conexão...
-            </div>
-            <button type="button" class="ai-btn-config-key" id="btn-toggle-key-panel">
-              <i data-lucide="key" style="width:14px;height:14px"></i>
-              <span>Chave de API</span>
-              <span id="ai-key-status-pill" class="ai-key-pill active">Chave Integrada</span>
+
+          <div class="ai-topbar-controls">
+            <!-- Gatilho Compacto do Motor de IA (abre/fecha a gaveta de Modelos & Fallback) -->
+            <button type="button" class="ai-model-trigger" id="ai-cc-compact-bar" aria-expanded="false" aria-controls="ai-cc-drawer" title="Clique para trocar o modelo gratuito de IA, ver o pipeline de fallback ou cotas">
+              <span class="ai-engine-state-dot ready" id="ai-engine-bar-dot"></span>
+              <strong class="ai-cc-bar-model" id="ai-engine-bar-name">Gemini 3 Flash</strong>
+              <span class="ai-model-trigger-meta" id="ai-engine-bar-mode">Auto</span>
+              <span class="ai-cc-bar-latency" id="ai-engine-bar-latency" style="display:none;">~2,5s</span>
+              <i data-lucide="chevron-down" class="ai-cc-chevron" id="btn-ai-toggle-drawer" style="width:14px;height:14px"></i>
             </button>
+
+            <!-- Cluster Discreto de Rede + Chave API -->
+            <div class="ai-status-cluster">
+              <div id="ai-net-status" class="ai-status-pill online" title="Status da Conexão com a Internet">
+                <span class="status-dot"></span>
+                <span class="status-text">Online</span>
+              </div>
+              <div class="ai-status-cluster-divider"></div>
+              <button type="button" class="ai-btn-config-key" id="btn-toggle-key-panel" title="Configurar Chave Google Gemini (Opcional)">
+                <i data-lucide="key" style="width:12px;height:12px"></i>
+                <span id="ai-key-status-pill" class="ai-key-pill integrated">Integrada</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1841,107 +1758,379 @@
           </div>
         </div>
 
-        <!-- SELEÇÃO DE MODOS DE DIAGNÓSTICO (3 CARDS DE ENTRADA) -->
-        <div class="ai-modes-grid">
-          <!-- CARD 1: VARREDURA AUTOMÁTICA -->
-          <div class="ai-mode-card featured">
-            <div class="ai-mode-card-head">
-              <div class="ai-mode-icon" style="background:rgba(99, 102, 241, 0.2); color:#818cf8;">
-                <i data-lucide="scan" style="width:20px;height:20px"></i>
+        <!-- GAVETA SOB DEMANDA: GERENCIAMENTO DE MODELOS & FALLBACK (0px quando recolhida!) -->
+        <section class="ai-engine-card ai-control-center is-collapsed" id="ai-engine-card" data-purpose="ai-model-selector-premium">
+          <!-- Aviso Transparente de Fallback (aparece apenas quando ocorrer alternância real) -->
+          <div class="ai-engine-fallback-banner" id="ai-engine-fallback-banner" style="display: none;">
+            <i data-lucide="arrow-down-right" style="width:14px;height:14px;flex-shrink:0;"></i>
+            <span id="ai-engine-fallback-text"></span>
+          </div>
+
+          <!-- Gaveta Expansível Completa -->
+          <div class="ai-cc-drawer" id="ai-cc-drawer">
+            <!-- Cabeçalho com Título + Segmented Control de Modo -->
+            <div class="ai-cc-header">
+              <div class="ai-cc-title-group">
+                <div class="ai-cc-icon-box" id="ai-engine-icon-box">
+                  <i data-lucide="server" style="width:16px;height:16px"></i>
+                </div>
+                <div>
+                  <div class="ai-cc-title-row">
+                    <h2 class="ai-cc-title">Gerenciamento de Modelos &amp; Fallback</h2>
+                    <span class="ai-cc-ha-badge">100% GRATUITO</span>
+                  </div>
+                  <p class="ai-cc-sub">Começa sempre pela IA mais forte e alterna automaticamente se atingir o limite de tokens</p>
+                </div>
               </div>
-              <div>
-                <div class="ai-mode-title">Varredura Automática do Sistema</div>
-                <div class="ai-mode-sub">Modo Recomendado (1 Clique)</div>
+
+              <!-- Segmented Control -->
+              <div class="ai-cc-segmented" role="tablist" aria-label="Modo de seleção da IA">
+                <button type="button" class="ai-cc-seg-btn active" id="btn-ai-mode-auto" data-cc-mode="auto">
+                  <i data-lucide="sparkles" style="width:12px;height:12px"></i>
+                  <span>Automático</span>
+                </button>
+                <button type="button" class="ai-cc-seg-btn" id="btn-ai-mode-manual" data-cc-mode="manual">
+                  <i data-lucide="settings" style="width:12px;height:12px"></i>
+                  <span>Manual</span>
+                </button>
+                <button type="button" class="ai-cc-seg-btn" id="btn-ai-mode-quotas" data-cc-mode="quotas">
+                  <i data-lucide="bar-chart-2" style="width:12px;height:12px"></i>
+                  <span>Cotas &amp; Tokens</span>
+                </button>
               </div>
             </div>
-            <div class="ai-mode-desc">
-              Analisa automaticamente os erros críticos do Event Viewer (48h), integridade do repositório CBS/DISM, spooler, dirty bits e métricas do Windows.
+
+            <!-- Grade 12 Colunas: Modelo Ativo + Pipeline (7 cols) | Perfil de IA Ativo (5 cols) -->
+            <div class="ai-cc-grid">
+              <!-- ESQUERDA (7 colunas): Card do Modelo Primário Ativo + Pipeline Visual -->
+              <div class="ai-cc-primary-card" id="ai-cc-primary-card">
+                <div class="ai-cc-primary-top">
+                  <div class="ai-cc-primary-id">
+                    <span class="ai-cc-state-row">
+                      <span class="ai-engine-state-dot ready" id="ai-engine-state-dot"></span>
+                      <span class="ai-cc-state-text" id="ai-engine-state-label">IA Pronta em Primeiro Nível</span>
+                    </span>
+                    <div class="ai-cc-model-heading">
+                      <strong class="ai-cc-model-name" id="ai-engine-active-name">Gemini 3 Flash</strong>
+                      <span class="ai-cc-model-ver" id="ai-engine-model-id">gemini-3-flash-preview</span>
+                    </div>
+                  </div>
+
+                  <div class="ai-cc-telemetry">
+                    <span class="ai-cc-tel-label" id="ai-engine-latency-label">Latência Típica</span>
+                    <span class="ai-cc-tel-latency" id="ai-engine-latency-val">~2,5s</span>
+                    <span class="ai-cc-tel-quota" id="ai-engine-quota-val">100% Online</span>
+                  </div>
+                </div>
+
+                <!-- Tags de Propriedades -->
+                <div class="ai-cc-tags">
+                  <span class="ai-cc-tag brand" id="ai-engine-tier-pill">Mais Forte • Gen 3</span>
+                  <span class="ai-cc-tag emerald">100% Gratuito</span>
+                  <span class="ai-cc-tag indigo" id="ai-engine-speed-pill">Prioridade no Pipeline</span>
+                  <span class="ai-cc-tag slate">Janela: 1M Tokens</span>
+                </div>
+
+                <p class="ai-cc-desc" id="ai-engine-active-desc">
+                  O motor neural começa sempre pela IA gratuita mais forte disponível (Gemini 3 Flash) e muda automaticamente para motores ultra-rápidos em caso de limite de tokens ou alta demanda.
+                </p>
+
+                <!-- Pipeline Dinâmico de Resolução (4 Passos Conectados) -->
+                <div class="ai-cc-pipeline-wrap">
+                  <div class="ai-cc-pipeline-head">
+                    <span class="ai-cc-pipeline-title">
+                      <i data-lucide="activity" style="width:13px;height:13px"></i>
+                      Pipeline Dinâmico de Resolução:
+                    </span>
+                    <span class="ai-cc-pipeline-mode" id="ai-cc-pipeline-mode-label">Modo Tolerante a Falhas</span>
+                  </div>
+
+                  <div class="ai-cc-pipeline-track" id="ai-pipeline-steps">
+                    <div class="ai-cc-pipeline-line" aria-hidden="true"></div>
+
+                    <button type="button" class="ai-pipe-step active" data-model-choice="gemini-3-flash-preview" title="Nível 1 (Mais Forte): Gemini 3 Flash">
+                      <span class="ai-pipe-num">1</span>
+                      <span class="ai-pipe-name">Gemini 3 Flash</span>
+                      <span class="ai-pipe-role">Mais Forte</span>
+                    </button>
+
+                    <button type="button" class="ai-pipe-step" data-model-choice="gemini-3.5-flash-lite" title="Nível 2 (Ultra-Rápido): Gemini 3.5 Flash-Lite">
+                      <span class="ai-pipe-num">2</span>
+                      <span class="ai-pipe-name">3.5 Flash-Lite</span>
+                      <span class="ai-pipe-role">Ultra-Rápido</span>
+                    </button>
+
+                    <button type="button" class="ai-pipe-step" data-model-choice="gemini-3.1-flash-lite-preview" title="Nível 3 (Equilibrado): Gemini 3.1 Flash-Lite">
+                      <span class="ai-pipe-num">3</span>
+                      <span class="ai-pipe-name">3.1 Flash-Lite</span>
+                      <span class="ai-pipe-role">Equilibrado</span>
+                    </button>
+
+                    <button type="button" class="ai-pipe-step" data-model-choice="gemini-flash-lite-latest" title="Nível 4 (Reserva Oficial): Gemini Flash-Lite Oficial">
+                      <span class="ai-pipe-num">4</span>
+                      <span class="ai-pipe-name">Flash Oficial</span>
+                      <span class="ai-pipe-role">Reserva 100%</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- DIREITA (5 colunas): Seletor Elegante de Perfis / Painel Cotas & Tokens -->
+              <div class="ai-cc-selector-card">
+                <!-- VIEW 1: Lista Rica de Perfis de IA -->
+                <div class="ai-cc-profile-view" id="ai-profile-list-view">
+                  <div class="ai-cc-sel-header">
+                    <span class="ai-cc-sel-title">
+                      <i data-lucide="layers" style="width:13px;height:13px"></i>
+                      Perfil de IA Ativo
+                    </span>
+                    <button type="button" class="ai-cc-sel-action" id="btn-ai-reset-policy" title="Alternar para política Automática (Mais Forte → Fallback)">
+                      Restaurar Auto
+                    </button>
+                  </div>
+
+                  <div class="ai-cc-options-list" id="ai-profile-options-list">
+                    <button type="button" class="ai-prof-opt is-auto active" data-model-choice="auto">
+                      <div class="ai-prof-left">
+                        <div class="ai-prof-badge-icon">
+                          <i data-lucide="sparkles" style="width:14px;height:14px"></i>
+                        </div>
+                        <div class="ai-prof-text">
+                          <div class="ai-prof-name-row">
+                            <span class="ai-prof-name">Automático (Mais Forte → Fallback)</span>
+                          </div>
+                          <span class="ai-prof-sub">Melhor IA gratuita com alternância resiliente</span>
+                        </div>
+                      </div>
+                      <div class="ai-prof-right">
+                        <span class="ai-prof-active-tag">Ativo</span>
+                        <span class="ai-prof-check"><i data-lucide="check" style="width:10px;height:10px"></i></span>
+                      </div>
+                    </button>
+
+                    <button type="button" class="ai-prof-opt" data-model-choice="gemini-3-flash-preview">
+                      <div class="ai-prof-left">
+                        <span class="ai-prof-rank">#1</span>
+                        <div class="ai-prof-text">
+                          <div class="ai-prof-name-row">
+                            <span class="ai-prof-name">Gemini 3 Flash</span>
+                            <span class="ai-prof-mini-tag purple">Mais Forte</span>
+                          </div>
+                          <span class="ai-prof-sub">Raciocínio estruturado profundo para logs pesados</span>
+                        </div>
+                      </div>
+                      <div class="ai-prof-right">
+                        <span class="ai-prof-lat">~2.5s</span>
+                        <span class="ai-prof-active-tag">Ativo</span>
+                        <span class="ai-prof-check"><i data-lucide="check" style="width:10px;height:10px"></i></span>
+                      </div>
+                    </button>
+
+                    <button type="button" class="ai-prof-opt" data-model-choice="gemini-3.5-flash-lite">
+                      <div class="ai-prof-left">
+                        <span class="ai-prof-rank">#2</span>
+                        <div class="ai-prof-text">
+                          <div class="ai-prof-name-row">
+                            <span class="ai-prof-name">Gemini 3.5 Flash-Lite</span>
+                            <span class="ai-prof-mini-tag amber">Ultra-Rápido</span>
+                          </div>
+                          <span class="ai-prof-sub">Tempo de resposta mínimo para triagens rápidas</span>
+                        </div>
+                      </div>
+                      <div class="ai-prof-right">
+                        <span class="ai-prof-lat">&lt; 1.0s</span>
+                        <span class="ai-prof-active-tag">Ativo</span>
+                        <span class="ai-prof-check"><i data-lucide="check" style="width:10px;height:10px"></i></span>
+                      </div>
+                    </button>
+
+                    <button type="button" class="ai-prof-opt" data-model-choice="gemini-3.1-flash-lite-preview">
+                      <div class="ai-prof-left">
+                        <span class="ai-prof-rank">#3</span>
+                        <div class="ai-prof-text">
+                          <div class="ai-prof-name-row">
+                            <span class="ai-prof-name">Gemini 3.1 Flash-Lite</span>
+                            <span class="ai-prof-mini-tag blue">Equilibrado</span>
+                          </div>
+                          <span class="ai-prof-sub">Estabilidade consistente em horários de pico</span>
+                        </div>
+                      </div>
+                      <div class="ai-prof-right">
+                        <span class="ai-prof-lat">~1.5s</span>
+                        <span class="ai-prof-active-tag">Ativo</span>
+                        <span class="ai-prof-check"><i data-lucide="check" style="width:10px;height:10px"></i></span>
+                      </div>
+                    </button>
+
+                    <button type="button" class="ai-prof-opt" data-model-choice="gemini-flash-lite-latest">
+                      <div class="ai-prof-left">
+                        <span class="ai-prof-rank">#4</span>
+                        <div class="ai-prof-text">
+                          <div class="ai-prof-name-row">
+                            <span class="ai-prof-name">Gemini Flash-Lite Oficial</span>
+                            <span class="ai-prof-mini-tag emerald">Reserva</span>
+                          </div>
+                          <span class="ai-prof-sub">Alias gratuito oficial de reserva contínua</span>
+                        </div>
+                      </div>
+                      <div class="ai-prof-right">
+                        <span class="ai-prof-lat">~1.0s</span>
+                        <span class="ai-prof-active-tag">Ativo</span>
+                        <span class="ai-prof-check"><i data-lucide="check" style="width:10px;height:10px"></i></span>
+                      </div>
+                    </button>
+                  </div>
+
+                  <div class="ai-cc-sel-footer">
+                    <span class="ai-cc-footer-ok">
+                      <i data-lucide="check" style="width:12px;height:12px"></i>
+                      Somente opções 100% gratuitas
+                    </span>
+                    <span class="ai-cc-footer-tag">Fallback Automático</span>
+                  </div>
+                </div>
+
+                <!-- VIEW 2: Painel Cotas & Tokens -->
+                <div class="ai-cc-quotas-view" id="ai-quotas-panel-view" style="display: none;">
+                  <div class="ai-cc-sel-header">
+                    <span class="ai-cc-sel-title">
+                      <i data-lucide="bar-chart-2" style="width:13px;height:13px"></i>
+                      Telemetria &amp; Cotas da Sessão
+                    </span>
+                    <button type="button" class="ai-cc-sel-action" id="btn-ai-refresh-quotas">Atualizar</button>
+                  </div>
+
+                  <div class="ai-cc-quota-kpis">
+                    <div class="ai-cc-qkpi">
+                      <span class="ai-cc-qkpi-label">Diagnósticos</span>
+                      <strong class="ai-cc-qkpi-val" id="ai-q-requests">0</strong>
+                    </div>
+                    <div class="ai-cc-qkpi">
+                      <span class="ai-cc-qkpi-label">Tokens (Sessão)</span>
+                      <strong class="ai-cc-qkpi-val" id="ai-q-tokens">0</strong>
+                    </div>
+                    <div class="ai-cc-qkpi">
+                      <span class="ai-cc-qkpi-label">Último Tempo</span>
+                      <strong class="ai-cc-qkpi-val" id="ai-q-last-ms">—</strong>
+                    </div>
+                  </div>
+
+                  <div class="ai-cc-quota-models" id="ai-q-models-status"></div>
+
+                  <div class="ai-cc-sel-footer">
+                    <span class="ai-cc-footer-ok">
+                      <i data-lucide="shield-check" style="width:12px;height:12px"></i>
+                      Retomada automática pós-limite
+                    </span>
+                    <button type="button" class="ai-cc-sel-action" id="btn-ai-back-profiles">← Perfis</button>
+                  </div>
+                </div>
+              </div>
             </div>
-            <button type="button" class="ai-btn-launch primary" id="btn-ai-auto-scan">
-              <i data-lucide="sparkles" style="width:15px;height:15px"></i>
-              <span>Iniciar Análise Automática com IA</span>
+          </div>
+        </section>
+
+        <!-- NÍVEL 2: FOCO PRINCIPAL — COMPOSER LIMPO E PROTAGONISTA -->
+        <section class="ai-composer-card" id="ai-composer-card">
+          <div class="ai-composer-top-row">
+            <label class="ai-composer-label" for="ai-custom-log-text">
+              <i data-lucide="message-square-text" style="width:15px;height:15px;color:#a78bfa"></i>
+              <span>Converse com a Thunder IA</span>
+            </label>
+            <span class="ai-composer-context-hint">Lê automaticamente seu hardware real (RAM, slots, CPU, discos e Windows)</span>
+          </div>
+
+          <div class="ai-composer-input-shell">
+            <div class="ai-textarea-wrap">
+              <textarea id="ai-custom-log-text" rows="2" placeholder="Pergunte sobre seu PC (ex: &quot;Qual o limite de RAM e quantos slots livres tenho?&quot;), descreva lentidão ou cole um erro como 0x800f081f..."></textarea>
+              <button type="button" class="ai-btn-clear-input" id="btn-ai-clear-input" title="Limpar texto" style="display: none;">
+                <i data-lucide="x" style="width:14px;height:14px"></i>
+              </button>
+            </div>
+            <div class="ai-composer-actions-bar">
+              <div class="ai-composer-suggestions" id="ai-prompt-suggestions">
+                <button type="button" class="ai-sugg-chip" data-prompt="Qual o limite de memória RAM do meu dispositivo e quantos slots livres tenho?">Limite de RAM</button>
+                <button type="button" class="ai-sugg-chip" data-prompt="Meu computador está lento e com uso alto de CPU/RAM. O que fazer agora?">PC lento / CPU alta</button>
+                <button type="button" class="ai-sugg-chip" data-prompt="Preciso formatar meu Windows ou posso resolver otimizando no ThunderTools?">Formatar ou otimizar?</button>
+                <button type="button" class="ai-sugg-chip" data-prompt="Como corrigir erros no Windows Update sem perder meus arquivos?">Erro Windows Update</button>
+              </div>
+              <div class="ai-composer-send-group">
+                <span class="ai-composer-hint">Enter ↵</span>
+                <button type="button" class="ai-btn-send-prompt" id="btn-ai-analyze-custom">
+                  <i data-lucide="sparkles" style="width:14px;height:14px"></i>
+                  <span>Perguntar</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- NÍVEL 3: ESPAÇO DEDICADO DE RESPOSTA IMEDIATA (ABOVE THE FOLD — LOGO ABAIXO DO COMPOSER!) -->
+        <div class="ai-loading-card" id="ai-loading-card" style="display: none;">
+          <div class="ai-spinner-box">
+            <i data-lucide="loader" style="width:24px;height:24px" class="ai-spin-anim"></i>
+          </div>
+          <div class="ai-loading-text-group">
+            <div class="ai-loading-title-row">
+              <div class="ai-loading-main-title">Analisando com a Thunder IA</div>
+              <span class="ai-loading-model-badge" id="ai-loading-model-badge">Gemini 3 Flash</span>
+            </div>
+            <div class="ai-loading-status" id="ai-loading-status-text">Coletando hardware real e processando sua solicitação...</div>
+            <div class="ai-loading-fallback-note" id="ai-loading-fallback-note" style="display: none;"></div>
+          </div>
+        </div>
+
+        <div class="ai-dashboard-container" id="ai-dashboard-results" style="display: none;"></div>
+
+        <!-- NÍVEL 4: DOCK SECUNDÁRIO UNIFICADO — AUDITORIA AUTOMÁTICA & LOGS NATIVOS -->
+        <section class="ai-tools-dock" id="ai-tools-dock" aria-label="Ferramentas de auditoria automática e logs do Windows">
+          <div class="ai-dock-section ai-dock-autoscan">
+            <div class="ai-dock-head">
+              <div class="ai-dock-icon indigo">
+                <i data-lucide="scan-search" style="width:16px;height:16px"></i>
+              </div>
+              <div class="ai-dock-copy">
+                <div class="ai-dock-title">Varredura Automática do Sistema</div>
+                <div class="ai-dock-sub">Audita Event Viewer, CBS, saúde do disco e métricas em 1 clique</div>
+              </div>
+            </div>
+            <button type="button" class="ai-btn-secondary-scan" id="btn-ai-auto-scan">
+              <i data-lucide="zap" style="width:14px;height:14px"></i>
+              <span>Iniciar Varredura</span>
             </button>
           </div>
 
-          <!-- CARD 2: LOGS NATIVOS ESPECÍFICOS -->
-          <div class="ai-mode-card">
-            <div class="ai-mode-card-head">
-              <div class="ai-mode-icon" style="background:rgba(16, 185, 129, 0.2); color:#34d399;">
-                <i data-lucide="file-search" style="width:20px;height:20px"></i>
+          <div class="ai-dock-divider" aria-hidden="true"></div>
+
+          <div class="ai-dock-section ai-dock-logs">
+            <div class="ai-dock-head">
+              <div class="ai-dock-icon emerald">
+                <i data-lucide="file-search" style="width:16px;height:16px"></i>
               </div>
-              <div>
-                <div class="ai-mode-title">Inspeção de Logs Nativos</div>
-                <div class="ai-mode-sub">Arquivos de Subsistemas do Windows</div>
+              <div class="ai-dock-copy">
+                <div class="ai-dock-title">Inspeção Rápida de Logs Nativos</div>
+                <div class="ai-dock-sub">Extrai falhas reais direto dos arquivos do Windows</div>
               </div>
-            </div>
-            <div class="ai-mode-desc">
-              Selecione um log do sistema para que a IA extraia as falhas recentes e analise a causa raiz:
             </div>
             <div class="ai-quick-logs-row">
               <button type="button" class="btn-quick-log" data-log-type="cbs" title="Analisar C:\Windows\Logs\CBS\CBS.log">
-                <i data-lucide="shield-alert" style="width:13px;height:13px"></i> CBS.log
+                <i data-lucide="shield-alert" style="width:12px;height:12px"></i> CBS.log
               </button>
               <button type="button" class="btn-quick-log" data-log-type="dism" title="Analisar C:\Windows\Logs\DISM\dism.log">
-                <i data-lucide="package-search" style="width:13px;height:13px"></i> DISM.log
+                <i data-lucide="package-search" style="width:12px;height:12px"></i> DISM.log
               </button>
               <button type="button" class="btn-quick-log" data-log-type="event-viewer" title="Analisar Erros Críticos do Visualizador de Eventos">
-                <i data-lucide="alert-octagon" style="width:13px;height:13px"></i> Event Viewer
+                <i data-lucide="alert-octagon" style="width:12px;height:12px"></i> Event Viewer
               </button>
               <button type="button" class="btn-quick-log" data-log-type="windows-update" title="Analisar Erros do Windows Update">
-                <i data-lucide="refresh-ccw" style="width:13px;height:13px"></i> Windows Update
+                <i data-lucide="refresh-ccw" style="width:12px;height:12px"></i> Windows Update
               </button>
               <button type="button" class="btn-quick-log" data-log-type="bsod" title="Analisar Telas Azuis e BugChecks">
-                <i data-lucide="monitor-x" style="width:13px;height:13px"></i> BSOD / Dumps
+                <i data-lucide="monitor-x" style="width:12px;height:12px"></i> BSOD / Dumps
               </button>
             </div>
           </div>
-
-          <!-- CARD 3: LOG / TEXTO LIVRE -->
-          <div class="ai-mode-card">
-            <div class="ai-mode-card-head">
-              <div class="ai-mode-icon" style="background:rgba(245, 158, 11, 0.2); color:#fbbf24;">
-                <i data-lucide="file-code" style="width:20px;height:20px"></i>
-              </div>
-              <div>
-                <div class="ai-mode-title">Log ou Código Personalizado</div>
-                <div class="ai-mode-sub">Inserção Manual de Erros</div>
-              </div>
-            </div>
-            <div class="ai-custom-input-box">
-              <textarea id="ai-custom-log-text" rows="2" placeholder="Cole aqui trechos de erro, saída de console PowerShell/CMD ou códigos de falha (ex: 0x800f081f)..."></textarea>
-              <button type="button" class="ai-btn-launch secondary" id="btn-ai-analyze-custom">
-                <i data-lucide="search" style="width:14px;height:14px"></i>
-                <span>Analisar Texto</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- FEEDBACK DE CARREGAMENTO / PROCESSAMENTO DA IA -->
-        <div class="ai-loading-card" id="ai-loading-card" style="display: none;">
-          <div class="ai-spinner-box">
-            <i data-lucide="loader" style="width:36px;height:36px" class="ai-spin-anim"></i>
-          </div>
-          <div class="ai-loading-text-group">
-            <div class="ai-loading-main-title">Thunder IA • Processando Diagnóstico Neural</div>
-            <div class="ai-loading-status" id="ai-loading-status-text">Higienizando logs e transmitindo ao motor neural...</div>
-            <div class="ai-loading-sub">Aguarde alguns instantes enquanto a IA analisa os padrões de erro e gera o plano de correção.</div>
-          </div>
-        </div>
-
-        <!-- ESTADO VAZIO INICIAL (ANTES DA PRIMEIRA ANÁLISE) -->
-        <div class="ai-empty-state" id="ai-empty-state-card">
-          <div class="ai-empty-icon-wrap">
-            <i data-lucide="cpu" style="width:42px;height:42px"></i>
-          </div>
-          <div class="ai-empty-title">Pronto para Iniciar o Diagnóstico Neural</div>
-          <div class="ai-empty-desc">
-            Selecione uma das opções acima (Varredura Automática, Log Específico ou Inserção Manual) para que a <strong>Thunder IA</strong> avalie as falhas, aponte a causa raiz e forneça os comandos exatos de correção para o computador.
-          </div>
-        </div>
-
-        <!-- DASHBOARD INFORMATIVO DE RESULTADOS (PREENCHIDO DINAMICAMENTE) -->
-        <div class="ai-dashboard-container" id="ai-dashboard-results" style="display: none;"></div>
+        </section>
 
       </div>
 
@@ -2114,9 +2303,9 @@
 
       <!-- IMPRESSÃO -->
       <div class="tab-content" id="tab-impressao">
-        <button class="tool-btn" data-cmd="net stop spooler & del /Q /F /S %systemroot%\System32\spool\PRINTERS\* & net start spooler">
+        <button class="tool-btn" data-cmd="CLEAR_PRINT_QUEUE" data-special="clear-print-queue">
           <span class="btn-icon"><i data-lucide="trash-2" style="width:22px;height:22px"></i></span>
-          <span class="btn-text"><span class="btn-title">Limpar Fila de Impressão</span><span class="btn-desc">Para o spooler, apaga os jobs e reinicia</span></span>
+          <span class="btn-text"><span class="btn-title">Limpar Fila de Impressão</span><span class="btn-desc">Para o spooler, apaga os jobs travados e garante o reinício</span></span>
         </button>
         <button class="tool-btn" data-cmd="net stop spooler & net start spooler">
           <span class="btn-icon"><i data-lucide="refresh-cw" style="width:22px;height:22px"></i></span>
@@ -2134,9 +2323,9 @@
           <span class="btn-icon"><i data-lucide="package-x" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Eliminar Driver de Impressora</span><span class="btn-desc">Abre a janela nativa para remoção de drivers</span></span>
         </button>
-        <button class="tool-btn" data-cmd="powershell -NoProfile -Command &quot;New-Item -Path 'HKLM:\System\CurrentControlSet\Control\Print' -Force | Out-Null; Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Print' -Name 'RpcAuthnLevelPrivacyEnabled' -Value 0 -Type DWord -Force; Restart-Service -Name Spooler -Force; Write-Output 'Correcao de compartilhamento de impressora em rede (0x0000011b / 0x00000709) aplicada e Spooler reiniciado com sucesso!'&quot;">
+        <button class="tool-btn" data-cmd="FIX_PRINTER_0X11B" data-special="fix-printer-0x11b">
           <span class="btn-icon"><i data-lucide="wrench" style="width:22px;height:22px"></i></span>
-          <span class="btn-text"><span class="btn-title">Corrigir Erro Rede (0x0000011b / 709)</span><span class="btn-desc">Repara falha de impressão compartilhada em rede e reinicia Spooler</span></span>
+          <span class="btn-text"><span class="btn-title">Corrigir Erro Rede (0x0000011b / 709)</span><span class="btn-desc">Aplica ou reverte ajuste RPC de impressão compartilhada</span></span>
         </button>
         <button class="tool-btn" data-cmd="PRINTER_MANAGER_PRO" data-special="printer-manager-pro">
           <span class="btn-icon"><i data-lucide="sliders" style="width:22px;height:22px"></i></span>
@@ -2146,9 +2335,9 @@
 
       <!-- WINDOWS UPDATE -->
       <div class="tab-content" id="tab-atualizacao">
-        <button class="tool-btn" data-cmd="net stop wuauserv & net stop cryptSvc & net stop bits & net stop msiserver & if exist %SystemRoot%\SoftwareDistribution.old rd /s /q %SystemRoot%\SoftwareDistribution.old & ren %SystemRoot%\SoftwareDistribution SoftwareDistribution.old & if exist %SystemRoot%\System32\catroot2.old rd /s /q %SystemRoot%\System32\catroot2.old & ren %SystemRoot%\System32\catroot2 catroot2.old & net start wuauserv & net start cryptSvc & net start bits & net start msiserver">
+        <button class="tool-btn" data-cmd="RESET_WINDOWS_UPDATE" data-special="reset-windows-update">
           <span class="btn-icon"><i data-lucide="wrench" style="width:22px;height:22px"></i></span>
-          <span class="btn-text"><span class="btn-title">Resetar Windows Update</span><span class="btn-desc">Para serviços, renomeia cache e reinicia</span></span>
+          <span class="btn-text"><span class="btn-title">Resetar Windows Update</span><span class="btn-desc">Para serviços, renomeia cache com segurança e verifica reinício</span></span>
         </button>
         <button class="tool-btn" data-cmd="net stop wuauserv & net stop bits & net start wuauserv & net start bits">
           <span class="btn-icon"><i data-lucide="refresh-cw" style="width:22px;height:22px"></i></span>
@@ -2178,9 +2367,9 @@
           <span class="btn-icon"><i data-lucide="wind" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Limpar Cache DNS</span><span class="btn-desc">Limpa o cache de resolução DNS</span></span>
         </button>
-        <button class="tool-btn" data-cmd="powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c">
+        <button class="tool-btn" data-cmd="HIGH_PERFORMANCE_PLAN" data-special="high-performance-plan">
           <span class="btn-icon"><i data-lucide="zap" style="width:22px;height:22px"></i></span>
-          <span class="btn-text"><span class="btn-title">Modo Alto Desempenho</span><span class="btn-desc">Plano clássico: prioriza clock da CPU sobre economia de energia</span></span>
+          <span class="btn-text"><span class="btn-title">Modo Alto Desempenho</span><span class="btn-desc">Ativa ou desbloqueia o plano clássico de Alto Desempenho da CPU</span></span>
         </button>
         <button class="tool-btn" data-cmd="ACTIVATE_ULTIMATE_PERFORMANCE" data-special="ultimate-performance">
           <span class="btn-icon"><i data-lucide="flame" style="width:22px;height:22px"></i></span>
@@ -2230,9 +2419,9 @@
           <span class="btn-icon"><i data-lucide="wrench" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">DISM - Reparar Imagem</span><span class="btn-desc">Repara a imagem do Windows</span></span>
         </button>
-        <button class="tool-btn" data-cmd="chkdsk C: /f /r /x">
+        <button class="tool-btn" data-cmd="CHKDSK_WIZARD" data-special="chkdsk-wizard">
           <span class="btn-icon"><i data-lucide="hard-drive" style="width:22px;height:22px"></i></span>
-          <span class="btn-text"><span class="btn-title">CHKDSK - Verificar Disco</span><span class="btn-desc">Agenda verificação do disco C: na reinicialização</span></span>
+          <span class="btn-text"><span class="btn-title">CHKDSK - Verificar Disco</span><span class="btn-desc">Escolha entre verificação online rápida ou agendamento no boot</span></span>
         </button>
         <button class="tool-btn" data-cmd="defrag C: /U /V">
           <span class="btn-icon"><i data-lucide="layers" style="width:22px;height:22px"></i></span>
@@ -2266,9 +2455,9 @@
           <span class="btn-icon"><i data-lucide="rotate-ccw" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Resetar Winsock/TCP</span><span class="btn-desc">Reseta configurações de rede (requer reinício)</span></span>
         </button>
-        <button class="tool-btn" data-cmd="powershell -NoProfile -Command &quot;$creds = cmdkey /list | Select-String -Pattern 'Target:|Destino:'; $count = 0; foreach ($c in $creds) { $t = ($c.Line -replace '^\s*(Target|Destino):\s*','').Trim(); if ($t -and $t -notmatch '(?i)MicrosoftAccount|Virtualapp|WindowsLive|SSO_POP') { cmdkey /delete:$t | Out-Null; $count++ } }; if ($count -gt 0) { Write-Output ('Total de ' + $count + ' credencial(is) de rede removida(s) com sucesso.') } else { Write-Output 'Nenhuma credencial de rede antiga precisava ser removida.' }&quot;">
+        <button class="tool-btn danger" data-cmd="CLEAR_NET_CREDS" data-special="clear-net-creds">
           <span class="btn-icon"><i data-lucide="key-round" style="width:22px;height:22px"></i></span>
-          <span class="btn-text"><span class="btn-title">Limpar Credenciais de Rede</span><span class="btn-desc">Remove senhas e credenciais antigas armazenadas</span></span>
+          <span class="btn-text"><span class="btn-title">Limpar Credenciais de Rede</span><span class="btn-desc">Remove senhas de rede armazenadas preservando contas do sistema</span></span>
         </button>
         <button class="tool-btn" data-cmd="ADD_NET_CRED" data-special="add-net-cred">
           <span class="btn-icon"><i data-lucide="key-round" style="width:22px;height:22px"></i></span>
@@ -2358,9 +2547,9 @@
           <span class="btn-icon"><i data-lucide="hard-drive-download" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Central de Backup &amp; Restauração de Drivers</span><span class="btn-desc">Crie e restaure backups completos de drivers com 1 clique</span></span>
         </button>
-        <button class="tool-btn danger" data-cmd="shutdown /r /t 30 /c &quot;Reiniciando via ThunderTools&quot;">
+        <button class="tool-btn danger" data-cmd="REBOOT_30S" data-special="reboot-30s">
           <span class="btn-icon"><i data-lucide="power" style="width:22px;height:22px"></i></span>
-          <span class="btn-text"><span class="btn-title">Reiniciar em 30s</span><span class="btn-desc">Agenda reinicialização do sistema</span></span>
+          <span class="btn-text"><span class="btn-title">Reiniciar em 30s</span><span class="btn-desc">Agenda reinicialização do sistema após confirmação</span></span>
         </button>
         <button class="tool-btn" data-cmd="shutdown /a">
           <span class="btn-icon"><i data-lucide="x-circle" style="width:22px;height:22px"></i></span>
@@ -2426,9 +2615,9 @@
 
       <!-- AVANÇADO -->
       <div class="tab-content" id="tab-avancado">
-        <button class="tool-btn" data-cmd="del /q/f/s %TEMP%\* & del /q/f/s %SystemRoot%\Temp\* & del /q/f/s %SystemRoot%\Prefetch\*">
+        <button class="tool-btn" data-cmd="CLEAN_TEMP_SAFE" data-special="clean-temp-safe">
           <span class="btn-icon"><i data-lucide="trash-2" style="width:22px;height:22px"></i></span>
-          <span class="btn-text"><span class="btn-title">Limpar Arquivos Temporários</span><span class="btn-desc">Remove temp, prefetch e cache do Windows</span></span>
+          <span class="btn-text"><span class="btn-title">Limpar Arquivos Temporários</span><span class="btn-desc">Remove arquivos temporários de %TEMP% e Windows\Temp com segurança</span></span>
         </button>
         <button class="tool-btn" data-cmd="MANAGE_STARTUP_FULL" data-special="manage-startup-full">
           <span class="btn-icon"><i data-lucide="list-Filter" style="width:22px;height:22px"></i></span>
@@ -2446,9 +2635,9 @@
           <span class="btn-icon"><i data-lucide="history" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Gerenciador de Pontos de Restauração</span><span class="btn-desc">Liste pontos existentes com data/descrição, crie ou restaure o sistema</span></span>
         </button>
-        <button class="tool-btn" data-cmd="powershell -NoProfile -Command &quot;taskkill /f /im explorer.exe 2>$null; Start-Sleep -Milliseconds 600; Remove-Item -Path \&quot;$env:LOCALAPPDATA\IconCache.db\&quot; -Force -ErrorAction SilentlyContinue; Remove-Item -Path \&quot;$env:LOCALAPPDATA\Microsoft\Windows\Explorer\iconcache*\&quot; -Force -ErrorAction SilentlyContinue; Remove-Item -Path \&quot;$env:LOCALAPPDATA\Microsoft\Windows\Explorer\thumbcache*\&quot; -Force -ErrorAction SilentlyContinue; Start-Process explorer.exe; Write-Output 'Cache de icones/miniaturas reconstruido e Windows Explorer reiniciado com sucesso!'&quot;">
+        <button class="tool-btn" data-cmd="REPAIR_ICON_CACHE" data-special="repair-icon-cache">
           <span class="btn-icon"><i data-lucide="refresh-cw" style="width:22px;height:22px"></i></span>
-          <span class="btn-text"><span class="btn-title">Reparar Cache de Ícones &amp; Explorer</span><span class="btn-desc">Limpa iconcache/thumbcache e reinicia o explorer.exe</span></span>
+          <span class="btn-text"><span class="btn-title">Reparar Cache de Ícones &amp; Explorer</span><span class="btn-desc">Limpa iconcache/thumbcache e garante reinício do explorer.exe</span></span>
         </button>
         <button class="tool-btn danger" data-cmd="REMOVE_UWP_BLOATWARE" data-special="remove-uwp-bloatware">
           <span class="btn-icon"><i data-lucide="package-minus" style="width:22px;height:22px"></i></span>
@@ -2462,9 +2651,9 @@
           <span class="btn-icon"><i data-lucide="wifi" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">DNS Cloudflare (Wi-Fi)</span><span class="btn-desc">Configura DNS 1.1.1.1 e 1.0.0.1</span></span>
         </button>
-        <button class="tool-btn" data-cmd="DISM /Online /Cleanup-Image /StartComponentCleanup /ResetBase">
+        <button class="tool-btn" data-cmd="DISM /Online /Cleanup-Image /StartComponentCleanup">
           <span class="btn-icon"><i data-lucide="package-x" style="width:22px;height:22px"></i></span>
-          <span class="btn-text"><span class="btn-title">Limpar WinSxS</span><span class="btn-desc">Remove componentes antigos do Windows</span></span>
+          <span class="btn-text"><span class="btn-title">Limpar WinSxS</span><span class="btn-desc">Remove componentes antigos do Windows mantendo desinstalação segura de updates</span></span>
         </button>
         <button class="tool-btn" data-cmd="powershell -Command &quot;Optimize-Volume -DriveLetter C -ReTrim -Verbose&quot;">
           <span class="btn-icon"><i data-lucide="zap" style="width:22px;height:22px"></i></span>
@@ -2517,11 +2706,6 @@
   </div>
 
   <div id="toast-container"></div>
-  <script>
-    if (window.lucide) {
-      window.lucide.createIcons()
-    }
-  </script>
   <script type="module" src="renderer.js"></script>
 </body>
 </html>

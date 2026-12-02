@@ -44,12 +44,6 @@ function formatDateTimeBr(dateObj) {
   }
 }
 
-function formatBytes(bytes) {
-  if (!bytes || isNaN(bytes) || bytes <= 0) return '0 GB';
-  const gb = bytes / (1024 ** 3);
-  return `${gb.toFixed(1)} GB`;
-}
-
 /**
  * Mapeia comandos e títulos conhecidos para descrições técnicas corporativas
  */
@@ -121,6 +115,7 @@ function buildServiceOrderHtmlReport(hwData = {}, diagData = {}, extraData = {})
   const protocol = rawProtocol.toUpperCase().startsWith('OS Nº') ? rawProtocol : `OS Nº ${rawProtocol}`;
 
   // Dados do Atendimento
+  const appVersion = String(extraData.appVersion || '2.0.5').trim();
   const clientName = String(extraData.clientName || '').trim();
   const techName = String(extraData.techName || '').trim();
   const serviceType = String(extraData.serviceType || 'Manutenção Preventiva & Otimização do Sistema').trim();
@@ -1255,7 +1250,7 @@ function buildServiceOrderHtmlReport(hwData = {}, diagData = {}, extraData = {})
   <!-- 9. RODAPÉ INSTITUCIONAL -->
   <footer class="doc-footer">
     <div class="footer-left">
-      <span>ThunderTools Enterprise v1.1.1</span>
+      <span>ThunderTools Enterprise v${escapeHtml(appVersion)}</span>
       <span>•</span>
       <span>Thunder (<strong>ThunderTools</strong>)</span>
       <span>•</span>

@@ -3,7 +3,7 @@ node_modules/
 
 # Builds e empacotamento
 dist/
-build/
+build/_tmp_*
 
 # Logs e arquivos de depuração
 logs/
@@ -23,3 +23,17 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 .DS_Store
+
+# Build dos helpers nativos (C#)
+native/tt-sensors/bin/
+native/tt-sensors/obj/
+native/tt-installer/bin/
+native/tt-installer/obj/
+
+# Credenciais e armazenamento local do site web (nunca versionar no GitHub!)
+website/config.php
+website/storage/
+
+# Segredos locais da Thunder IA e cofre criptografado gerado no build (nunca versionar!)
+.secrets/
+aiVault.generated.js

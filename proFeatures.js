@@ -28,13 +28,13 @@ export function encodePs(script) {
   return btoa(utf16le);
 }
 
-export async function runPs(script) {
+export async function runPs(script, options = {}) {
   const cmd = `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encodePs(script)}`;
-  return await window.api.runCommand(cmd);
+  return await window.api.runCommand(cmd, options);
 }
 
-export async function runPsJson(script, fallback = []) {
-  const res = await runPs(script);
+export async function runPsJson(script, fallback = [], options = {}) {
+  const res = await runPs(script, options);
   if (!res || !res.output) return fallback;
   const raw = res.output.trim();
   if (!raw) return fallback;
@@ -60,6 +60,91 @@ export async function runPsJson(script, fallback = []) {
   }
 }
 
+export const CRITICAL_PROCESS_NAMES = new Set([
+  'system', 'idle', 'system idle process', 'registry', 'memory compression',
+  'smss', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'lsaiso',
+  'dwm', 'fontdrvhost', 'sihost', 'ntoskrnl', 'vmmem', 'msmpeng', 'nissrv',
+  'securityhealthservice', 'sgrmbroker', 'thundertools', 'electron'
+]);
+
+export const CRITICAL_SERVICE_NAMES = new Set([
+  'rpcss', 'dcomlaunch', 'lsm', 'samss', 'bfe', 'mpssvc', 'windefend',
+  'cryptsvc', 'eventlog', 'plugplay', 'power', 'profsvc', 'schedule',
+  'trustedinstaller', 'usermanager', 'winmgmt', 'dnscache', 'dhcp',
+  'nsi', 'netman', 'lanmanserver', 'lanmanworkstation', 'gpsvc', 'brokerinfrastructure',
+  'systemeventsbroker', 'stateRepository', 'staterepository', 'coremessagingregistrar'
+]);
+
+export function isProtectedProcessEntry(procName, serviceNamesStr = '', pid = 0, protectUnknownSvchost = false) {
+  const numPid = Number(pid) || 0;
+  if (numPid > 0 && numPid <= 4) return true;
+  const norm = String(procName || '').trim().toLowerCase().replace(/\.exe$/i, '');
+  if (!norm || CRITICAL_PROCESS_NAMES.has(norm)) return true;
+  if (norm === 'svchost') {
+    const svcs = String(serviceNamesStr || '')
+      .split(',')
+      .map(s => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (svcs.length === 0) return protectUnknownSvchost;
+    if (svcs.some(s => CRITICAL_SERVICE_NAMES.has(s))) return true;
+  }
+  return false;
+}
+
+export function showConfirmActionModal({
+  title = 'Confirmar Ação',
+  desc = '',
+  warning = '',
+  confirmLabel = 'Confirmar',
+  cancelLabel = 'Cancelar',
+  danger = false
+} = {}) {
+  return new Promise((resolve) => {
+    const existing = document.getElementById('tt-pro-confirm-overlay');
+    if (existing) existing.remove();
+
+    const ov = document.createElement('div');
+    ov.id = 'tt-pro-confirm-overlay';
+    ov.className = 'modal-overlay';
+    ov.style.zIndex = '10050';
+    ov.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true" style="max-width:490px;width:92vw;padding:22px 24px;">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+          <div style="width:40px;height:40px;border-radius:10px;background:${danger ? 'rgba(239,68,68,0.16)' : 'rgba(245,158,11,0.16)'};border:1px solid ${danger ? 'rgba(239,68,68,0.4)' : 'rgba(245,158,11,0.4)'};display:flex;align-items:center;justify-content:center;color:${danger ? '#f87171' : '#fbbf24'};flex-shrink:0;">
+            <i data-lucide="${danger ? 'alert-octagon' : 'alert-triangle'}" style="width:20px;height:20px"></i>
+          </div>
+          <div>
+            <div style="font-size:15px;font-weight:800;color:#f8fafc;">${escapeHtml(title)}</div>
+          </div>
+        </div>
+        ${desc ? `<div style="font-size:12.5px;color:#cbd5e1;line-height:1.55;margin-bottom:12px;">${escapeHtml(desc)}</div>` : ''}
+        ${warning ? `
+          <div style="background:${danger ? 'rgba(239,68,68,0.1)' : 'rgba(245,158,11,0.09)'};border:1px solid ${danger ? 'rgba(239,68,68,0.32)' : 'rgba(245,158,11,0.3)'};border-radius:9px;padding:10px 12px;font-size:11.5px;color:${danger ? '#fca5a5' : '#fde68a'};line-height:1.45;margin-bottom:16px;">
+            ${escapeHtml(warning)}
+          </div>
+        ` : ''}
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="modal-btn secondary" id="tt-pro-confirm-cancel">${escapeHtml(cancelLabel)}</button>
+          <button type="button" class="modal-btn primary" id="tt-pro-confirm-ok" style="${danger ? 'background:linear-gradient(135deg,#dc2626,#991b1b);border:none;' : ''}">${escapeHtml(confirmLabel)}</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(ov);
+    createLucideIcons(ov);
+
+    const finish = (val) => {
+      document.removeEventListener('keydown', onKey);
+      ov.remove();
+      resolve(val);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') finish(false); };
+    document.addEventListener('keydown', onKey);
+    ov.querySelector('#tt-pro-confirm-cancel').addEventListener('click', () => finish(false));
+    ov.querySelector('#tt-pro-confirm-ok').addEventListener('click', () => finish(true));
+    ov.addEventListener('click', (e) => { if (e.target === ov) finish(false); });
+  });
+}
+
 function getHistoryItems() {
   try {
     return JSON.parse(localStorage.getItem('thundertools_history') || '[]');
@@ -74,7 +159,14 @@ function bindModalClose(overlay, closeSelector = '.modal-close-icon-btn, [data-c
     document.removeEventListener('keydown', onKeyDown);
   };
   const onKeyDown = (e) => {
-    if (e.key === 'Escape') close();
+    if (e.key !== 'Escape') return;
+    const visibleOverlays = Array.from(document.querySelectorAll('.modal-overlay')).filter(
+      el => el.style.display !== 'none'
+    );
+    if (visibleOverlays.length > 0 && visibleOverlays[visibleOverlays.length - 1] !== overlay) {
+      return;
+    }
+    close();
   };
   document.addEventListener('keydown', onKeyDown);
   overlay.addEventListener('click', (e) => {
@@ -421,6 +513,12 @@ export function showServiceOrderModal(ctx = {}) {
   createLucideIcons(overlay);
   bindModalClose(overlay);
 
+  try {
+    const savedTechName = localStorage.getItem('thundertools_tech_name') || '';
+    const techInput = overlay.querySelector('#so-tech-name');
+    if (techInput && savedTechName) techInput.value = savedTechName;
+  } catch (_) {}
+
   const statusBox = overlay.querySelector('#so-status-box');
   const setStatus = (msg, isOk = true) => {
     statusBox.style.display = 'block';
@@ -485,9 +583,13 @@ export function showServiceOrderModal(ctx = {}) {
     const orig = btn.innerHTML;
     btn.innerHTML = 'Gerando PDF...';
     const shouldIncludeHist = overlay.querySelector('#so-include-history')?.checked !== false;
+    const techNameVal = overlay.querySelector('#so-tech-name').value.trim();
+    try {
+      if (techNameVal) localStorage.setItem('thundertools_tech_name', techNameVal);
+    } catch (_) {}
     const payload = {
       clientName: overlay.querySelector('#so-client-name').value.trim(),
-      techName: overlay.querySelector('#so-tech-name').value.trim(),
+      techName: techNameVal,
       spaceFreed: overlay.querySelector('#so-space-freed').value.trim(),
       serviceNotes: overlay.querySelector('#so-notes').value.trim(),
       historyItems: shouldIncludeHist ? getHistoryItems() : []
@@ -527,6 +629,9 @@ export function showServiceOrderModal(ctx = {}) {
     try {
       const clientName = overlay.querySelector('#so-client-name').value.trim();
       const techName = overlay.querySelector('#so-tech-name').value.trim();
+      try {
+        if (techName) localStorage.setItem('thundertools_tech_name', techName);
+      } catch (_) {}
       const spaceFreed = overlay.querySelector('#so-space-freed').value.trim() || 'Verificado e Otimizado';
       const serviceNotes = overlay.querySelector('#so-notes').value.trim() || 'Manutenção preventiva profunda, limpeza de arquivos temporários, calibração de rede e auditoria de integridade concluídas com êxito.';
       const shouldIncludeHist = overlay.querySelector('#so-include-history')?.checked !== false;
@@ -581,6 +686,14 @@ export async function initHardwareSummaryStrip() {
   const targetEl = document.getElementById('tt-hw-summary-text');
   if (!targetEl) return;
 
+  // Renderiza instantaneamente o último hardware detectado enquanto atualiza em segundo plano
+  try {
+    const cached = JSON.parse(localStorage.getItem('thundertools_hw_summary_cache') || 'null');
+    if (cached && cached.cpu) {
+      targetEl.innerHTML = `<strong>CPU:</strong> ${escapeHtml(cached.cpu)} &nbsp;•&nbsp; <strong>Placa-Mãe:</strong> ${escapeHtml(cached.board || 'Padrão')} &nbsp;•&nbsp; <strong>GPU:</strong> ${escapeHtml(cached.gpu || 'Integrada')} &nbsp;•&nbsp; <strong>RAM:</strong> ${escapeHtml(cached.ramGB)} GB &nbsp;•&nbsp; <strong>Uptime:</strong> ${escapeHtml(cached.uptime || 'Atualizando...')}`;
+    }
+  } catch (_) {}
+
   const script = `
     $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
     $board = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
@@ -599,6 +712,7 @@ export async function initHardwareSummaryStrip() {
   `;
   const data = await runPsJson(script, null);
   if (data && data.cpu) {
+    try { localStorage.setItem('thundertools_hw_summary_cache', JSON.stringify(data)); } catch (_) {}
     targetEl.innerHTML = `<strong>CPU:</strong> ${escapeHtml(data.cpu)} &nbsp;•&nbsp; <strong>Placa-Mãe:</strong> ${escapeHtml(data.board || 'Padrão')} &nbsp;•&nbsp; <strong>GPU:</strong> ${escapeHtml(data.gpu || 'Integrada')} &nbsp;•&nbsp; <strong>RAM:</strong> ${escapeHtml(data.ramGB)} GB &nbsp;•&nbsp; <strong>Uptime:</strong> ${escapeHtml(data.uptime)}`;
   }
 }
@@ -611,8 +725,8 @@ export function showSmartCareModal(ctx = {}) {
   if (existing) existing.remove();
 
   const tasks = [
-    { id: 'temp', label: 'Limpar Arquivos Temporários, Cache e Prefetch', desc: 'Remove resíduos de %TEMP%, Windows\\Temp e Prefetch.', checked: true },
-    { id: 'dns', label: 'Limpar Cache DNS e Renovar Catálogo de Rede', desc: 'Executa ipconfig /flushdns para acelerar resolução de nomes.', checked: true },
+    { id: 'temp', label: 'Limpar Arquivos Temporários e Filas WER', desc: 'Remove resíduos de %TEMP%, Windows\\Temp e relatórios WER (preservando Prefetch).', checked: true },
+    { id: 'dns', label: 'Limpar Cache DNS e Renovar Resolução de Rede', desc: 'Executa ipconfig /flushdns para acelerar resolução de nomes.', checked: true },
     { id: 'ram', label: 'Otimizar e Liberar Memória RAM Ociosa (Working Set)', desc: 'Desafoga páginas de memória presas por processos em segundo plano.', checked: true },
     { id: 'spooler', label: 'Destravar e Limpar Fila do Spooler de Impressão', desc: 'Reinicia o serviço de impressão e remove trabalhos corrompidos.', checked: true },
     { id: 'trim', label: 'Otimizar Desempenho do SSD (ReTrim)', desc: 'Aciona o comando TRIM na unidade principal para manter velocidade máxima.', checked: true }
@@ -683,16 +797,22 @@ export function showSmartCareModal(ctx = {}) {
   const runBtn = overlay.querySelector('#btn-run-smart-care');
   const resultBanner = overlay.querySelector('#sc-result-banner');
 
-  function updateTaskStatus(id, state) {
+  function updateTaskStatus(id, state, detailText = null) {
     const item = overlay.querySelector(`.sc-task-item[data-task-id="${id}"]`);
     const badge = overlay.querySelector(`[data-status-for="${id}"]`);
+    const descEl = item ? item.querySelector('.sc-task-desc') : null;
     if (!badge) return;
+    if (detailText && descEl) {
+      descEl.textContent = detailText;
+    }
 
     if (state === 'waiting') {
       if (item) {
         item.classList.remove('running', 'completed');
+        item.style.borderColor = '';
       }
       badge.className = 'sc-task-status status-waiting';
+      badge.style.color = '';
       badge.innerHTML = `
         <span class="sc-status-indicator indicator-waiting">
           <span class="sc-pulse-ring"></span>
@@ -704,8 +824,10 @@ export function showSmartCareModal(ctx = {}) {
       if (item) {
         item.classList.remove('completed');
         item.classList.add('running');
+        item.style.borderColor = 'rgba(56, 189, 248, 0.45)';
       }
       badge.className = 'sc-task-status status-running';
+      badge.style.color = '';
       badge.innerHTML = `
         <span class="sc-status-indicator indicator-running">
           <span class="sc-spinner-ring"></span>
@@ -716,8 +838,10 @@ export function showSmartCareModal(ctx = {}) {
       if (item) {
         item.classList.remove('running');
         item.classList.add('completed');
+        item.style.borderColor = 'rgba(16, 185, 129, 0.4)';
       }
       badge.className = 'sc-task-status status-completed';
+      badge.style.color = '';
       badge.innerHTML = `
         <span class="sc-status-indicator indicator-completed">
           <svg class="sc-check-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -726,6 +850,22 @@ export function showSmartCareModal(ctx = {}) {
         </span>
         <span class="sc-status-text">Concluído</span>
       `;
+    } else if (state === 'warning') {
+      if (item) {
+        item.classList.remove('running', 'completed');
+        item.style.borderColor = 'rgba(245, 158, 11, 0.45)';
+      }
+      badge.className = 'sc-task-status';
+      badge.style.color = '#f59e0b';
+      badge.innerHTML = `<span class="sc-status-text" style="color:#f59e0b;font-weight:700;">⚠ Atenção</span>`;
+    } else if (state === 'error') {
+      if (item) {
+        item.classList.remove('running', 'completed');
+        item.style.borderColor = 'rgba(239, 68, 68, 0.5)';
+      }
+      badge.className = 'sc-task-status';
+      badge.style.color = '#ef4444';
+      badge.innerHTML = `<span class="sc-status-text" style="color:#ef4444;font-weight:700;">✖ Falhou</span>`;
     }
   }
 
@@ -759,8 +899,8 @@ export function showSmartCareModal(ctx = {}) {
 
     runBtn.disabled = true;
     runBtn.innerHTML = '<span class="sc-btn-spinner"></span> Executando fila...';
+    resultBanner.style.display = 'none';
 
-    // Se estiver reexecutando, reseta o status das tarefas selecionadas
     selected.forEach(id => {
       updateTaskStatus(id, 'waiting');
     });
@@ -774,20 +914,60 @@ export function showSmartCareModal(ctx = {}) {
       } | ConvertTo-Json -Compress
     `, { freeRamMB: 0, freeDiskMB: 0 });
 
+    let okCount = 0;
+    let warnCount = 0;
+    let realFreedTempMB = 0;
+
     for (const id of selected) {
       updateTaskStatus(id, 'running');
-      await new Promise(r => setTimeout(r, 220));
 
       if (id === 'temp') {
-        await runPs(`
-          Remove-Item -Path "$env:TEMP\\*" -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item -Path "$env:SystemRoot\\Temp\\*" -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item -Path "$env:SystemRoot\\Prefetch\\*" -Recurse -Force -ErrorAction SilentlyContinue
-        `);
+        const tempStat = await runPsJson(`
+          $removed = 0; $skipped = 0; $bytes = 0L
+          function Clean-SafeDir([string]$dirPath) {
+            if ([string]::IsNullOrWhiteSpace($dirPath)) { return }
+            $norm = [System.IO.Path]::GetFullPath($dirPath).TrimEnd('\\')
+            if ($norm.Length -le 3 -or $norm -match '^[A-Za-z]:\\\\(Windows|Windows\\\\System32|Users|Program Files)$') { return }
+            if (-not (Test-Path -LiteralPath $norm)) { return }
+            $rootInfo = Get-Item -LiteralPath $norm -Force -ErrorAction SilentlyContinue
+            if (-not $rootInfo -or ($rootInfo.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+            Get-ChildItem -LiteralPath $norm -Force -ErrorAction SilentlyContinue | ForEach-Object {
+              if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { $script:skipped++; return }
+              if ($_.PSIsContainer) {
+                Clean-SafeDir $_.FullName
+                try {
+                  if (-not (Get-ChildItem -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue)) {
+                    Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop
+                  }
+                } catch {}
+              } else {
+                $sz = $_.Length
+                try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop; $script:removed++; $script:bytes += $sz } catch { $script:skipped++ }
+              }
+            }
+          }
+          $dirs = @($env:TEMP, "$env:SystemRoot\\Temp", "C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportQueue", "C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportArchive")
+          foreach ($d in ($dirs | Where-Object { $_ } | Select-Object -Unique)) { Clean-SafeDir $d }
+          [PSCustomObject]@{ removed = $removed; skipped = $skipped; mb = [math]::Round($bytes / 1MB, 1) } | ConvertTo-Json -Compress
+        `, { removed: 0, skipped: 0, mb: 0 });
+        realFreedTempMB = Number(tempStat.mb) || 0;
+        const msg = tempStat.removed > 0
+          ? `${tempStat.mb} MB removidos (${tempStat.removed} arq.)${tempStat.skipped > 0 ? ` • ${tempStat.skipped} em uso ignorados` : ''}.`
+          : `Nenhum arquivo livre para remoção${tempStat.skipped > 0 ? ` (${tempStat.skipped} em uso)` : ''}.`;
+        updateTaskStatus(id, 'completed', msg);
+        okCount++;
       } else if (id === 'dns') {
-        await window.api.runCommand('ipconfig /flushdns');
+        const res = await window.api.runCommand('ipconfig /flushdns');
+        if (res && res.success) {
+          updateTaskStatus(id, 'completed', 'Cache DNS esvaziado com sucesso.');
+          okCount++;
+        } else {
+          updateTaskStatus(id, 'warning', 'Não foi possível renovar o cache DNS (verifique o serviço Dnscache).');
+          warnCount++;
+        }
       } else if (id === 'ram') {
-        await runPs(`
+        const ramBefore = await runPsJson(`[math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024, 0)`, 0);
+        const trimRes = await runPsJson(`
           $code = @'
           using System;
           using System.Runtime.InteropServices;
@@ -797,17 +977,53 @@ export function showSmartCareModal(ctx = {}) {
           }
 '@
           Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
-          Get-Process | ForEach-Object { try { [MemCleaner]::EmptyWorkingSet($_.Handle) | Out-Null } catch {} }
+          $cnt = 0
+          Get-Process | ForEach-Object { try { if ($_.Handle -ne [IntPtr]::Zero -and [MemCleaner]::EmptyWorkingSet($_.Handle) -ne 0) { $cnt++ } } catch {} }
           [System.GC]::Collect()
-        `);
+          $freeAfter = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024, 0)
+          [PSCustomObject]@{ trimmed = $cnt; freeAfter = $freeAfter } | ConvertTo-Json -Compress
+        `, { trimmed: 0, freeAfter: ramBefore });
+        const deltaRam = Math.max(0, (Number(trimRes.freeAfter) || 0) - (Number(ramBefore) || 0));
+        updateTaskStatus(id, 'completed', deltaRam > 0 ? `+${deltaRam} MB de RAM liberados (${trimRes.trimmed} processos otimizados).` : `${trimRes.trimmed} processos verificados (${trimRes.freeAfter} MB livres).`);
+        okCount++;
       } else if (id === 'spooler') {
-        await window.api.runCommand('net stop spooler & del /Q /F /S %systemroot%\\System32\\spool\\PRINTERS\\* & net start spooler');
+        const spRes = await runPsJson(`
+          $err = $null
+          try {
+            Stop-Service -Name Spooler -Force -ErrorAction SilentlyContinue
+            Get-ChildItem -LiteralPath "$env:SystemRoot\\System32\\spool\\PRINTERS" -Force -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | Remove-Item -Force -ErrorAction SilentlyContinue
+          } catch {
+            $err = $_.Exception.Message
+          } finally {
+            try { Start-Service -Name Spooler -ErrorAction Stop } catch { if (-not $err) { $err = $_.Exception.Message } }
+          }
+          $st = (Get-Service -Name Spooler -ErrorAction SilentlyContinue).Status.ToString()
+          [PSCustomObject]@{ ok = ($st -eq 'Running' -and -not $err); status = $st; err = $err } | ConvertTo-Json -Compress
+        `, { ok: false, status: 'Unknown', err: 'Acesso negado' });
+        if (spRes.ok) {
+          updateTaskStatus(id, 'completed', 'Fila de impressão limpa e serviço Spooler confirmado em execução.');
+          okCount++;
+        } else {
+          updateTaskStatus(id, 'warning', `Spooler (${spRes.status || 'inativo'}): requer privilégios de Administrador.`);
+          warnCount++;
+        }
       } else if (id === 'trim') {
-        await runPs('Optimize-Volume -DriveLetter C -ReTrim -ErrorAction SilentlyContinue');
+        const trimOut = await runPsJson(`
+          try {
+            Optimize-Volume -DriveLetter C -ReTrim -ErrorAction Stop | Out-Null
+            [PSCustomObject]@{ ok = $true; msg = 'Comando TRIM concluído na unidade C:.' } | ConvertTo-Json -Compress
+          } catch {
+            [PSCustomObject]@{ ok = $false; msg = $_.Exception.Message } | ConvertTo-Json -Compress
+          }
+        `, { ok: false, msg: 'Requer Administrador ou unidade não suporta TRIM' });
+        if (trimOut.ok) {
+          updateTaskStatus(id, 'completed', trimOut.msg);
+          okCount++;
+        } else {
+          updateTaskStatus(id, 'warning', 'TRIM não aplicado (requer Administrador ou disco não-SSD).');
+          warnCount++;
+        }
       }
-
-      await new Promise(r => setTimeout(r, 180));
-      updateTaskStatus(id, 'completed');
     }
 
     const afterMetrics = await runPsJson(`
@@ -819,21 +1035,164 @@ export function showSmartCareModal(ctx = {}) {
       } | ConvertTo-Json -Compress
     `, { freeRamMB: 0, freeDiskMB: 0 });
 
-    const gainedRam = Math.max(24, (afterMetrics.freeRamMB || 0) - (beforeMetrics.freeRamMB || 0));
-    const gainedDisk = Math.max(12, (afterMetrics.freeDiskMB || 0) - (beforeMetrics.freeDiskMB || 0));
+    // Métricas 100% REAIS (sem valores mínimos artificiais!)
+    const gainedRam = Math.max(0, (afterMetrics.freeRamMB || 0) - (beforeMetrics.freeRamMB || 0));
+    const gainedDiskDelta = Math.max(0, (afterMetrics.freeDiskMB || 0) - (beforeMetrics.freeDiskMB || 0));
+    const gainedDisk = Math.max(gainedDiskDelta, realFreedTempMB);
+
+    // Re-audita o diagnóstico real do sistema e atualiza o banner da aba Início
+    let freshDiag = null;
+    try {
+      if (window.api?.getSystemDiagnostics) {
+        freshDiag = await window.api.getSystemDiagnostics({ force: true });
+      }
+    } catch (_) {}
+    window.dispatchEvent(new CustomEvent('tt:refresh-diagnostics'));
+
+    const remainingAlerts = (freshDiag && Array.isArray(freshDiag.aiCorruptions)) ? freshDiag.aiCorruptions : [];
+    const hasRemaining = remainingAlerts.length > 0 || warnCount > 0;
+
+    // Coleta até 3 ferramentas recomendadas para os alertas restantes
+    const recTools = [];
+    const seenTools = new Set();
+    for (const al of remainingAlerts) {
+      for (const tl of (al.recommendedTools || [])) {
+        const k = tl.special || tl.cmd || tl.action || tl.label;
+        if (!seenTools.has(k) && recTools.length < 3) {
+          seenTools.add(k);
+          recTools.push(tl);
+        }
+      }
+    }
+
+    const recToolsHtml = recTools.length > 0
+      ? `<div style="margin-top:10px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.1);">
+          <div style="font-size:11.5px; font-weight:700; color:#fbbf24; margin-bottom:6px;">
+            ⚠ Ainda existem ${remainingAlerts.length} ponto(s) de atenção (Saúde: ${freshDiag.healthScore}/100). Ferramentas recomendadas:
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            ${recTools.map(tl => {
+              const attrs = tl.special
+                ? `data-sc-special="${escapeHtml(tl.special)}"`
+                : tl.action
+                ? `data-sc-action="${escapeHtml(tl.action)}"`
+                : `data-sc-cmd="${escapeHtml(tl.cmd || '')}"`;
+              return `<button type="button" class="sc-rec-btn" ${attrs} style="background:rgba(15,23,42,0.8); border:1px solid rgba(251,191,36,0.45); color:#fde68a; border-radius:7px; padding:5px 10px; font-size:11px; font-weight:700; cursor:pointer;">🔧 ${escapeHtml(tl.label)}</button>`;
+            }).join('')}
+            <button type="button" id="sc-open-full-diag" style="background:rgba(99,102,241,0.22); border:1px solid rgba(129,140,248,0.5); color:#c7d2fe; border-radius:7px; padding:5px 10px; font-size:11px; font-weight:700; cursor:pointer;">Ver Diagnóstico Completo</button>
+          </div>
+        </div>`
+      : '';
 
     resultBanner.style.display = 'block';
+    resultBanner.style.background = hasRemaining ? 'rgba(245, 158, 11, 0.12)' : 'rgba(16, 185, 129, 0.14)';
+    resultBanner.style.border = hasRemaining ? '1px solid rgba(245, 158, 11, 0.4)' : '1px solid rgba(16, 185, 129, 0.38)';
     resultBanner.innerHTML = `
-      <strong>✨ Manutenção 1-Clique Concluída com Sucesso!</strong><br>
-      • <strong>Espaço em Disco Recuperado:</strong> ~${gainedDisk} MB liberados na unidade C:<br>
-      • <strong>Memória RAM Desafogada:</strong> +${gainedRam} MB imediatamente disponíveis (${afterMetrics.freeRamMB} MB livres agora)
+      <strong>${hasRemaining ? '⚠ Manutenção 1-Clique Concluída com Recomendações' : '✨ Manutenção 1-Clique Concluída com Sucesso!'}</strong>
+      <span style="font-size:11px; opacity:0.85;">(${okCount} concluída(s)${warnCount > 0 ? ` • ${warnCount} com atenção` : ''})</span><br>
+      • <strong>Espaço em Disco Liberado (Real):</strong> ${gainedDisk > 0 ? `${gainedDisk.toFixed(1)} MB liberados` : '0 MB (temporários já limpos ou em uso)'} na unidade C:<br>
+      • <strong>Memória RAM Liberada (Real):</strong> ${gainedRam > 0 ? `+${gainedRam} MB liberados` : 'Estável'} (${afterMetrics.freeRamMB} MB livres agora)
+      ${recToolsHtml}
     `;
 
+    resultBanner.querySelectorAll('.sc-rec-btn').forEach(b => {
+      b.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (b.disabled) return;
+        const sp = b.getAttribute('data-sc-special');
+        const ac = b.getAttribute('data-sc-action');
+        const cm = b.getAttribute('data-sc-cmd');
+        const labelText = b.textContent.trim();
+
+        if (sp) {
+          const tBtn = document.querySelector(`.tool-btn[data-special="${sp}"]`);
+          // Mantém o modal Smart Care aberto por trás; a ferramenta recomendada abre por cima
+          if (tBtn) tBtn.click();
+        } else if (ac === 'cleanmgr' && window.api?.openCleanmgr) {
+          window.api.openCleanmgr();
+          toast('info', 'Limpeza de Disco', 'Abrindo utilitário nativo cleanmgr...');
+        } else if (cm) {
+          const tBtn = Array.from(document.querySelectorAll('.tool-btn')).find(
+            el => !el.dataset.special && (el.dataset.cmd || '').trim().toLowerCase() === cm.trim().toLowerCase()
+          );
+          if (tBtn) {
+            const normCm = cm.trim().toLowerCase();
+            const runningWin = document.querySelector('.service-progress-window.running');
+            if (runningWin) {
+              const runCmd = (runningWin.dataset.cmd || '').trim().toLowerCase();
+              if (runCmd && runCmd === normCm) {
+                runningWin.classList.remove('minimized');
+                runningWin.classList.add('expanded');
+                toast('info', labelText, 'Este serviço já está em execução na janela de progresso.');
+              } else {
+                toast('warning', labelText, 'Já existe outro serviço em andamento. Aguarde o término ou cancele-o antes de iniciar este.');
+              }
+              return;
+            }
+            if (tBtn.disabled || tBtn.style.pointerEvents === 'none') {
+              toast('info', labelText, 'Este serviço já está em execução no momento.');
+              return;
+            }
+            const origHtml = b.innerHTML;
+            b.disabled = true;
+            b.textContent = '⏳ Executando...';
+            const onDone = (ev) => {
+              if (!ev.detail || (ev.detail.cmd || '').trim().toLowerCase() !== cm.trim().toLowerCase()) return;
+              window.removeEventListener('tt:command-completed', onDone);
+              if (!b.isConnected) return;
+              if (ev.detail.success) {
+                b.textContent = '✔ Concluído';
+                b.style.borderColor = 'rgba(16, 185, 129, 0.5)';
+                b.style.color = '#6ee7b7';
+              } else {
+                b.disabled = false;
+                b.innerHTML = origHtml;
+              }
+            };
+            window.addEventListener('tt:command-completed', onDone);
+            tBtn.click();
+          } else {
+            const origHtml = b.innerHTML;
+            b.disabled = true;
+            b.textContent = '⏳ Executando...';
+            try {
+              const res = window.api?.runTrackedCommand
+                ? await window.api.runTrackedCommand(cm, `sc-rec-${Date.now()}`)
+                : await window.api?.runCommand(cm);
+              if (res && res.success) {
+                b.textContent = '✔ Concluído';
+                b.style.borderColor = 'rgba(16, 185, 129, 0.5)';
+                b.style.color = '#6ee7b7';
+                toast('success', labelText, 'Serviço concluído com sucesso!');
+                window.dispatchEvent(new CustomEvent('tt:refresh-diagnostics'));
+              } else {
+                b.disabled = false;
+                b.innerHTML = origHtml;
+                toast('warning', labelText, res?.output || 'Não foi possível concluir o comando.');
+              }
+            } catch (err) {
+              b.disabled = false;
+              b.innerHTML = origHtml;
+              toast('error', labelText, err?.message || 'Erro ao executar serviço.');
+            }
+          }
+        }
+      });
+    });
+    const openFullBtn = resultBanner.querySelector('#sc-open-full-diag');
+    if (openFullBtn) {
+      openFullBtn.addEventListener('click', () => {
+        overlay.remove();
+        const fixBtn = document.getElementById('btn-fix-issues');
+        if (fixBtn) fixBtn.click();
+      });
+    }
+
     runBtn.disabled = false;
-    runBtn.innerHTML = '<i data-lucide="check" style="width:14px;height:14px"></i> Executar Novamente';
+    runBtn.innerHTML = '<i data-lucide="refresh-cw" style="width:14px;height:14px"></i> Executar Novamente';
     createLucideIcons(overlay);
-    addToHistory('Manutenção 1-Clique (Smart Care)', `${selected.length} rotinas executadas`, true, 'sparkles');
-    toast('success', 'Smart Care Concluído', `Otimização finalizada! +${gainedRam} MB RAM livre.`);
+    addToHistory('Manutenção 1-Clique (Smart Care)', `${okCount} ok${warnCount > 0 ? `, ${warnCount} aviso(s)` : ''} • ${gainedDisk.toFixed(1)} MB disco`, warnCount === 0, 'sparkles');
+    toast(hasRemaining ? 'warning' : 'success', 'Smart Care Finalizado', hasRemaining ? `Rotina concluída (${okCount} ok, ${warnCount} atenção). Veja as ferramentas recomendadas.` : `Otimização concluída! ${gainedDisk.toFixed(1)} MB liberados.`);
   });
 }
 
@@ -959,10 +1318,14 @@ export async function showPrivacyDebloatModal(ctx = {}) {
   overlay.querySelector('#btn-priv-apply').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     const selected = Array.from(overlay.querySelectorAll('.priv-toggle-cb:checked')).map(c => c.value);
+    if (!selected.length) {
+      toast('warning', 'Nenhuma Opção Selecionada', 'Marque ao menos uma proteção de privacidade para aplicar.');
+      return;
+    }
     btn.disabled = true;
     btn.textContent = 'Aplicando no Registro...';
 
-    const scriptLines = [];
+    const scriptLines = [`$ErrorActionPreference = 'Stop'`];
     if (selected.includes('telemetry')) {
       scriptLines.push(`New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection' -Force | Out-Null`);
       scriptLines.push(`Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection' -Name 'AllowTelemetry' -Value 0 -Type DWord -Force`);
@@ -1000,9 +1363,15 @@ export async function showPrivacyDebloatModal(ctx = {}) {
     btn.innerHTML = '<i data-lucide="shield-check" style="width:15px;height:15px"></i> Aplicar Proteções Selecionadas';
     createLucideIcons(overlay);
 
-    showMsg(`✔ <strong>Privacidade Otimizada:</strong> ${selected.length} regra(s) de proteção e desativação de telemetria foram aplicadas com sucesso.`, true);
-    toast('success', 'Privacidade & Debloat', `${selected.length} otimizações de privacidade aplicadas!`);
-    addToHistory('Painel de Privacidade (Debloat)', `${selected.length} proteções ativadas`, res.success, 'shield-off');
+    if (res && res.success) {
+      showMsg(`✔ <strong>Privacidade Otimizada:</strong> ${selected.length} regra(s) de proteção e desativação de telemetria foram aplicadas com sucesso.`, true);
+      toast('success', 'Privacidade & Debloat', `${selected.length} otimizações de privacidade aplicadas!`);
+      addToHistory('Painel de Privacidade (Debloat)', `${selected.length} proteções ativadas`, true, 'shield-off');
+    } else {
+      showMsg(`⚠ <strong>Falha ao aplicar regras:</strong> ${escapeHtml(res?.output || 'Verifique privilégios de Administrador.')}`, false);
+      toast('error', 'Privacidade & Debloat', res?.output || 'Não foi possível aplicar todas as chaves no Registro.');
+      addToHistory('Painel de Privacidade (Debloat)', `${selected.length} proteções falharam`, false, 'shield-off');
+    }
   });
 
   overlay.querySelector('#btn-priv-restore').addEventListener('click', async (e) => {
@@ -1012,21 +1381,31 @@ export async function showPrivacyDebloatModal(ctx = {}) {
     const restoreScript = `
       Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection' -Name 'AllowTelemetry' -ErrorAction SilentlyContinue
       Set-Service -Name 'DiagTrack' -StartupType Automatic -ErrorAction SilentlyContinue
+      Start-Service -Name 'DiagTrack' -ErrorAction SilentlyContinue
       Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager' -Name 'SystemPaneSuggestionsEnabled' -Value 1 -Type DWord -ErrorAction SilentlyContinue
       Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager' -Name 'SilentInstalledAppsEnabled' -Value 1 -Type DWord -ErrorAction SilentlyContinue
+      Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager' -Name 'SubscribedContent-338388Enabled' -Value 1 -Type DWord -ErrorAction SilentlyContinue
+      Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager' -Name 'RotatingLockScreenOverlayEnabled' -Value 1 -Type DWord -ErrorAction SilentlyContinue
+      Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager' -Name 'SubscribedContent-338387Enabled' -Value 1 -Type DWord -ErrorAction SilentlyContinue
       Remove-ItemProperty -Path 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer' -Name 'DisableSearchBoxSuggestions' -ErrorAction SilentlyContinue
       Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search' -Name 'BingSearchEnabled' -Value 1 -Type DWord -ErrorAction SilentlyContinue
       Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System' -Name 'PublishUserActivities' -ErrorAction SilentlyContinue
       Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System' -Name 'EnableActivityFeed' -ErrorAction SilentlyContinue
       Remove-ItemProperty -Path 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot' -Name 'TurnOffWindowsCopilot' -ErrorAction SilentlyContinue
     `;
-    await runPs(restoreScript);
+    const res = await runPs(restoreScript);
     btn.disabled = false;
     btn.innerHTML = '<i data-lucide="rotate-ccw" style="width:14px;height:14px"></i> Restaurar Padrão do Windows';
     createLucideIcons(overlay);
-    showMsg('✔ Todas as configurações de telemetria, pesquisa e Menu Iniciar foram restauradas para o padrão original da Microsoft.', true);
-    toast('info', 'Padrão Restaurado', 'Configurações originais do Windows restauradas.');
-    addToHistory('Restaurar Padrão de Privacidade', 'Padrão do Windows restaurado', true, 'rotate-ccw');
+    if (res && res.success) {
+      showMsg('✔ Todas as configurações de telemetria, pesquisa, tela de bloqueio e Menu Iniciar foram restauradas para o padrão original da Microsoft.', true);
+      toast('info', 'Padrão Restaurado', 'Configurações originais do Windows restauradas.');
+      addToHistory('Restaurar Padrão de Privacidade', 'Padrão do Windows restaurado', true, 'rotate-ccw');
+    } else {
+      showMsg(`⚠ <strong>Falha parcial ao restaurar:</strong> ${escapeHtml(res?.output || 'Verifique permissões de Administrador.')}`, false);
+      toast('error', 'Erro ao Restaurar', res?.output || 'Falha ao restaurar configurações padrão.');
+      addToHistory('Restaurar Padrão de Privacidade', 'Falha na restauração', false, 'rotate-ccw');
+    }
   });
 }
 
@@ -1163,6 +1542,7 @@ export async function showPortsProcessAuditModal(ctx = {}) {
       }
 
       const procIdentifier = c.ServiceName ? `${c.ProcessName} [${c.ServiceName}]` : c.ProcessName;
+      const isProtected = isProtectedProcessEntry(c.ProcessName, c.ServiceName, c.OwningProcess, true);
 
       return `
         <div class="startup-picker-item" data-search="${escapeHtml(searchStr)}" style="cursor:default; align-items:flex-start; padding:12px 14px;">
@@ -1181,7 +1561,10 @@ export async function showPortsProcessAuditModal(ctx = {}) {
           <div style="display:flex; align-items:center; gap:8px; margin-left:12px; flex-shrink:0;">
             ${hasService ? `<span class="startup-picker-badge" style="color:#c084fc; border-color:rgba(192,132,252,0.35); background:rgba(192,132,252,0.12); font-size:10px; font-weight:700;">SERVIÇO</span>` : ''}
             <span class="startup-picker-badge" style="${isListen ? 'color:#fbbf24; border-color:rgba(251,191,36,0.35); background:rgba(251,191,36,0.12);' : 'color:#34d399; border-color:rgba(16,185,129,0.35); background:rgba(16,185,129,0.12);'} font-size:10px; font-weight:700;">${isListen ? 'LISTENING' : 'ESTABLISHED'}</span>
-            <button type="button" class="modal-btn secondary btn-kill-conn-pid" data-pid="${c.OwningProcess}" data-proc="${escapeHtml(procIdentifier)}" style="padding:5px 10px; font-size:11px; color:#fca5a5; border-color:rgba(239,68,68,0.3);">Encerrar</button>
+            ${isProtected
+              ? `<span class="startup-picker-badge" title="Processo/serviço crítico do Windows protegido contra encerramento acidental" style="color:#94a3b8; border-color:rgba(148,163,184,0.3); background:rgba(148,163,184,0.1); font-size:10px; font-weight:700;">Protegido (SO)</span>`
+              : `<button type="button" class="modal-btn secondary btn-kill-conn-pid" data-pid="${c.OwningProcess}" data-proc="${escapeHtml(procIdentifier)}" style="padding:5px 10px; font-size:11px; color:#fca5a5; border-color:rgba(239,68,68,0.3);">Encerrar</button>`
+            }
           </div>
         </div>
       `;
@@ -1191,17 +1574,30 @@ export async function showPortsProcessAuditModal(ctx = {}) {
 
     listEl.querySelectorAll('.btn-kill-conn-pid').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const pid = btn.dataset.pid;
-        const procName = btn.dataset.proc;
+        const pid = String(btn.dataset.pid || '').trim();
+        const procName = btn.dataset.proc || 'Processo';
+        if (!/^\d+$/.test(pid) || Number(pid) <= 4) {
+          toast('error', 'PID Inválido', 'Não é permitido encerrar este PID.');
+          return;
+        }
+        const confirmed = await showConfirmActionModal({
+          title: `Encerrar Processo (${procName})`,
+          desc: `Deseja encerrar forçadamente o processo ${procName} (PID ${pid})?`,
+          warning: 'Qualquer trabalho não salvo nesse aplicativo ou serviço será perdido imediatamente.',
+          confirmLabel: 'Encerrar Processo',
+          danger: true
+        });
+        if (!confirmed) return;
+
         btn.disabled = true;
         btn.textContent = '...';
         const res = await window.api.runCommand(`taskkill /PID ${pid} /F`);
-        if (res.success) {
+        if (res && res.success) {
           toast('success', 'Processo Encerrado', `${procName} (PID ${pid}) foi finalizado.`);
           addToHistory(`Encerrar Processo (${procName})`, `taskkill /PID ${pid} /F`, true, 'radar');
           loadConnections();
         } else {
-          toast('error', 'Não foi possível encerrar', res.output || 'Processo protegido pelo sistema.');
+          toast('error', 'Não foi possível encerrar', res?.output || 'Processo protegido pelo sistema.');
           btn.disabled = false;
           btn.textContent = 'Encerrar';
         }
@@ -1278,34 +1674,94 @@ export async function showHostsManagerModal(ctx = {}) {
 
   const area = overlay.querySelector('#hosts-editor-area');
   const pill = overlay.querySelector('#hosts-count-pill');
+  const btnSave = overlay.querySelector('#btn-hosts-save');
+  const btnReset = overlay.querySelector('#btn-hosts-reset-default');
+  let hostsLoaded = false;
+
+  btnSave.disabled = true;
+  btnReset.disabled = true;
 
   async function readHosts() {
-    const res = await runPs(`Get-Content -Path "$env:SystemRoot\\System32\\drivers\\etc\\hosts" -Raw -ErrorAction SilentlyContinue`);
-    const content = res.output || '# Arquivo HOSTS vazio';
+    hostsLoaded = false;
+    btnSave.disabled = true;
+    btnReset.disabled = true;
+    const res = await runPs(`
+      $p = "$env:SystemRoot\\System32\\drivers\\etc\\hosts"
+      if (Test-Path -LiteralPath $p) {
+        [System.IO.File]::ReadAllText($p)
+      } else {
+        Write-Output "# Arquivo HOSTS não encontrado — salve para criar o padrão Microsoft."
+      }
+    `);
+    if (!res || !res.success) {
+      area.value = '# Falha ao ler o arquivo HOSTS. Verifique permissões de Administrador.';
+      pill.textContent = 'Erro de leitura';
+      return;
+    }
+    const content = res.output || '';
     area.value = content;
     const activeLines = content.split(/\r?\n/).filter(l => l.trim() && !l.trim().startsWith('#'));
     pill.textContent = `${activeLines.length} Regra(s) Ativa(s)`;
+    hostsLoaded = true;
+    btnSave.disabled = false;
+    btnReset.disabled = false;
   }
 
-  overlay.querySelector('#btn-hosts-save').addEventListener('click', async () => {
-    const b64 = btoa(unescape(encodeURIComponent(area.value)));
+  async function saveHostsContent(newContent, actionLabel = 'Editar Arquivo HOSTS') {
+    const bytes = new TextEncoder().encode(String(newContent || ''));
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const b64 = btoa(bin);
+
+    btnSave.disabled = true;
+    btnReset.disabled = true;
     const res = await runPs(`
+      $ErrorActionPreference = 'Stop'
+      $p = "$env:SystemRoot\\System32\\drivers\\etc\\hosts"
+      $bak = "$env:SystemRoot\\System32\\drivers\\etc\\hosts.thundertools.bak"
+      if (Test-Path -LiteralPath $p) {
+        Copy-Item -LiteralPath $p -Destination $bak -Force -ErrorAction SilentlyContinue
+        $item = Get-Item -LiteralPath $p -Force
+        if ($item.Attributes -band [IO.FileAttributes]::ReadOnly) {
+          $item.Attributes = $item.Attributes -bxor [IO.FileAttributes]::ReadOnly
+        }
+      }
       $bytes = [System.Convert]::FromBase64String('${b64}')
       $text = [System.Text.Encoding]::UTF8.GetString($bytes)
-      Set-Content -Path "$env:SystemRoot\\System32\\drivers\\etc\\hosts" -Value $text -Encoding UTF8 -Force
+      $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+      [System.IO.File]::WriteAllText($p, $text, $utf8NoBom)
       ipconfig /flushdns | Out-Null
       Write-Output "OK"
     `);
-    if (res.success) {
-      toast('success', 'Arquivo HOSTS Salvo', 'Alterações aplicadas e DNS atualizado!');
-      addToHistory('Editar Arquivo HOSTS', 'HOSTS atualizado', true, 'file-lock');
+    btnSave.disabled = false;
+    btnReset.disabled = false;
+
+    if (res && res.success) {
+      toast('success', 'Arquivo HOSTS Salvo', 'Backup criado (hosts.thundertools.bak), alterações aplicadas sem BOM e DNS renovado!');
+      addToHistory(actionLabel, 'HOSTS atualizado (backup .bak salvo)', true, 'file-lock');
       readHosts();
     } else {
-      toast('error', 'Erro ao Salvar HOSTS', 'Execute o aplicativo como Administrador.');
+      toast('error', 'Erro ao Salvar HOSTS', res?.output || 'Execute o aplicativo como Administrador ou verifique bloqueio do antivírus.');
+      addToHistory(actionLabel, 'Falha ao salvar HOSTS', false, 'file-lock');
     }
+  }
+
+  btnSave.addEventListener('click', async () => {
+    if (!hostsLoaded) return;
+    await saveHostsContent(area.value, 'Editar Arquivo HOSTS');
   });
 
-  overlay.querySelector('#btn-hosts-reset-default').addEventListener('click', async () => {
+  btnReset.addEventListener('click', async () => {
+    if (!hostsLoaded) return;
+    const confirmed = await showConfirmActionModal({
+      title: 'Restaurar Arquivo HOSTS Original?',
+      desc: 'Todas as entradas personalizadas (ex: rotas locais de desenvolvimento, bloqueios manuais ou sistemas corporativos) serão substituídas pelo padrão da Microsoft.',
+      warning: 'Um backup automático será salvo em C:\\Windows\\System32\\drivers\\etc\\hosts.thundertools.bak antes da substituição.',
+      confirmLabel: 'Restaurar Padrão Microsoft',
+      danger: false
+    });
+    if (!confirmed) return;
+
     const defaultHosts = [
       '# Copyright (c) 1993-2009 Microsoft Corp.',
       '#',
@@ -1316,7 +1772,7 @@ export async function showHostsManagerModal(ctx = {}) {
       '# ::1             localhost'
     ].join('\r\n');
     area.value = defaultHosts;
-    overlay.querySelector('#btn-hosts-save').click();
+    await saveHostsContent(defaultHosts, 'Restaurar Arquivo HOSTS Padrão');
   });
 
   readHosts();
@@ -1339,35 +1795,44 @@ export async function showFullStartupManagerModal(ctx = {}) {
   overlay.className = 'modal-overlay';
 
   overlay.innerHTML = `
-    <div class="modal startup-picker-modal" role="dialog" aria-modal="true" style="width: min(760px, 95vw);">
+    <div class="modal startup-picker-modal" role="dialog" aria-modal="true" style="width: min(820px, 94vw);">
       <div class="startup-picker-heading">
         <div class="startup-picker-main-icon"><i data-lucide="rocket"></i></div>
         <div>
           <div class="startup-picker-title">Gerenciador Completo de Inicialização</div>
-          <div class="startup-picker-desc">Visualize, ative, desative ou remova entradas que iniciam com o Windows, ou adicione novos programas e serviços</div>
+          <div class="startup-picker-desc">Visualize, ative, desative ou remova programas que iniciam com o Windows</div>
         </div>
-        <button type="button" class="startup-picker-close" data-close-modal><i data-lucide="x"></i></button>
+        <button type="button" class="startup-picker-close" data-close-modal aria-label="Fechar" title="Fechar (Esc)"><i data-lucide="x"></i></button>
       </div>
 
       <label class="startup-picker-search">
         <i data-lucide="search"></i>
-        <input id="full-startup-search" type="search" placeholder="Pesquisar programa ou caminho na inicialização..." />
+        <input id="full-startup-search" type="search" placeholder="Pesquisar programa, serviço ou caminho na inicialização..." />
       </label>
 
-      <div id="full-startup-list" class="startup-picker-list" style="grid-template-columns: 1fr; max-height: 48vh;">
+      <div class="tt-modal-toolbar">
+        <div class="tt-modal-filter-pills" id="full-startup-filters" role="tablist" aria-label="Filtrar entradas">
+          <button type="button" class="tt-modal-filter-pill active" data-filter="all">Todos</button>
+          <button type="button" class="tt-modal-filter-pill" data-filter="active">Ativos</button>
+          <button type="button" class="tt-modal-filter-pill" data-filter="paused">Pausados</button>
+        </div>
+        <span class="tt-modal-count-meta" id="full-startup-count">Carregando...</span>
+      </div>
+
+      <div id="full-startup-list" class="startup-picker-list" style="grid-template-columns: 1fr;">
         <div class="startup-picker-empty">Lendo entradas de inicialização do Registro e pastas Startup...</div>
       </div>
 
       <div class="startup-picker-footer" style="justify-content: space-between; align-items: center; flex-wrap: wrap;">
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="modal-btn primary" id="btn-startup-add-new" style="padding: 8px 14px; font-size: 12px; display:flex; align-items:center; gap:6px;">
+          <button type="button" class="modal-btn primary" id="btn-startup-add-new" style="display:inline-flex; align-items:center; gap:6px;">
             <i data-lucide="plus-circle" style="width:14px;height:14px"></i> Adicionar Programa / Serviço
           </button>
-          <button type="button" class="modal-btn secondary" id="btn-startup-open-native" style="padding: 8px 12px; font-size: 12px;">
+          <button type="button" class="modal-btn secondary" id="btn-startup-open-native" style="display:inline-flex; align-items:center; gap:6px;">
             <i data-lucide="external-link" style="width:13px;height:13px"></i> Janela Nativa Windows
           </button>
         </div>
-        <button type="button" class="modal-btn secondary" data-close-modal style="padding: 8px 18px; font-size: 12px;">Fechar</button>
+        <button type="button" class="modal-btn secondary" data-close-modal>Fechar</button>
       </div>
     </div>
   `;
@@ -1378,6 +1843,34 @@ export async function showFullStartupManagerModal(ctx = {}) {
 
   const listEl = overlay.querySelector('#full-startup-list');
   const searchInput = overlay.querySelector('#full-startup-search');
+  const countEl = overlay.querySelector('#full-startup-count');
+  const filterBar = overlay.querySelector('#full-startup-filters');
+  let activeFilter = 'all';
+
+  function applyStartupFilters() {
+    const q = searchInput.value.trim().toLowerCase();
+    let visibleCount = 0;
+    const items = listEl.querySelectorAll('.startup-picker-item');
+    items.forEach(el => {
+      const matchQuery = !q || (el.dataset.search || '').includes(q);
+      const isEnabled = el.dataset.enabled === 'true';
+      const matchState = activeFilter === 'all' || (activeFilter === 'active' ? isEnabled : !isEnabled);
+      const show = matchQuery && matchState;
+      el.hidden = !show;
+      if (show) visibleCount++;
+    });
+    const existingEmpty = listEl.querySelector('.startup-filter-empty');
+    if (items.length > 0 && visibleCount === 0) {
+      if (!existingEmpty) {
+        const d = document.createElement('div');
+        d.className = 'startup-picker-empty startup-filter-empty';
+        d.textContent = 'Nenhuma entrada corresponde ao filtro atual.';
+        listEl.appendChild(d);
+      }
+    } else if (existingEmpty) {
+      existingEmpty.remove();
+    }
+  }
 
   async function loadEntries() {
     listEl.innerHTML = '<div class="startup-picker-empty">Lendo entradas de inicialização do Registro e pastas Startup...</div>';
@@ -1408,7 +1901,7 @@ export async function showFullStartupManagerModal(ctx = {}) {
       }
       $startupFolder = "$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
       if (Test-Path $startupFolder) {
-        Get-ChildItem -Path $startupFolder -File -ErrorAction SilentlyContinue | ForEach-Object {
+        Get-ChildItem -Path $startupFolder -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ine 'desktop.ini' } | ForEach-Object {
           $results += [PSCustomObject]@{
             name = $_.BaseName
             command = $_.FullName
@@ -1422,6 +1915,13 @@ export async function showFullStartupManagerModal(ctx = {}) {
       $results | ConvertTo-Json -Compress
     `;
     const entries = await runPsJson(script, []);
+    const activeTotal = entries.filter(e => e.enabled).length;
+    const pausedTotal = entries.length - activeTotal;
+    if (countEl) {
+      countEl.textContent = entries.length
+        ? `${entries.length} ${entries.length === 1 ? 'entrada' : 'entradas'} · ${activeTotal} ${activeTotal === 1 ? 'ativa' : 'ativas'} · ${pausedTotal} ${pausedTotal === 1 ? 'pausada' : 'pausadas'}`
+        : '0 entradas';
+    }
     if (!entries.length) {
       listEl.innerHTML = '<div class="startup-picker-empty">Nenhum item encontrado na inicialização automática. Clique em "Adicionar Programa / Serviço" abaixo.</div>';
       return;
@@ -1430,18 +1930,18 @@ export async function showFullStartupManagerModal(ctx = {}) {
     listEl.innerHTML = entries.map((item, idx) => {
       const searchStr = `${item.name} ${item.command} ${item.scope}`.toLowerCase();
       return `
-        <div class="startup-picker-item" data-search="${escapeHtml(searchStr)}" style="cursor:default;">
-          <span class="startup-picker-item-icon"><i data-lucide="${item.enabled ? 'play' : 'pause'}"></i></span>
+        <div class="startup-picker-item" data-search="${escapeHtml(searchStr)}" data-enabled="${item.enabled ? 'true' : 'false'}" style="cursor:default;${item.enabled ? '' : 'opacity:0.84;'}">
+          <span class="startup-picker-item-icon" style="${item.enabled ? '' : 'color:#fbbf24;border-color:rgba(245,158,11,0.3);background:rgba(245,158,11,0.1);'}"><i data-lucide="${item.enabled ? 'play' : 'pause'}"></i></span>
           <span class="startup-picker-item-copy">
-            <span class="startup-picker-item-label">${escapeHtml(item.name)}</span>
-            <span class="startup-picker-item-desc" style="white-space:normal;">${escapeHtml(item.command)}</span>
+            <span class="startup-picker-item-label" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
+            <span class="startup-picker-item-desc" title="${escapeHtml(item.command)}">${escapeHtml(item.command)}</span>
           </span>
-          <span class="startup-picker-badge" style="${item.enabled ? 'color:#34d399;border-color:rgba(16,185,129,0.3);background:rgba(16,185,129,0.12);' : 'color:#fbbf24;border-color:rgba(245,158,11,0.3);background:rgba(245,158,11,0.12);'}">${escapeHtml(item.scope)}</span>
-          <div style="display:flex; gap:6px;">
-            <button type="button" class="modal-btn secondary btn-toggle-startup" data-idx="${idx}" style="padding:5px 10px; font-size:11px;">
+          <span class="startup-picker-badge ${item.enabled ? 'tt-badge-active' : 'tt-badge-paused'}">${escapeHtml(item.scope)}</span>
+          <div style="display:flex; gap:6px; flex-shrink:0;">
+            <button type="button" class="modal-btn secondary btn-toggle-startup ${item.enabled ? '' : 'tt-btn-enable'}" data-idx="${idx}">
               ${item.enabled ? 'Desativar' : 'Ativar'}
             </button>
-            <button type="button" class="modal-btn secondary btn-remove-startup" data-idx="${idx}" style="padding:5px 10px; font-size:11px; color:#fca5a5; border-color:rgba(239,68,68,0.3);">
+            <button type="button" class="modal-btn secondary btn-remove-startup tt-btn-danger" data-idx="${idx}">
               Remover
             </button>
           </div>
@@ -1450,6 +1950,7 @@ export async function showFullStartupManagerModal(ctx = {}) {
     }).join('');
 
     createLucideIcons(listEl);
+    applyStartupFilters();
 
     listEl.querySelectorAll('.btn-toggle-startup').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -1458,24 +1959,38 @@ export async function showFullStartupManagerModal(ctx = {}) {
         btn.disabled = true;
         const safeName = String(entry.name).replace(/'/g, "''");
         const safeCmd = String(entry.command).replace(/'/g, "''");
+        let res;
         if (entry.type === 'reg') {
           const isHkcu = entry.regPath.startsWith('HKCU:');
           const activeKey = isHkcu ? 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' : 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
           const disabledKey = isHkcu ? 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\RunDisabled' : 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\RunDisabled';
           const srcKey = entry.enabled ? activeKey : disabledKey;
           const dstKey = entry.enabled ? disabledKey : activeKey;
-          await runPs(`
+          res = await runPs(`
+            $ErrorActionPreference = 'Stop'
+            $valKind = 'String'
+            try {
+              $rk = Get-Item -LiteralPath '${srcKey}'
+              $k = $rk.GetValueKind('${safeName}')
+              if ($k -eq [Microsoft.Win32.RegistryValueKind]::ExpandString) { $valKind = 'ExpandString' }
+            } catch {}
             New-Item -Path '${dstKey}' -Force | Out-Null
-            Set-ItemProperty -Path '${dstKey}' -Name '${safeName}' -Value '${safeCmd}' -Force
-            Remove-ItemProperty -Path '${srcKey}' -Name '${safeName}' -Force -ErrorAction SilentlyContinue
+            New-ItemProperty -Path '${dstKey}' -Name '${safeName}' -Value '${safeCmd}' -PropertyType $valKind -Force | Out-Null
+            Remove-ItemProperty -Path '${srcKey}' -Name '${safeName}' -Force
           `);
         } else {
           const newPath = entry.enabled ? `${safeCmd}.disabled` : safeCmd.replace(/\.disabled$/i, '');
-          await runPs(`Move-Item -LiteralPath '${safeCmd}' -Destination '${newPath}' -Force`);
+          res = await runPs(`$ErrorActionPreference = 'Stop'; Move-Item -LiteralPath '${safeCmd}' -Destination '${newPath}' -Force`);
         }
-        toast('success', 'Inicialização Atualizada', `${entry.name} foi ${entry.enabled ? 'desativado' : 'ativado'}.`);
-        addToHistory(`Inicialização: ${entry.name}`, entry.enabled ? 'Desativado' : 'Ativado', true, 'rocket');
-        loadEntries();
+        if (res && res.success) {
+          toast('success', 'Inicialização Atualizada', `${entry.name} foi ${entry.enabled ? 'desativado' : 'ativado'}.`);
+          addToHistory(`Inicialização: ${entry.name}`, entry.enabled ? 'Desativado' : 'Ativado', true, 'rocket');
+          loadEntries();
+        } else {
+          btn.disabled = false;
+          toast('error', 'Falha na Inicialização', res?.output || 'Não foi possível alterar esta entrada (verifique privilégios).');
+          addToHistory(`Inicialização: ${entry.name}`, 'Falha ao alternar', false, 'rocket');
+        }
       });
     });
 
@@ -1483,28 +1998,47 @@ export async function showFullStartupManagerModal(ctx = {}) {
       btn.addEventListener('click', async () => {
         const entry = entries[Number(btn.dataset.idx)];
         if (!entry) return;
+        const confirmed = await showConfirmActionModal({
+          title: `Remover da Inicialização: ${entry.name}`,
+          desc: `Deseja remover permanentemente "${entry.name}" (${entry.scope}) da inicialização automática do Windows?`,
+          warning: 'Se preferir apenas pausar temporariamente sem perder o caminho original, use o botão "Desativar".',
+          confirmLabel: 'Remover Permanentemente',
+          danger: true
+        });
+        if (!confirmed) return;
+
         btn.disabled = true;
         const safeName = String(entry.name).replace(/'/g, "''");
         const safePath = String(entry.regPath).replace(/'/g, "''");
         const safeCmd = String(entry.command).replace(/'/g, "''");
-        if (entry.type === 'reg') {
-          await runPs(`Remove-ItemProperty -Path '${safePath}' -Name '${safeName}' -Force -ErrorAction SilentlyContinue`);
+        const res = entry.type === 'reg'
+          ? await runPs(`$ErrorActionPreference = 'Stop'; Remove-ItemProperty -Path '${safePath}' -Name '${safeName}' -Force`)
+          : await runPs(`$ErrorActionPreference = 'Stop'; Remove-Item -LiteralPath '${safeCmd}' -Force`);
+
+        if (res && res.success) {
+          toast('success', 'Removido da Inicialização', `${entry.name} foi removido permanentemente.`);
+          addToHistory(`Remover Inicialização: ${entry.name}`, 'Entrada removida', true, 'trash-2');
+          loadEntries();
         } else {
-          await runPs(`Remove-Item -LiteralPath '${safeCmd}' -Force -ErrorAction SilentlyContinue`);
+          btn.disabled = false;
+          toast('error', 'Falha ao Remover', res?.output || 'Não foi possível remover a entrada.');
+          addToHistory(`Remover Inicialização: ${entry.name}`, 'Falha ao remover', false, 'trash-2');
         }
-        toast('success', 'Removido da Inicialização', `${entry.name} foi removido permanentemente.`);
-        addToHistory(`Remover Inicialização: ${entry.name}`, 'Entrada removida', true, 'trash-2');
-        loadEntries();
       });
     });
   }
 
-  searchInput.addEventListener('input', () => {
-    const q = searchInput.value.trim().toLowerCase();
-    listEl.querySelectorAll('.startup-picker-item').forEach(el => {
-      el.hidden = !el.dataset.search.includes(q);
+  searchInput.addEventListener('input', applyStartupFilters);
+
+  if (filterBar) {
+    filterBar.querySelectorAll('.tt-modal-filter-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        activeFilter = pill.dataset.filter || 'all';
+        filterBar.querySelectorAll('.tt-modal-filter-pill').forEach(p => p.classList.toggle('active', p === pill));
+        applyStartupFilters();
+      });
     });
-  });
+  }
 
   overlay.querySelector('#btn-startup-add-new').addEventListener('click', () => {
     close();
@@ -1656,7 +2190,7 @@ export async function showUwpBloatwareModal(ctx = {}) {
   overlay.className = 'modal-overlay';
 
   const bloatCatalog = [
-    { pattern: '*XboxApp*|*XboxGamingOverlay*|*XboxIdentityProvider*|*XboxSpeechToTextOverlay*', label: 'Xbox App & Game Bar Overlay', desc: 'Aplicativos Xbox e barra de captura em segundo plano' },
+    { pattern: '*XboxApp*|*XboxGamingOverlay*|*XboxSpeechToTextOverlay*', label: 'Xbox App & Game Bar Overlay', desc: 'Aplicativos Xbox e barra de captura (preserva XboxIdentityProvider para login na Store)' },
     { pattern: '*Microsoft.549981C3F5F10*', label: 'Cortana', desc: 'Assistente de voz legado da Microsoft' },
     { pattern: '*BingWeather*', label: 'MSN Clima (Bing Weather)', desc: 'App de previsão do tempo pré-instalado' },
     { pattern: '*BingNews*', label: 'MSN Notícias (Bing News)', desc: 'Feed de notícias na barra de tarefas/iniciar' },
@@ -1664,10 +2198,10 @@ export async function showUwpBloatwareModal(ctx = {}) {
     { pattern: '*SkypeApp*', label: 'Skype UWP', desc: 'Versão pré-instalada do Skype' },
     { pattern: '*WindowsFeedbackHub*', label: 'Hub de Comentários (Feedback Hub)', desc: 'Coletor de feedbacks da Microsoft' },
     { pattern: '*GetHelp*|*Getstarted*', label: 'Obter Ajuda & Dicas (Get Help / Tips)', desc: 'Apps de dicas introdutórias do Windows' },
-    { pattern: '*People*', label: 'Microsoft Pessoas (People)', desc: 'Agenda integrada à barra de tarefas' },
+    { pattern: 'Microsoft.People', label: 'Microsoft Pessoas (People)', desc: 'Agenda integrada (preserva componentes do sistema PeopleExperienceHost)' },
     { pattern: '*MixedReality.Portal*', label: 'Portal de Realidade Misturada', desc: 'Recursos de VR não utilizados em PCs comuns' },
     { pattern: '*Clipchamp*', label: 'Clipchamp Video Editor', desc: 'Editor de vídeo web pré-instalado' },
-    { pattern: '*ZuneMusic*|*ZuneVideo*', label: 'Filmes e TV / Groove Música', desc: 'Reprodutores de mídia UWP antigos' }
+    { pattern: '*ZuneMusic*|*ZuneVideo*', label: 'Media Player / Filmes e TV (ZuneMusic / ZuneVideo)', desc: 'Reprodutores de áudio/vídeo nativos do Windows 10/11 (reinstaláveis pela Store)' }
   ];
 
   overlay.innerHTML = `
@@ -1736,27 +2270,84 @@ export async function showUwpBloatwareModal(ctx = {}) {
       return;
     }
 
+    const confirmed = await showConfirmActionModal({
+      title: `Desinstalar ${checked.length} Categoria(s) de Apps UWP?`,
+      desc: `Serão removidos (quando presentes e removíveis): ${checked.map(c => c.label).join(', ')}.`,
+      warning: 'Pacotes protegidos/essenciais do sistema (NonRemovable / SignatureKind=System) serão preservados automaticamente. Apps removidos podem ser baixados novamente pela Microsoft Store.',
+      confirmLabel: 'Confirmar Remoção',
+      danger: true
+    });
+    if (!confirmed) return;
+
     const btn = e.currentTarget;
     btn.disabled = true;
     btn.textContent = 'Removendo pacotes UWP...';
     statusBox.style.display = 'block';
     statusBox.style.background = 'rgba(79,70,229,0.16)';
     statusBox.style.color = '#e0e7ff';
-    statusBox.textContent = `Removendo ${checked.length} pacote(s) pré-instalado(s)... aguarde.`;
+    statusBox.textContent = `Analisando e removendo ${checked.length} categoria(s) de pacotes UWP... aguarde.`;
 
-    const patterns = checked.map(c => c.pattern).join('|').split('|');
-    const psLines = patterns.map(p => `Get-AppxPackage -AllUsers '${p}' -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue`);
-    await runPs(psLines.join('\n'));
+    const patterns = checked.map(c => c.pattern).join('|').split('|').filter(Boolean);
+    const psArray = patterns.map(p => `'${p.replace(/'/g, "''")}'`).join(',');
+    const stats = await runPsJson(`
+      $patterns = @(${psArray})
+      $removed = @()
+      $failed = @()
+      $notFound = 0
+      foreach ($pat in $patterns) {
+        $pkgs = @(Get-AppxPackage -AllUsers -Name $pat -ErrorAction SilentlyContinue | Where-Object { -not $_.NonRemovable -and $_.SignatureKind -ne 'System' })
+        if ($pkgs.Count -eq 0) {
+          $pkgs = @(Get-AppxPackage -Name $pat -ErrorAction SilentlyContinue | Where-Object { -not $_.NonRemovable -and $_.SignatureKind -ne 'System' })
+        }
+        if ($pkgs.Count -eq 0) { $notFound++; continue }
+        foreach ($pkg in $pkgs) {
+          try {
+            Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction Stop
+            $removed += $pkg.Name
+          } catch {
+            try {
+              Remove-AppxPackage -Package $pkg.PackageFullName -ErrorAction Stop
+              $removed += $pkg.Name
+            } catch {
+              $failed += ($pkg.Name + ': ' + $_.Exception.Message)
+            }
+          }
+        }
+      }
+      [PSCustomObject]@{
+        removedCount = $removed.Count
+        failedCount = $failed.Count
+        notFound = $notFound
+        removedNames = ($removed | Select-Object -Unique)
+      } | ConvertTo-Json -Compress
+    `, { removedCount: 0, failedCount: 0, notFound: patterns.length, removedNames: [] }, { timeoutMs: 600000 });
 
     btn.disabled = false;
     btn.innerHTML = '<i data-lucide="trash-2" style="width:14px;height:14px"></i> Remover Selecionados';
     createLucideIcons(overlay);
 
-    statusBox.style.background = 'rgba(16,185,129,0.15)';
-    statusBox.style.color = '#a7f3d0';
-    statusBox.innerHTML = `✔ <strong>Desinstalação em lote concluída:</strong> ${checked.length} categoria(s) de bloatware removidas do sistema.`;
-    toast('success', 'Bloatware Removido', `${checked.length} pacotes UWP removidos com sucesso!`);
-    addToHistory('Desinstalador de Bloatware UWP', `${checked.length} apps removidos`, true, 'package-minus');
+    const rem = Number(stats?.removedCount) || 0;
+    const fail = Number(stats?.failedCount) || 0;
+
+    if (fail > 0 && rem === 0) {
+      statusBox.style.background = 'rgba(239,68,68,0.14)';
+      statusBox.style.color = '#fca5a5';
+      statusBox.innerHTML = `⚠ <strong>Não foi possível remover os pacotes selecionados</strong> (${fail} falha(s) de permissão ou pacote protegido).`;
+      toast('error', 'Falha na Remoção UWP', `${fail} pacote(s) não puderam ser removidos.`);
+      addToHistory('Desinstalador de Bloatware UWP', `Falha (${fail} erro(s))`, false, 'package-minus');
+    } else if (rem === 0) {
+      statusBox.style.background = 'rgba(56,189,248,0.14)';
+      statusBox.style.color = '#bae6fd';
+      statusBox.innerHTML = `ℹ <strong>Nenhum desses aplicativos estava instalado</strong> (ou todos os pacotes encontrados eram componentes protegidos do Windows).`;
+      toast('info', 'Nada para Remover', 'Nenhum pacote removível correspondente foi encontrado neste PC.');
+      addToHistory('Desinstalador de Bloatware UWP', 'Nenhum pacote encontrado', true, 'package-minus');
+    } else {
+      statusBox.style.background = fail > 0 ? 'rgba(245,158,11,0.15)' : 'rgba(16,185,129,0.15)';
+      statusBox.style.color = fail > 0 ? '#fde68a' : '#a7f3d0';
+      statusBox.innerHTML = `✔ <strong>Desinstalação concluída:</strong> ${rem} pacote(s) UWP removido(s)${fail > 0 ? ` • ${fail} ignorado(s)/bloqueado(s)` : ''}.`;
+      toast('success', 'Bloatware Removido', `${rem} pacote(s) UWP removido(s) com sucesso!`);
+      addToHistory('Desinstalador de Bloatware UWP', `${rem} pacote(s) removido(s)`, true, 'package-minus');
+    }
   });
 }
 
@@ -1881,12 +2472,21 @@ export function initProgramsBatchController(ctx = {}) {
   }
 
   if (upgradeAllBtn) {
-    upgradeAllBtn.addEventListener('click', () => {
+    upgradeAllBtn.addEventListener('click', async () => {
+      const confirmed = await showConfirmActionModal({
+        title: 'Atualizar Todos os Programas via Winget?',
+        desc: 'O Windows Package Manager (winget) verificará e atualizará todos os programas instalados compatíveis com versão conhecida.',
+        warning: 'Alguns aplicativos abertos podem ser fechados automaticamente durante a atualização. Salve seu trabalho antes de continuar.',
+        confirmLabel: 'Iniciar Atualização em Lote',
+        danger: false
+      });
+      if (!confirmed) return;
+
       showBatchInstallQueueModal([
         {
           id: 'upgrade-all',
           title: 'Atualizar Todos os Programas Instalados (Winget Upgrade)',
-          cmd: 'winget upgrade --all --include-unknown --accept-package-agreements --accept-source-agreements'
+          cmd: 'winget upgrade --all --accept-package-agreements --accept-source-agreements'
         }
       ], { toast, addToHistory, isUpgradeAll: true });
     });
@@ -2089,22 +2689,85 @@ export async function showPrinterManagerModal(ctx = {}) {
     const btn = e.currentTarget;
     btn.disabled = true;
     btn.textContent = 'Exportando...';
-    const res = await runPs(`
-      $dest = "$env:USERPROFILE\\Desktop\\Backup-Impressoras-ThunderTools.printerExport"
-      if (Test-Path $dest) { Remove-Item $dest -Force -ErrorAction SilentlyContinue }
-      & "$env:SystemRoot\\System32\\spool\\tools\\PrintBrm.exe" -B -F $dest
-      Write-Output $dest
-    `);
+    const res = await runPsJson(`
+      $tool = "$env:SystemRoot\\System32\\spool\\tools\\PrintBrm.exe"
+      if (-not (Test-Path -LiteralPath $tool)) {
+        [PSCustomObject]@{ ok = $false; msg = 'PrintBrm.exe não encontrado neste Windows.' } | ConvertTo-Json -Compress
+        exit 0
+      }
+      $dest = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Backup-Impressoras-ThunderTools.printerExport'
+      if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue }
+      $out = (& $tool -B -F $dest 2>&1 | Out-String)
+      $code = $LASTEXITCODE
+      $ok = ($code -eq 0 -and (Test-Path -LiteralPath $dest))
+      [PSCustomObject]@{ ok = [bool]$ok; code = $code; path = $dest; msg = $out.Trim() } | ConvertTo-Json -Compress
+    `, { ok: false, msg: 'Falha ao executar PrintBrm.exe' }, { timeoutMs: 600000 });
     btn.disabled = false;
     btn.innerHTML = '<i data-lucide="download" style="width:14px;height:14px"></i> Exportar Backup (.printerExport)';
     createLucideIcons(overlay);
-    toast('success', 'Backup de Impressoras', 'Arquivo salvo na Área de Trabalho (Backup-Impressoras-ThunderTools.printerExport)!');
-    addToHistory('Backup de Impressoras (PrintBRM)', 'Salvo na Área de Trabalho', res.success, 'printer');
+    if (res && res.ok) {
+      toast('success', 'Backup de Impressoras', 'Arquivo salvo na Área de Trabalho (Backup-Impressoras-ThunderTools.printerExport)!');
+      addToHistory('Backup de Impressoras (PrintBRM)', res.path || 'Salvo na Área de Trabalho', true, 'printer');
+    } else {
+      toast('error', 'Falha no Backup PrintBRM', res?.msg || 'Não foi possível exportar as impressoras (verifique se o Spooler está ativo).');
+      addToHistory('Backup de Impressoras (PrintBRM)', 'Falha na exportação', false, 'printer');
+    }
   });
 
   overlay.querySelector('#btn-printbrm-import').addEventListener('click', async () => {
-    window.api.runCommand('powershell -NoProfile -Command "Start-Process \"$env:SystemRoot\\System32\\spool\\tools\\PrintBrmUi.exe\""');
-    toast('info', 'Restaurar Impressoras', 'Assistente nativo de migração de impressoras (PrintBrmUi) iniciado.');
+    const check = await runPsJson(`
+      $ui = "$env:SystemRoot\\System32\\spool\\tools\\PrintBrmUi.exe"
+      $cli = "$env:SystemRoot\\System32\\spool\\tools\\PrintBrm.exe"
+      $defaultFile = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Backup-Impressoras-ThunderTools.printerExport'
+      if (Test-Path -LiteralPath $ui) {
+        Start-Process -FilePath $ui
+        [PSCustomObject]@{ mode = 'ui'; ok = $true } | ConvertTo-Json -Compress
+      } elseif (Test-Path -LiteralPath $cli) {
+        [PSCustomObject]@{ mode = 'cli'; ok = $true; hasDefault = (Test-Path -LiteralPath $defaultFile); defaultFile = $defaultFile } | ConvertTo-Json -Compress
+      } else {
+        [PSCustomObject]@{ mode = 'none'; ok = $false } | ConvertTo-Json -Compress
+      }
+    `, { mode: 'none', ok: false });
+
+    if (check.mode === 'ui') {
+      toast('info', 'Restaurar Impressoras', 'Assistente nativo de migração de impressoras (PrintBrmUi) iniciado.');
+      return;
+    }
+
+    if (check.mode === 'cli') {
+      if (!check.hasDefault) {
+        toast('warning', 'Backup Não Encontrado', 'O PrintBrmUi.exe não existe neste Windows 11. Coloque o arquivo "Backup-Impressoras-ThunderTools.printerExport" na Área de Trabalho e tente novamente.');
+        return;
+      }
+      const confirmed = await showConfirmActionModal({
+        title: 'Restaurar Impressoras via PrintBrm.exe?',
+        desc: `O assistente gráfico PrintBrmUi.exe não está presente neste Windows. Deseja restaurar diretamente o arquivo encontrado na Área de Trabalho (${check.defaultFile}) usando PrintBrm.exe?`,
+        warning: 'Drivers e filas de impressoras salvos no backup serão importados no Spooler do sistema.',
+        confirmLabel: 'Restaurar Impressoras',
+        danger: false
+      });
+      if (!confirmed) return;
+
+      const impRes = await runPsJson(`
+        $cli = "$env:SystemRoot\\System32\\spool\\tools\\PrintBrm.exe"
+        $src = '${String(check.defaultFile).replace(/'/g, "''")}'
+        $out = (& $cli -R -F $src 2>&1 | Out-String)
+        $code = $LASTEXITCODE
+        [PSCustomObject]@{ ok = ($code -eq 0); code = $code; msg = $out.Trim() } | ConvertTo-Json -Compress
+      `, { ok: false, msg: 'Falha ao executar PrintBrm.exe' }, { timeoutMs: 600000 });
+
+      if (impRes && impRes.ok) {
+        toast('success', 'Impressoras Restauradas', 'Backup de impressoras restaurado com sucesso via PrintBrm.exe!');
+        addToHistory('Restaurar Impressoras (PrintBRM)', check.defaultFile, true, 'printer');
+        loadPrinters();
+      } else {
+        toast('error', 'Falha ao Restaurar Impressoras', impRes?.msg || 'Erro durante a restauração via PrintBrm.exe.');
+        addToHistory('Restaurar Impressoras (PrintBRM)', 'Falha na importação', false, 'printer');
+      }
+      return;
+    }
+
+    toast('error', 'PrintBRM Indisponível', 'As ferramentas PrintBRM não foram encontradas neste sistema Windows.');
   });
 
   loadPrinters();
@@ -2201,43 +2864,78 @@ export async function showWindowsUpdatePauseModal(ctx = {}) {
       const days = Number(btn.dataset.days);
       const keyPath = 'HKLM:\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings';
       if (days > 0) {
-        await runPs(`
+        if (days >= 365) {
+          const confirmed = await showConfirmActionModal({
+            title: 'Pausar Windows Update por 365 Dias?',
+            desc: 'Pausar atualizações por 1 ano impede a instalação automática de correções de segurança críticas do Windows.',
+            warning: 'Use esta opção apenas em ambientes controlados ou máquinas críticas. Você pode retomar o Windows Update a qualquer momento por este painel.',
+            confirmLabel: 'Confirmar Pausa de 365 Dias',
+            danger: true
+          });
+          if (!confirmed) return;
+        }
+        const maxPauseLine = days > 35
+          ? `Set-ItemProperty -Path '${keyPath}' -Name 'FlightSettingsMaxPauseDays' -Value ${days} -Type DWord -Force`
+          : '';
+        const res = await runPs(`
+          $ErrorActionPreference = 'Stop'
           $start = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
           $end = (Get-Date).AddDays(${days}).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
           New-Item -Path '${keyPath}' -Force | Out-Null
+          ${maxPauseLine}
           Set-ItemProperty -Path '${keyPath}' -Name 'PauseFeatureUpdatesStartTime' -Value $start -Force
           Set-ItemProperty -Path '${keyPath}' -Name 'PauseFeatureUpdatesEndTime' -Value $end -Force
           Set-ItemProperty -Path '${keyPath}' -Name 'PauseQualityUpdatesStartTime' -Value $start -Force
           Set-ItemProperty -Path '${keyPath}' -Name 'PauseQualityUpdatesEndTime' -Value $end -Force
           Set-ItemProperty -Path '${keyPath}' -Name 'PauseUpdatesExpiryTime' -Value $end -Force
         `);
-        toast('success', 'Windows Update Pausado', `Atualizações pausadas por ${days} dias com sucesso!`);
-        addToHistory(`Pausar Windows Update (${days} dias)`, `Pausado por ${days} dias`, true, 'pause-circle');
+        if (res && res.success) {
+          toast('success', 'Windows Update Pausado', `Atualizações pausadas por ${days} dias com sucesso!`);
+          addToHistory(`Pausar Windows Update (${days} dias)`, `Pausado por ${days} dias`, true, 'pause-circle');
+        } else {
+          toast('error', 'Falha ao Pausar', res?.output || 'Verifique privilégios de Administrador.');
+          addToHistory(`Pausar Windows Update (${days} dias)`, 'Falha ao aplicar pausa', false, 'pause-circle');
+        }
       } else {
-        await runPs(`
-          Remove-ItemProperty -Path '${keyPath}' -Name 'PauseFeatureUpdatesStartTime','PauseFeatureUpdatesEndTime','PauseQualityUpdatesStartTime','PauseQualityUpdatesEndTime','PauseUpdatesExpiryTime' -ErrorAction SilentlyContinue
+        const res = await runPs(`
+          Remove-ItemProperty -Path '${keyPath}' -Name 'PauseFeatureUpdatesStartTime','PauseFeatureUpdatesEndTime','PauseQualityUpdatesStartTime','PauseQualityUpdatesEndTime','PauseUpdatesExpiryTime','FlightSettingsMaxPauseDays' -ErrorAction SilentlyContinue
         `);
-        toast('success', 'Windows Update Retomado', 'As atualizações automáticas foram reativadas!');
-        addToHistory('Retomar Windows Update', 'Atualizações retomadas', true, 'play');
+        if (res && res.success) {
+          toast('success', 'Windows Update Retomado', 'As atualizações automáticas foram reativadas!');
+          addToHistory('Retomar Windows Update', 'Atualizações retomadas', true, 'play');
+        } else {
+          toast('error', 'Falha ao Retomar', res?.output || 'Verifique privilégios de Administrador.');
+          addToHistory('Retomar Windows Update', 'Falha ao retomar', false, 'play');
+        }
       }
     });
   });
 
   overlay.querySelector('#btn-wu-block-drivers').addEventListener('click', async () => {
-    await runPs(`
+    const res = await runPs(`
+      $ErrorActionPreference = 'Stop'
       New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate' -Force | Out-Null
       Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate' -Name 'ExcludeWUDriversInQualityUpdate' -Value 1 -Type DWord -Force
     `);
-    toast('success', 'Drivers Protegidos', 'O Windows Update não substituirá mais seus drivers automaticamente!');
-    addToHistory('Bloquear Drivers no Windows Update', 'ExcludeWUDriversInQualityUpdate = 1', true, 'shield');
+    if (res && res.success) {
+      toast('success', 'Drivers Protegidos', 'O Windows Update não substituirá mais seus drivers automaticamente!');
+      addToHistory('Bloquear Drivers no Windows Update', 'ExcludeWUDriversInQualityUpdate = 1', true, 'shield');
+    } else {
+      toast('error', 'Falha ao Bloquear Drivers', res?.output || 'Verifique privilégios de Administrador.');
+      addToHistory('Bloquear Drivers no Windows Update', 'Falha ao aplicar política', false, 'shield');
+    }
   });
 
   overlay.querySelector('#btn-wu-allow-drivers').addEventListener('click', async () => {
-    await runPs(`
+    const res = await runPs(`
       Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate' -Name 'ExcludeWUDriversInQualityUpdate' -ErrorAction SilentlyContinue
     `);
-    toast('info', 'Drivers Liberados', 'O Windows Update voltou a baixar drivers normalmente.');
-    addToHistory('Liberar Drivers no Windows Update', 'Padrão restaurado', true, 'refresh-cw');
+    if (res && res.success) {
+      toast('info', 'Drivers Liberados', 'O Windows Update voltou a baixar drivers normalmente.');
+      addToHistory('Liberar Drivers no Windows Update', 'Padrão restaurado', true, 'refresh-cw');
+    } else {
+      toast('error', 'Falha ao Liberar Drivers', res?.output || 'Verifique privilégios de Administrador.');
+    }
   });
 }
 
@@ -2302,9 +3000,12 @@ export async function showInstalledUpdatesModal(ctx = {}) {
 
   listEl.querySelectorAll('.btn-uninstall-kb').forEach(btn => {
     btn.addEventListener('click', () => {
-      const kbNum = String(btn.dataset.kb || '').replace(/^KB/i, '');
-      if (!kbNum) return;
-      window.api.runCommand(`wusa.exe /uninstall /kb:${kbNum}`);
+      const kbNum = String(btn.dataset.kb || '').trim().replace(/^KB/i, '');
+      if (!/^\d+$/.test(kbNum)) {
+        toast('error', 'KB Inválido', 'Identificador da atualização KB inválido.');
+        return;
+      }
+      window.api.runCommand(`wusa.exe /uninstall /kb:${kbNum}`, { interactive: true });
       toast('info', `Desinstalar KB${kbNum}`, `O desinstalador nativo do Windows (wusa.exe) foi iniciado para KB${kbNum}.`);
       addToHistory(`Desinstalar KB${kbNum}`, `wusa /uninstall /kb:${kbNum}`, true, 'list-checks');
     });
@@ -2367,7 +3068,9 @@ export async function showTopProcessesModal(ctx = {}) {
       return;
     }
 
-    listEl.innerHTML = procs.map(p => `
+    listEl.innerHTML = procs.map(p => {
+      const isProtected = isProtectedProcessEntry(p.ProcessName, '', p.Id, true);
+      return `
       <div class="startup-picker-item" style="cursor:default;">
         <span class="startup-picker-item-icon"><i data-lucide="cpu"></i></span>
         <span class="startup-picker-item-copy">
@@ -2375,24 +3078,41 @@ export async function showTopProcessesModal(ctx = {}) {
           <span class="startup-picker-item-desc">Consumo RAM: <strong>${p.RamMB} MB</strong> • Tempo CPU: ${p.CpuSec || 0}s</span>
         </span>
         <span class="startup-picker-badge">${p.RamMB} MB</span>
-        <button type="button" class="modal-btn secondary btn-kill-top-proc" data-pid="${p.Id}" data-name="${escapeHtml(p.ProcessName)}" style="padding:5px 10px; font-size:11px; color:#fca5a5; border-color:rgba(239,68,68,0.3);">Encerrar Tarefa</button>
+        ${isProtected
+          ? `<span class="startup-picker-badge" title="Processo essencial do Windows protegido contra encerramento acidental" style="color:#94a3b8; border-color:rgba(148,163,184,0.3); background:rgba(148,163,184,0.1); font-size:10px; font-weight:700;">Protegido (SO)</span>`
+          : `<button type="button" class="modal-btn secondary btn-kill-top-proc" data-pid="${p.Id}" data-name="${escapeHtml(p.ProcessName)}" style="padding:5px 10px; font-size:11px; color:#fca5a5; border-color:rgba(239,68,68,0.3);">Encerrar Tarefa</button>`
+        }
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     createLucideIcons(listEl);
 
     listEl.querySelectorAll('.btn-kill-top-proc').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const pid = btn.dataset.pid;
-        const name = btn.dataset.name;
+        const pid = String(btn.dataset.pid || '').trim();
+        const name = btn.dataset.name || 'Processo';
+        if (!/^\d+$/.test(pid) || Number(pid) <= 4) {
+          toast('error', 'PID Inválido', 'Não é permitido encerrar este PID.');
+          return;
+        }
+        const confirmed = await showConfirmActionModal({
+          title: `Encerrar ${name}.exe?`,
+          desc: `Deseja encerrar forçadamente o processo ${name}.exe (PID ${pid})?`,
+          warning: 'Dados não salvos nesse programa serão perdidos imediatamente.',
+          confirmLabel: 'Encerrar Tarefa',
+          danger: true
+        });
+        if (!confirmed) return;
+
         btn.disabled = true;
         const res = await window.api.runCommand(`taskkill /PID ${pid} /F`);
-        if (res.success) {
+        if (res && res.success) {
           toast('success', 'Tarefa Encerrada', `${name}.exe (PID ${pid}) encerrado com sucesso.`);
           addToHistory(`Encerrar Processo: ${name}.exe`, `taskkill /PID ${pid} /F`, true, 'activity');
           loadProcs();
         } else {
-          toast('error', 'Acesso Negado', 'Processo protegido pelo sistema.');
+          toast('error', 'Não foi possível encerrar', res?.output || 'Processo protegido pelo sistema.');
           btn.disabled = false;
         }
       });
@@ -2657,8 +3377,8 @@ export async function showStorageScannerModal(ctx = {}) {
     <div class="startup-picker-item" style="cursor:default;">
       <span class="startup-picker-item-icon"><i data-lucide="file"></i></span>
       <span class="startup-picker-item-copy">
-        <span class="startup-picker-item-label">${escapeHtml(f.Name)}</span>
-        <span class="startup-picker-item-desc" style="white-space:normal;">${escapeHtml(f.FullName)}</span>
+        <span class="startup-picker-item-label" title="${escapeHtml(f.Name)}">${escapeHtml(f.Name)}</span>
+        <span class="startup-picker-item-desc" title="${escapeHtml(f.FullName)}">${escapeHtml(f.FullName)}</span>
       </span>
       <span class="startup-picker-badge">${f.SizeMB} MB</span>
       <button type="button" class="modal-btn secondary btn-reveal-giant" data-idx="${idx}" style="padding:5px 10px; font-size:11px;">Mostrar na Pasta</button>
@@ -2892,10 +3612,15 @@ export async function showLanScannerModal(ctx = {}) {
         <div class="startup-picker-empty">Mapeando dispositivos conectados na sub-rede local...</div>
       </div>
 
-      <div class="startup-picker-footer" style="justify-content: space-between; flex-wrap: wrap;">
-        <button type="button" class="modal-btn primary" id="btn-fix-smb-sharing" style="padding:8px 14px; font-size:12px;">
-          <i data-lucide="folder-Input" style="width:14px;height:14px"></i> Reparar Compartilhamento de Pastas na Rede (SMB)
-        </button>
+      <div class="startup-picker-footer" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="modal-btn primary" id="btn-fix-smb-sharing" style="padding:8px 14px; font-size:12px;">
+            <i data-lucide="folder-Input" style="width:14px;height:14px"></i> Reparar Compartilhamento SMB (Rede Privada)
+          </button>
+          <button type="button" class="modal-btn secondary" id="btn-revert-smb-safe" style="padding:8px 12px; font-size:12px;">
+            <i data-lucide="shield-check" style="width:13px;height:13px"></i> Reverter SMB Seguro
+          </button>
+        </div>
         <button type="button" class="modal-btn secondary" data-close-modal style="padding:8px 18px; font-size:12px;">Fechar</button>
       </div>
     </div>
@@ -2929,23 +3654,59 @@ export async function showLanScannerModal(ctx = {}) {
   }
 
   overlay.querySelector('#btn-fix-smb-sharing').addEventListener('click', async (e) => {
+    const confirmed = await showConfirmActionModal({
+      title: 'Ativar Compartilhamento SMB em Rede Privada?',
+      desc: 'Esta ação ativa Descoberta de Rede e Compartilhamento de Arquivos SOMENTE no perfil de Rede Privada (mantendo Redes Públicas protegidas) e habilita logon de convidado SMB (AllowInsecureGuestAuth = 1) para dispositivos/NAS legados.',
+      warning: 'Aviso de segurança: AllowInsecureGuestAuth permite acesso a compartilhamentos SMB sem senha na rede local. Use apenas em redes confiáveis e clique em "Reverter SMB Seguro" quando não precisar mais.',
+      confirmLabel: 'Aplicar na Rede Privada',
+      danger: false
+    });
+    if (!confirmed) return;
+
     const btn = e.currentTarget;
     btn.disabled = true;
     btn.textContent = 'Ativando Descoberta e SMB...';
-    await runPs(`
-      netsh advfirewall firewall set rule group="File and Printer Sharing" new enable=Yes | Out-Null
-      netsh advfirewall firewall set rule group="Network Discovery" new enable=Yes | Out-Null
-      netsh advfirewall firewall set rule group="Compartilhamento de Arquivo e Impressora" new enable=Yes | Out-Null
-      netsh advfirewall firewall set rule group="Descoberta de Rede" new enable=Yes | Out-Null
-      Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters' -Name 'AllowInsecureGuestAuth' -Value 1 -Type DWord -Force -ErrorAction SilentlyContinue
+    const res = await runPs(`
+      $ErrorActionPreference = 'Stop'
+      Enable-NetFirewallRule -DisplayGroup 'File and Printer Sharing' -Profile Private -ErrorAction SilentlyContinue
+      Enable-NetFirewallRule -DisplayGroup 'Network Discovery' -Profile Private -ErrorAction SilentlyContinue
+      Enable-NetFirewallRule -DisplayGroup 'Compartilhamento de Arquivo e Impressora' -Profile Private -ErrorAction SilentlyContinue
+      Enable-NetFirewallRule -DisplayGroup 'Descoberta de Rede' -Profile Private -ErrorAction SilentlyContinue
+      New-Item -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters' -Force | Out-Null
+      Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters' -Name 'AllowInsecureGuestAuth' -Value 1 -Type DWord -Force
       Start-Service fdPHost -ErrorAction SilentlyContinue
       Start-Service FDResPub -ErrorAction SilentlyContinue
       Start-Service LanmanServer -ErrorAction SilentlyContinue
+      Write-Output 'OK'
     `);
     btn.disabled = false;
-    btn.textContent = 'Compartilhamento SMB Reparado ✔';
-    toast('success', 'Rede Local & SMB Reparados', 'Descoberta de rede, firewall e autenticação de compartilhamento ativados!');
-    addToHistory('Reparar Compartilhamento SMB', 'Regras de rede local aplicadas', true, 'radar');
+    if (res && res.success) {
+      btn.textContent = 'Compartilhamento SMB Reparado ✔';
+      toast('success', 'Rede Local & SMB Reparados', 'Descoberta e SMB ativados apenas no perfil de Rede Privada!');
+      addToHistory('Reparar Compartilhamento SMB', 'Regras de rede privada aplicadas', true, 'radar');
+    } else {
+      btn.textContent = 'Reparar Compartilhamento SMB (Rede Privada)';
+      toast('error', 'Falha no Reparo SMB', res?.output || 'Verifique privilégios de Administrador.');
+      addToHistory('Reparar Compartilhamento SMB', 'Falha ao aplicar regras SMB', false, 'radar');
+    }
+  });
+
+  overlay.querySelector('#btn-revert-smb-safe').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const res = await runPs(`
+      $ErrorActionPreference = 'Stop'
+      New-Item -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters' -Force | Out-Null
+      Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters' -Name 'AllowInsecureGuestAuth' -Value 0 -Type DWord -Force
+      Write-Output 'OK'
+    `);
+    btn.disabled = false;
+    if (res && res.success) {
+      toast('success', 'SMB Seguro Restaurado', 'Logon de convidado inseguro desativado (AllowInsecureGuestAuth = 0).');
+      addToHistory('Reverter SMB Seguro', 'AllowInsecureGuestAuth = 0', true, 'shield-check');
+    } else {
+      toast('error', 'Falha ao Reverter SMB', res?.output || 'Verifique privilégios de Administrador.');
+    }
   });
 }
 
@@ -3084,14 +3845,14 @@ export function showAdvancedRebootModal(ctx = {}) {
           <span class="startup-picker-item-icon"><i data-lucide="cpu"></i></span>
           <span class="startup-picker-item-copy">
             <span class="startup-picker-item-label">Reiniciar Direto na BIOS / UEFI (shutdown /r /fw)</span>
-            <span class="startup-picker-item-desc">Reinicia em 5 segundos abrindo diretamente a tela de configuração da BIOS/UEFI.</span>
+            <span class="startup-picker-item-desc">Reinicia em 15 segundos abrindo diretamente a tela de configuração da BIOS/UEFI.</span>
           </span>
         </button>
         <button type="button" class="startup-picker-item" id="btn-reboot-winre">
           <span class="startup-picker-item-icon"><i data-lucide="life-buoy"></i></span>
           <span class="startup-picker-item-copy">
             <span class="startup-picker-item-label">Reiniciar no Menu de Recuperação / Modo de Segurança (shutdown /r /o)</span>
-            <span class="startup-picker-item-desc">Abre as Opções Avançadas de Inicialização do Windows (Modo Seguro, Prompt, Reparo).</span>
+            <span class="startup-picker-item-desc">Reinicia em 15 segundos nas Opções Avançadas do Windows (sem forçar fechamento abrupto).</span>
           </span>
         </button>
       </div>
@@ -3107,47 +3868,140 @@ export function showAdvancedRebootModal(ctx = {}) {
   const close = bindModalClose(overlay);
 
   overlay.querySelector('#btn-reboot-uefi').addEventListener('click', async () => {
-    addToHistory('Reiniciar na BIOS/UEFI', 'shutdown /r /fw /t 5', true, 'cpu');
-    toast('warning', 'Reiniciando para a BIOS/UEFI', 'O computador reiniciará em 5 segundos direto na BIOS!');
-    await window.api.runCommand('shutdown /r /fw /t 5');
-    close();
+    const confirmed = await showConfirmActionModal({
+      title: 'Confirmar Reinício para BIOS / UEFI?',
+      desc: 'O computador será reiniciado em 15 segundos diretamente no firmware BIOS/UEFI.',
+      warning: 'Salve todos os documentos abertos antes de continuar. Se desejar cancelar durante a contagem, clique em "Cancelar Reinício" na aba Sistema.',
+      confirmLabel: 'Reiniciar para BIOS/UEFI',
+      danger: true
+    });
+    if (!confirmed) return;
+
+    const res = await window.api.runCommand('shutdown /r /fw /t 15');
+    if (res && res.success) {
+      addToHistory('Reiniciar na BIOS/UEFI', 'shutdown /r /fw /t 15', true, 'cpu');
+      toast('warning', 'Reiniciando para a BIOS/UEFI', 'Reinicialização agendada para 15 segundos (use "Cancelar Reinício" se mudar de ideia).');
+      close();
+    } else {
+      addToHistory('Reiniciar na BIOS/UEFI (Falha)', 'shutdown /r /fw /t 15', false, 'cpu');
+      toast('error', 'Não foi possível agendar BIOS/UEFI', res?.output || 'Este equipamento pode estar em modo Legacy BIOS (não UEFI) ou sem permissão de Administrador.');
+    }
   });
 
   overlay.querySelector('#btn-reboot-winre').addEventListener('click', async () => {
-    addToHistory('Reiniciar em Opções Avançadas', 'shutdown /r /o /f /t 5', true, 'life-buoy');
-    toast('warning', 'Reiniciando em Modo Avançado', 'O computador reiniciará nas Opções de Recuperação em 5 segundos!');
-    await window.api.runCommand('shutdown /r /o /f /t 5');
-    close();
+    const confirmed = await showConfirmActionModal({
+      title: 'Confirmar Reinício em Modo de Recuperação?',
+      desc: 'O computador será reiniciado em 15 segundos nas Opções Avançadas de Inicialização (Modo de Segurança, Reparo, Prompt).',
+      warning: 'Salve seus arquivos antes de confirmar. O comando foi configurado sem /f para permitir que aplicativos solicitem salvamento.',
+      confirmLabel: 'Reiniciar em Recuperação',
+      danger: true
+    });
+    if (!confirmed) return;
+
+    const res = await window.api.runCommand('shutdown /r /o /t 15');
+    if (res && res.success) {
+      addToHistory('Reiniciar em Opções Avançadas', 'shutdown /r /o /t 15', true, 'life-buoy');
+      toast('warning', 'Reiniciando em Modo Avançado', 'Reinicialização agendada para 15 segundos nas Opções de Recuperação.');
+      close();
+    } else {
+      addToHistory('Reiniciar em Opções Avançadas (Falha)', 'shutdown /r /o /t 15', false, 'life-buoy');
+      toast('error', 'Falha ao Agendar Reinício', res?.output || 'Verifique privilégios de Administrador ou se já existe um reinício pendente.');
+    }
   });
 }
 
 export async function showBsodAnalyzerModal(ctx = {}) {
   const addToHistory = ctx.addToHistory || (() => {});
+  const toast = ctx.toast || ((type, title, msg) => console.log(`[${type}] ${title}: ${msg}`));
 
   const existing = document.getElementById('tt-bsod-overlay');
   if (existing) existing.remove();
 
   const overlay = document.createElement('div');
   overlay.id = 'tt-bsod-overlay';
-  overlay.className = 'modal-overlay';
+  overlay.className = 'modal-overlay bsod-glass-overlay';
 
   overlay.innerHTML = `
-    <div class="modal startup-picker-modal" role="dialog" aria-modal="true" style="width: min(740px, 95vw);">
-      <div class="startup-picker-heading">
-        <div class="startup-picker-main-icon"><i data-lucide="alert-octagon"></i></div>
-        <div>
-          <div class="startup-picker-title">Analisador de Tela Azul (BSOD) & Desligamentos Críticos</div>
-          <div class="startup-picker-desc">Auditoria de eventos Kernel-Power (ID 41), BugCheck (ID 1001) e despejos de memória (Minidump)</div>
+    <div class="modal bsod-glass-modal" id="bsod-modal-shell" role="dialog" aria-modal="true">
+      <div class="bsod-glass-header">
+        <div class="bsod-glass-icon" id="bsod-main-icon">
+          <i data-lucide="shield-alert" style="width:22px;height:22px;"></i>
         </div>
-        <button type="button" class="startup-picker-close" data-close-modal><i data-lucide="x"></i></button>
+        <div class="bsod-glass-heading-copy">
+          <div class="bsod-glass-title-row">
+            <span class="bsod-glass-title">Analisador de Tela Azul (BSOD)</span>
+            <span class="bsod-status-pill" id="bsod-status-pill">
+              <span class="bsod-status-dot"></span>
+              <span>Auditando...</span>
+            </span>
+          </div>
+          <div class="bsod-glass-subtitle">Auditoria de eventos BugCheck (ID 1001), desligamentos Kernel-Power (ID 41 / 6008) e despejos Minidump</div>
+        </div>
+        <button type="button" class="bsod-glass-close" data-close-modal title="Fechar (Esc)">
+          <i data-lucide="x" style="width:16px;height:16px;"></i>
+        </button>
       </div>
 
-      <div id="bsod-events-list" class="startup-picker-list" style="grid-template-columns: 1fr; max-height: 48vh;">
-        <div class="startup-picker-empty">Inspecionando logs críticos do sistema e pasta Minidump...</div>
+      <!-- Grade de 3 KPIs Auditados -->
+      <div class="bsod-kpi-grid" id="bsod-kpi-grid">
+        <div class="bsod-kpi-card" id="bsod-kpi-bugcheck">
+          <div class="bsod-kpi-top">
+            <span class="bsod-kpi-label">Telas Azuis (BugCheck)</span>
+            <span class="bsod-kpi-icon"><i data-lucide="monitor-x" style="width:15px;height:15px;"></i></span>
+          </div>
+          <div class="bsod-kpi-value-row">
+            <span class="bsod-kpi-value">—</span>
+            <span class="bsod-kpi-tag">Verificando...</span>
+          </div>
+          <div class="bsod-kpi-sub">Evento ID 1001 • Log System</div>
+        </div>
+
+        <div class="bsod-kpi-card" id="bsod-kpi-kernel">
+          <div class="bsod-kpi-top">
+            <span class="bsod-kpi-label">Quedas Críticas</span>
+            <span class="bsod-kpi-icon"><i data-lucide="zap-off" style="width:15px;height:15px;"></i></span>
+          </div>
+          <div class="bsod-kpi-value-row">
+            <span class="bsod-kpi-value">—</span>
+            <span class="bsod-kpi-tag">Verificando...</span>
+          </div>
+          <div class="bsod-kpi-sub">Kernel-Power 41 &amp; ID 6008</div>
+        </div>
+
+        <div class="bsod-kpi-card" id="bsod-kpi-dumps">
+          <div class="bsod-kpi-top">
+            <span class="bsod-kpi-label">Despejos Minidump</span>
+            <span class="bsod-kpi-icon"><i data-lucide="file-warning" style="width:15px;height:15px;"></i></span>
+          </div>
+          <div class="bsod-kpi-value-row">
+            <span class="bsod-kpi-value">—</span>
+            <span class="bsod-kpi-tag">Verificando...</span>
+          </div>
+          <div class="bsod-kpi-sub">C:\\Windows\\Minidump (*.dmp)</div>
+        </div>
       </div>
 
-      <div class="startup-picker-footer">
-        <button type="button" class="modal-btn secondary" data-close-modal style="padding:8px 18px; font-size:12px;">Fechar</button>
+      <div id="bsod-ai-action-slot"></div>
+
+      <div id="bsod-events-list" class="bsod-glass-body">
+        <div class="bsod-glass-loading">
+          <span class="tt-spinner" style="width:20px;height:20px;border-width:2.5px;display:inline-block;"></span>
+          <span>Inspecionando registros críticos do Event Viewer e pasta Minidump...</span>
+        </div>
+      </div>
+
+      <div class="bsod-glass-footer" id="bsod-footer">
+        <span class="bsod-footer-meta" id="bsod-footer-meta">
+          <i data-lucide="clock" style="width:13px;height:13px;"></i>
+          <span>Executando auditoria...</span>
+        </span>
+        <div class="bsod-footer-actions" id="bsod-footer-actions">
+          <button type="button" class="bsod-glass-btn" id="btn-bsod-rescan" disabled>
+            <i data-lucide="refresh-cw" style="width:13px;height:13px;"></i>
+            <span>Reanalisar</span>
+          </button>
+          <button type="button" class="bsod-glass-btn" data-close-modal>Fechar</button>
+        </div>
       </div>
     </div>
   `;
@@ -3156,36 +4010,377 @@ export async function showBsodAnalyzerModal(ctx = {}) {
   createLucideIcons(overlay);
   bindModalClose(overlay);
 
+  const shellEl = overlay.querySelector('#bsod-modal-shell');
+  const mainIconEl = overlay.querySelector('#bsod-main-icon');
+  const statusPillEl = overlay.querySelector('#bsod-status-pill');
+  const actionSlot = overlay.querySelector('#bsod-ai-action-slot');
   const listEl = overlay.querySelector('#bsod-events-list');
-  const events = await runPsJson(`
-    $evts = Get-WinEvent -FilterHashtable @{LogName='System'; Id=@(41, 1001, 6008)} -MaxEvents 20 -ErrorAction SilentlyContinue | ForEach-Object {
-      [PSCustomObject]@{
-        id = $_.Id
-        time = $_.TimeCreated.ToString('dd/MM/yyyy HH:mm:ss')
-        provider = $_.ProviderName
-        msg = ($_.Message -replace '\\s+', ' ').Trim()
-      }
-    }
-    $evts | ConvertTo-Json -Compress
-  `, []);
+  const footerMetaEl = overlay.querySelector('#bsod-footer-meta');
+  const footerActionsEl = overlay.querySelector('#bsod-footer-actions');
 
-  if (!events.length) {
-    listEl.innerHTML = '<div class="startup-picker-empty" style="color:#34d399;">✔ Excelente! Nenhuma Tela Azul (BugCheck) ou desligamento inesperado (Kernel-Power 41) registrado recentemente!</div>';
-  } else {
-    listEl.innerHTML = events.map(ev => `
-      <div class="startup-picker-item" style="cursor:default;">
-        <span class="startup-picker-item-icon"><i data-lucide="alert-triangle"></i></span>
-        <span class="startup-picker-item-copy">
-          <span class="startup-picker-item-label">Evento ID ${ev.id} (${escapeHtml(ev.provider)}) — ${escapeHtml(ev.time)}</span>
-          <span class="startup-picker-item-desc" style="white-space:normal;">${escapeHtml(ev.msg)}</span>
-        </span>
-        <span class="startup-picker-badge" style="color:#fca5a5;border-color:rgba(239,68,68,0.35);">Crítico</span>
-      </div>
-    `).join('');
-    createLucideIcons(listEl);
+  let redirectTimer = null;
+  let redirectTickInterval = null;
+  let redirected = false;
+
+  function cancelAutoRedirect() {
+    if (redirectTimer) {
+      clearTimeout(redirectTimer);
+      redirectTimer = null;
+    }
+    if (redirectTickInterval) {
+      clearInterval(redirectTickInterval);
+      redirectTickInterval = null;
+    }
   }
 
-  addToHistory('Analisador de Tela Azul (BSOD)', `${events.length} evento(s) analisado(s)`, true, 'alert-octagon');
+  // Garante cancelamento do redirecionamento se o modal for fechado via Esc, backdrop ou botão
+  const closeObserver = new MutationObserver(() => {
+    if (!document.body.contains(overlay)) {
+      cancelAutoRedirect();
+      closeObserver.disconnect();
+    }
+  });
+  closeObserver.observe(document.body, { childList: true });
+
+  function setKpiCard(id, count, okTag, alertTag, alertClass = 'is-crit') {
+    const card = overlay.querySelector(`#${id}`);
+    if (!card) return;
+    card.classList.remove('is-ok', 'is-warn', 'is-crit');
+    card.classList.add(count === 0 ? 'is-ok' : alertClass);
+    const valEl = card.querySelector('.bsod-kpi-value');
+    const tagEl = card.querySelector('.bsod-kpi-tag');
+    if (valEl) valEl.textContent = String(count);
+    if (tagEl) tagEl.textContent = count === 0 ? okTag : alertTag;
+  }
+
+  async function dispatchToThunderIa(bsodSnippet) {
+    if (redirected) return;
+    redirected = true;
+    cancelAutoRedirect();
+    closeObserver.disconnect();
+    if (overlay.parentNode) overlay.remove();
+    // Ao redirecionar explicitamente para a aba Thunder IA, fecha janelas de autodiagnóstico atrás para exibir a aba
+    const bgRepair = document.getElementById('repair-modal-overlay');
+    if (bgRepair) bgRepair.remove();
+    const bgSmartCare = document.getElementById('tt-smart-care-overlay');
+    if (bgSmartCare) bgSmartCare.remove();
+
+    toast('info', 'Diagnóstico por IA Iniciado', 'Falhas críticas enviadas para a Thunder IA. Iniciando análise automática...');
+
+    // Garante carregamento do módulo lazy da Thunder IA antes de acionar openWithSnippet
+    try {
+      if (typeof window.ensureThunderIaReady === 'function') {
+        await window.ensureThunderIaReady();
+      }
+    } catch (_) {}
+
+    if (window.thunderIa && typeof window.thunderIa.openWithSnippet === 'function') {
+      window.thunderIa.openWithSnippet(bsodSnippet, true);
+      return;
+    }
+
+    // Fallback de segurança caso window.thunderIa ainda não esteja registrado
+    const tabBtn = document.querySelector('.tab-btn[data-tab="ia-diagnostico"]') || document.getElementById('nav-btn-ia');
+    if (tabBtn) tabBtn.click();
+    setTimeout(async () => {
+      try {
+        if (typeof window.ensureThunderIaReady === 'function') await window.ensureThunderIaReady();
+      } catch (_) {}
+      if (window.thunderIa && typeof window.thunderIa.openWithSnippet === 'function') {
+        window.thunderIa.openWithSnippet(bsodSnippet, true);
+        return;
+      }
+      const customInput = document.getElementById('ai-custom-log-text');
+      if (customInput) {
+        customInput.value = bsodSnippet;
+        customInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const analyzeBtn = document.getElementById('btn-ai-analyze-custom');
+      if (analyzeBtn) setTimeout(() => analyzeBtn.click(), 200);
+    }, 250);
+  }
+
+  async function runBsodAudit(isRescan = false) {
+    cancelAutoRedirect();
+    redirected = false;
+    if (shellEl) shellEl.classList.remove('state-healthy', 'state-alert');
+    if (actionSlot) actionSlot.innerHTML = '';
+    if (statusPillEl) {
+      statusPillEl.className = 'bsod-status-pill';
+      statusPillEl.innerHTML = '<span class="bsod-status-dot"></span><span>Auditando...</span>';
+    }
+    if (listEl) {
+      listEl.innerHTML = `
+        <div class="bsod-glass-loading">
+          <span class="tt-spinner" style="width:20px;height:20px;border-width:2.5px;display:inline-block;"></span>
+          <span>Inspecionando registros críticos do Event Viewer e pasta Minidump...</span>
+        </div>
+      `;
+    }
+    const existingRescan = overlay.querySelector('#btn-bsod-rescan');
+    if (existingRescan) existingRescan.disabled = true;
+
+    const data = await runPsJson(`
+      $dumps = @(Get-ChildItem -Path "$env:SystemRoot\\Minidump\\*.dmp" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 10 | ForEach-Object {
+        [PSCustomObject]@{
+          name = $_.Name
+          time = $_.LastWriteTime.ToString('dd/MM/yyyy HH:mm:ss')
+          size = [math]::Round($_.Length / 1KB, 1).ToString() + ' KB'
+        }
+      })
+      $evts = @(Get-WinEvent -FilterHashtable @{LogName='System'; Id=@(41, 1001, 6008)} -MaxEvents 20 -ErrorAction SilentlyContinue | ForEach-Object {
+        [PSCustomObject]@{
+          id = $_.Id
+          time = $_.TimeCreated.ToString('dd/MM/yyyy HH:mm:ss')
+          provider = $_.ProviderName
+          msg = ($_.Message -replace '\\s+', ' ').Trim()
+        }
+      })
+      [PSCustomObject]@{
+        events = $evts
+        dumps = $dumps
+      } | ConvertTo-Json -Depth 3 -Compress
+    `, { events: [], dumps: [] });
+
+    let events = [];
+    let dumps = [];
+    if (Array.isArray(data)) {
+      events = data;
+    } else if (data && typeof data === 'object') {
+      events = Array.isArray(data.events) ? data.events : (data.events ? [data.events] : []);
+      dumps = Array.isArray(data.dumps) ? data.dumps : (data.dumps ? [data.dumps] : []);
+    }
+
+    const bugCheckCount = events.filter(e => Number(e.id) === 1001).length;
+    const kernelPowerCount = events.filter(e => Number(e.id) === 41 || Number(e.id) === 6008).length;
+    const dumpsCount = dumps.length;
+    const totalIssues = events.length + dumps.length;
+    const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+    setKpiCard('bsod-kpi-bugcheck', bugCheckCount, 'Limpo', `${bugCheckCount} evento(s)`, 'is-crit');
+    setKpiCard('bsod-kpi-kernel', kernelPowerCount, 'Estável', `${kernelPowerCount} ocorrência(s)`, 'is-warn');
+    setKpiCard('bsod-kpi-dumps', dumpsCount, 'Sem despejos', `${dumpsCount} arquivo(s)`, 'is-warn');
+
+    if (footerMetaEl) {
+      footerMetaEl.innerHTML = `<i data-lucide="clock" style="width:13px;height:13px;"></i><span>Auditado às ${nowTime} • Event Viewer &amp; Minidump</span>`;
+    }
+
+    if (!totalIssues) {
+      if (shellEl) shellEl.classList.add('state-healthy');
+      if (mainIconEl) mainIconEl.innerHTML = '<i data-lucide="shield-check" style="width:22px;height:22px;"></i>';
+      if (statusPillEl) {
+        statusPillEl.className = 'bsod-status-pill healthy';
+        statusPillEl.innerHTML = '<span class="bsod-status-dot"></span><span>Sistema Íntegro</span>';
+      }
+
+      listEl.innerHTML = `
+        <div class="bsod-glass-healthy-hero">
+          <div class="bsod-healthy-emblem">
+            <i data-lucide="check-circle-2" style="width:26px;height:26px;"></i>
+          </div>
+          <div>
+            <div class="bsod-healthy-title">Nenhuma Tela Azul ou Desligamento Crítico Detectado</div>
+            <div class="bsod-healthy-desc">
+              O sistema não registrou falhas de parada (BugCheck), desligamentos inesperados (Kernel-Power 41) nem despejos de memória recentes na pasta Minidump.
+            </div>
+            <div class="bsod-healthy-checks">
+              <span class="bsod-check-chip"><i data-lucide="check" style="width:12px;height:12px;"></i> BugCheck 1001 Limpo</span>
+              <span class="bsod-check-chip"><i data-lucide="check" style="width:12px;height:12px;"></i> Kernel-Power 41 Estável</span>
+              <span class="bsod-check-chip"><i data-lucide="check" style="width:12px;height:12px;"></i> Sem Dumps (.dmp)</span>
+            </div>
+          </div>
+        </div>
+      `;
+
+      if (footerActionsEl) {
+        footerActionsEl.innerHTML = `
+          <button type="button" class="bsod-glass-btn" id="btn-bsod-rescan">
+            <i data-lucide="refresh-cw" style="width:13px;height:13px;"></i>
+            <span>Reanalisar</span>
+          </button>
+          <button type="button" class="bsod-glass-btn" data-close-modal>Fechar</button>
+        `;
+      }
+    } else {
+      if (shellEl) shellEl.classList.add('state-alert');
+      if (mainIconEl) mainIconEl.innerHTML = '<i data-lucide="alert-octagon" style="width:22px;height:22px;"></i>';
+      if (statusPillEl) {
+        statusPillEl.className = 'bsod-status-pill alert';
+        statusPillEl.innerHTML = `<span class="bsod-status-dot"></span><span>${totalIssues} Registro(s) Crítico(s)</span>`;
+      }
+
+      if (actionSlot) {
+        actionSlot.innerHTML = `
+          <div class="bsod-ai-glass-banner" id="bsod-auto-redirect-card">
+            <div class="bsod-ai-banner-row">
+              <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">
+                <div style="width: 38px; height: 38px; border-radius: 11px; background: rgba(168, 85, 247, 0.22); border: 1px solid rgba(192, 132, 252, 0.45); display: grid; place-items: center; color: #d8b4fe; flex-shrink: 0;">
+                  <i data-lucide="sparkles" style="width: 19px; height: 19px;"></i>
+                </div>
+                <div style="min-width: 0;">
+                  <div style="font-size: 13px; font-weight: 800; color: #f8fafc;">Problemas Detectados • Iniciando Diagnóstico por IA</div>
+                  <div id="bsod-redirect-status-text" style="font-size: 11.5px; color: #e9d5ff; margin-top: 2px;">
+                    Redirecionando automaticamente para a Thunder IA em <strong>2.5s</strong> para analisar a causa-raiz...
+                  </div>
+                </div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 7px; flex-shrink: 0;">
+                <button type="button" class="bsod-glass-btn" id="btn-bsod-stay" style="padding: 6px 11px; font-size: 11.5px;">
+                  Permanecer
+                </button>
+                <button type="button" class="bsod-glass-btn primary-ai btn-bsod-to-ai" style="padding: 6px 13px; font-size: 11.5px; white-space: nowrap;">
+                  <i data-lucide="brain-circuit" style="width: 14px; height: 14px;"></i>
+                  <span>Ir Agora</span>
+                </button>
+              </div>
+            </div>
+            <div class="bsod-redirect-track" id="bsod-redirect-track">
+              <div class="bsod-redirect-bar" id="bsod-redirect-bar" style="width: 100%;"></div>
+            </div>
+          </div>
+        `;
+      }
+
+      const sections = [];
+      if (dumps.length > 0) {
+        sections.push(`<div class="bsod-section-label"><span>Despejos de Memória (C:\\Windows\\Minidump)</span><span>${dumps.length} arquivo(s)</span></div>`);
+        sections.push(dumps.map(d => `
+          <div class="bsod-glass-entry is-dump">
+            <span class="bsod-entry-icon"><i data-lucide="file-warning" style="width:16px;height:16px;"></i></span>
+            <div class="bsod-entry-main">
+              <div class="bsod-entry-top">
+                <div class="bsod-entry-title-group">
+                  <span class="bsod-entry-id">DMP • ${escapeHtml(d.size)}</span>
+                  <span class="bsod-entry-provider">${escapeHtml(d.name)}</span>
+                </div>
+                <span class="bsod-entry-time">${escapeHtml(d.time)}</span>
+              </div>
+              <div class="bsod-entry-msg">Arquivo de despejo de memória física (Minidump) capturado durante falha grave do kernel.</div>
+            </div>
+          </div>
+        `).join(''));
+      }
+
+      if (events.length > 0) {
+        sections.push(`<div class="bsod-section-label"><span>Eventos Críticos no Log do Sistema</span><span>${events.length} registro(s)</span></div>`);
+        sections.push(events.map(ev => `
+          <div class="bsod-glass-entry">
+            <span class="bsod-entry-icon"><i data-lucide="alert-triangle" style="width:16px;height:16px;"></i></span>
+            <div class="bsod-entry-main">
+              <div class="bsod-entry-top">
+                <div class="bsod-entry-title-group">
+                  <span class="bsod-entry-id">ID ${escapeHtml(ev.id)}</span>
+                  <span class="bsod-entry-provider">${escapeHtml(ev.provider)}</span>
+                </div>
+                <span class="bsod-entry-time">${escapeHtml(ev.time)}</span>
+              </div>
+              <div class="bsod-entry-msg">${escapeHtml(ev.msg)}</div>
+            </div>
+          </div>
+        `).join(''));
+      }
+
+      listEl.innerHTML = sections.join('');
+
+      if (footerActionsEl) {
+        footerActionsEl.innerHTML = `
+          <button type="button" class="bsod-glass-btn" id="btn-bsod-rescan">
+            <i data-lucide="refresh-cw" style="width:13px;height:13px;"></i>
+            <span>Reanalisar</span>
+          </button>
+          <button type="button" class="bsod-glass-btn" data-close-modal>Fechar</button>
+          <button type="button" class="bsod-glass-btn primary-ai btn-bsod-to-ai">
+            <i data-lucide="sparkles" style="width: 14px; height: 14px;"></i>
+            <span>Analisar na Thunder IA</span>
+          </button>
+        `;
+      }
+
+      const snippetParts = [
+        '=== AUDITORIA DE TELAS AZUIS (BSOD) & DESLIGAMENTOS CRÍTICOS ===',
+        `Data da Coleta: ${new Date().toLocaleString('pt-BR')}`,
+        `Total de Registros Críticos: ${totalIssues} (${events.length} evento(s) de log do sistema, ${dumps.length} despejo(s) Minidump)\n`
+      ];
+
+      if (dumps.length > 0) {
+        snippetParts.push('--- ARQUIVOS DE DESPEJO DE MEMÓRIA (C:\\Windows\\Minidump) ---');
+        dumps.forEach((d, idx) => {
+          snippetParts.push(`[Dump #${idx + 1}] Arquivo: ${d.name} | Data/Hora: ${d.time} | Tamanho: ${d.size}`);
+        });
+        snippetParts.push('');
+      }
+
+      if (events.length > 0) {
+        snippetParts.push('--- REGISTROS DE EVENTOS CRÍTICOS DO SISTEMA ---');
+        events.forEach((ev, idx) => {
+          snippetParts.push(`[Ocorrência #${idx + 1}] Evento ID: ${ev.id} | Origem: ${ev.provider} | Data: ${ev.time}`);
+          snippetParts.push(`Mensagem: ${ev.msg}`);
+          snippetParts.push('---');
+        });
+        snippetParts.push('');
+      }
+
+      snippetParts.push('SOLICITAÇÃO DE DIAGNÓSTICO:');
+      snippetParts.push('Por favor, examine as falhas de tela azul, códigos de parada (BugCheck), desligamentos Kernel-Power e arquivos de despejo listados acima.');
+      snippetParts.push('Identifique a causa raiz provável (hardware, memória RAM, setores defeituosos de disco, driver instável ou falha na alimentação), forneça orientações práticas e gere os comandos/scripts de reparo recomendados.');
+
+      const bsodSnippet = snippetParts.join('\n');
+
+      overlay.querySelectorAll('.btn-bsod-to-ai').forEach(btn => {
+        btn.addEventListener('click', () => dispatchToThunderIa(bsodSnippet));
+      });
+
+      const stayBtn = overlay.querySelector('#btn-bsod-stay');
+      const statusTextEl = overlay.querySelector('#bsod-redirect-status-text');
+      const redirectBarEl = overlay.querySelector('#bsod-redirect-bar');
+      const redirectTrackEl = overlay.querySelector('#bsod-redirect-track');
+
+      if (stayBtn) {
+        stayBtn.addEventListener('click', () => {
+          cancelAutoRedirect();
+          stayBtn.style.display = 'none';
+          if (redirectTrackEl) redirectTrackEl.style.display = 'none';
+          if (statusTextEl) {
+            statusTextEl.innerHTML = 'Redirecionamento automático pausado. Clique em <strong>Ir Agora</strong> ou <strong>Analisar na Thunder IA</strong> quando quiser iniciar o diagnóstico.';
+          }
+        });
+      }
+
+      // Redirecionamento automático com contagem visual de 2.5s (inicia o diagnóstico por IA automaticamente)
+      const REDIRECT_MS = 2500;
+      const startAt = Date.now();
+      redirectTickInterval = setInterval(() => {
+        const elapsed = Date.now() - startAt;
+        const leftMs = Math.max(0, REDIRECT_MS - elapsed);
+        const pct = Math.max(0, (leftMs / REDIRECT_MS) * 100);
+        if (redirectBarEl) redirectBarEl.style.width = `${pct.toFixed(1)}%`;
+        if (statusTextEl) {
+          const secs = (leftMs / 1000).toFixed(1);
+          statusTextEl.innerHTML = `Redirecionando automaticamente para a Thunder IA em <strong>${secs}s</strong> para iniciar o diagnóstico...`;
+        }
+      }, 100);
+
+      redirectTimer = setTimeout(() => {
+        dispatchToThunderIa(bsodSnippet);
+      }, REDIRECT_MS);
+    }
+
+    // Reanexa fechamento e reanálise após atualizar o rodapé
+    overlay.querySelectorAll('[data-close-modal]').forEach(btn => {
+      btn.onclick = () => overlay.remove();
+    });
+    const rescanBtn = overlay.querySelector('#btn-bsod-rescan');
+    if (rescanBtn) {
+      rescanBtn.addEventListener('click', () => runBsodAudit(true));
+    }
+
+    createLucideIcons(overlay);
+    if (!isRescan) {
+      addToHistory('Analisador de Tela Azul (BSOD)', `${totalIssues} registro(s) analisado(s)`, true, 'alert-octagon');
+    }
+  }
+
+  await runBsodAudit(false);
 }
 
 

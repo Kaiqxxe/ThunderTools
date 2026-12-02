@@ -252,6 +252,79 @@ export function initDashboardController(options = {}) {
     });
   }
 
+  const btnInstallDriver = document.getElementById('btn-install-thermal-driver');
+  if (btnInstallDriver) {
+    btnInstallDriver.addEventListener('click', async () => {
+      const confirmed = await new Promise((resolve) => {
+        const existing = document.getElementById('pawnio-confirm-overlay');
+        if (existing) existing.remove();
+        const ov = document.createElement('div');
+        ov.id = 'pawnio-confirm-overlay';
+        ov.className = 'modal-overlay';
+        ov.innerHTML = `
+          <div class="modal" role="dialog" aria-modal="true" style="max-width:480px;padding:22px 24px;">
+            <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+              <div style="width:40px;height:40px;border-radius:10px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.38);display:flex;align-items:center;justify-content:center;color:#fbbf24;flex-shrink:0;">
+                <i data-lucide="cpu" style="width:20px;height:20px"></i>
+              </div>
+              <div>
+                <div style="font-size:15px;font-weight:800;color:#f8fafc;">Instalar Driver Térmico (PawnIO)</div>
+                <div style="font-size:11.5px;color:#94a3b8;">Leitura direta de sensores de temperatura da CPU</div>
+              </div>
+            </div>
+            <div style="font-size:12.5px;color:#cbd5e1;line-height:1.55;margin-bottom:12px;">
+              Esta ação instalará o driver de kernel <strong>PawnIO</strong> (assinado pela Microsoft) no Windows para permitir a leitura direta dos sensores térmicos da CPU pelo LibreHardwareMonitor.
+            </div>
+            <div style="background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.28);border-radius:9px;padding:10px 12px;font-size:11.5px;color:#fde68a;line-height:1.45;margin-bottom:16px;">
+              <strong>Aviso:</strong> Drivers de kernel são opcionais e podem exigir reinicialização em alguns sistemas ou entrar em conflito com softwares anti-cheat específicos. O ThunderTools continua funcionando normalmente sem ele.
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;">
+              <button type="button" class="modal-btn secondary" id="pawnio-cancel-btn">Cancelar</button>
+              <button type="button" class="modal-btn primary" id="pawnio-confirm-btn">Instalar Driver Térmico</button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(ov);
+        if (window.lucide) window.lucide.createIcons({ root: ov });
+        const close = (val) => { ov.remove(); resolve(val); };
+        ov.querySelector('#pawnio-cancel-btn').addEventListener('click', () => close(false));
+        ov.querySelector('#pawnio-confirm-btn').addEventListener('click', () => close(true));
+        ov.addEventListener('click', (e) => { if (e.target === ov) close(false); });
+      });
+
+      if (!confirmed) return;
+
+      btnInstallDriver.disabled = true;
+      btnInstallDriver.innerHTML = '<i data-lucide="loader-2" class="spin" style="width:12px;height:12px"></i> Instalando driver...';
+      if (window.lucide) lucide.createIcons();
+      try {
+        if (window.api && typeof window.api.installThermalDriver === 'function') {
+          const res = await window.api.installThermalDriver();
+          if (res && res.success) {
+            btnInstallDriver.innerHTML = '<i data-lucide="check" style="width:12px;height:12px;color:#22c55e"></i> Driver ativado!';
+            const msg = res.rebootRequired
+              ? 'Driver térmico PawnIO instalado! Reinicie o PC para concluir o carregamento.'
+              : 'Driver térmico seguro PawnIO ativado com sucesso!';
+            if (options && options.toast) options.toast('success', 'Driver Térmico', msg);
+            setTimeout(() => {
+              const banner = document.getElementById('dash-temp-driver-banner');
+              if (banner) banner.style.display = 'none';
+            }, 3500);
+          } else {
+            btnInstallDriver.disabled = false;
+            btnInstallDriver.innerHTML = '<i data-lucide="alert-circle" style="width:12px;height:12px;color:#ef4444"></i> Tentar novamente';
+            if (options && options.toast) options.toast('error', 'Driver Térmico', res?.error || 'Não foi possível instalar o driver térmico.');
+          }
+        }
+      } catch (err) {
+        btnInstallDriver.disabled = false;
+        btnInstallDriver.innerHTML = '<i data-lucide="alert-circle" style="width:12px;height:12px;color:#ef4444"></i> Erro ao instalar';
+        if (options && options.toast) options.toast('error', 'Driver Térmico', err?.message || 'Erro ao instalar driver térmico.');
+      }
+      if (window.lucide) lucide.createIcons();
+    });
+  }
+
   // Inicializa gráficos vazios ou com base real
   drawWaveChart(cpuCanvas, cpuHistory.length ? cpuHistory : [0, 0, 0, 0, 0], '#818cf8', 'rgba(129, 140, 248, 0.35)', 100);
   drawWaveChart(netCanvas, netHistory.length ? netHistory : [0, 0, 0, 0, 0], '#38bdf8', 'rgba(56, 189, 248, 0.35)', 1.0);
@@ -287,6 +360,13 @@ export function initDashboardController(options = {}) {
 
         <div id="rf-selection-view">
           <div id="rf-status-banner" style="display: none; margin-bottom: 14px; padding: 11px 14px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; align-items: center; gap: 10px;"></div>
+
+          <div style="margin-bottom: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <label for="rf-tech-name" style="font-size: 12px; font-weight: 600; color: #94a3b8; white-space: nowrap;">
+              Responsável Técnico <span style="font-weight: 400; opacity: 0.75;">(opcional)</span>:
+            </label>
+            <input id="rf-tech-name" class="modal-input" type="text" maxlength="80" placeholder="Ex: Nome do Técnico (exibido na assinatura do laudo)" style="flex: 1; min-width: 220px; margin-bottom: 0; padding: 8px 12px; font-size: 12.5px;" />
+          </div>
 
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 18px;">
             <!-- Card 1: Relatório Técnico -->
@@ -393,11 +473,18 @@ export function initDashboardController(options = {}) {
 
     const btnTech = overlay.querySelector('#btn-select-tech');
     const btnSimple = overlay.querySelector('#btn-select-simple');
+    const techNameInput = overlay.querySelector('#rf-tech-name');
     const statusBanner = overlay.querySelector('#rf-status-banner');
     const selectionView = overlay.querySelector('#rf-selection-view');
     const successView = overlay.querySelector('#rf-success-view');
     const successTitle = overlay.querySelector('#rf-success-title');
     const savedPathEl = overlay.querySelector('#rf-saved-path');
+
+    if (techNameInput) {
+      try {
+        techNameInput.value = localStorage.getItem('thundertools_tech_name') || '';
+      } catch (_) {}
+    }
 
     const techOriginalHtml = btnTech.innerHTML;
     const simpleOriginalHtml = btnSimple.innerHTML;
@@ -474,7 +561,12 @@ export function initDashboardController(options = {}) {
       );
 
       try {
-        const res = await onSelect(reportType);
+        const techName = techNameInput ? techNameInput.value.trim() : '';
+        try {
+          if (techName) localStorage.setItem('thundertools_tech_name', techName);
+          else localStorage.removeItem('thundertools_tech_name');
+        } catch (_) {}
+        const res = await onSelect(reportType, { techName });
         if (res && res.success) {
           isGenerating = false;
           lastSavedPath = res.filePath || '';
@@ -561,7 +653,7 @@ export function initDashboardController(options = {}) {
   // Botão Exportar PDF com escolha de formato (Técnico ou Simplificado)
   if (btnExportPdf) {
     btnExportPdf.addEventListener('click', () => {
-      showReportFormatModal(async (reportType) => {
+      showReportFormatModal(async (reportType, extraData = {}) => {
         btnExportPdf.disabled = true;
         const originalHtml = btnExportPdf.innerHTML;
         btnExportPdf.innerHTML = `
@@ -571,7 +663,7 @@ export function initDashboardController(options = {}) {
 
         try {
           if (window.api?.exportSystemReportPDF) {
-            const res = await window.api.exportSystemReportPDF(reportType);
+            const res = await window.api.exportSystemReportPDF(reportType, extraData);
             if (res && res.success) {
               const typeName = reportType === 'simplified' ? 'Simplificado' : 'Técnico';
               if (typeof window.toast === 'function') {
@@ -621,6 +713,10 @@ export function initDashboardController(options = {}) {
       console.warn('Erro ao obter diagnóstico:', err);
     }
   };
+
+  window.addEventListener('tt:refresh-diagnostics', () => {
+    runDiagnosticsCheck({ force: true });
+  });
 
   if (btnRefreshDiag) {
     btnRefreshDiag.addEventListener('click', async () => {
@@ -703,7 +799,8 @@ export function initDashboardController(options = {}) {
     const freeGB = currentDiag.freeGB !== undefined ? parseFloat(currentDiag.freeGB).toFixed(1) : '10.0';
     const freeGBNum = parseFloat(freeGB);
 
-    const isAlreadyOptimized = currentDiag.status === 'normal' || !!currentDiag.hasSolvedIssues;
+    const isAlreadyOptimized = currentDiag.status === 'normal' && (!Array.isArray(currentDiag.aiCorruptions) || currentDiag.aiCorruptions.length === 0);
+    const healthScoreBefore = Number(currentDiag.healthScore) || 0;
     let issueType = currentDiag.issueType;
 
     if (isAlreadyOptimized) {
@@ -847,63 +944,63 @@ export function initDashboardController(options = {}) {
           id: 'task-logs',
           icon: 'shield-check',
           iconColor: '#10b981',
-          title: 'Limpar Filas de Erro do Visualizador de Eventos',
-          desc: 'Zera alertas antigos acumulados nos logs System, Application e WER.'
+          title: 'Verificar Proteção (Defender/Firewall) e Limpar Filas WER',
+          desc: 'Tenta reativar serviços de segurança inativos e limpa relatórios WER antigos preservando logs de diagnóstico.'
         }
       ];
     } else {
       modalTitle = isAlreadyOptimized
         ? 'Diagnóstico do Sistema & Integridade (100% Otimizado)'
         : 'Diagnóstico Inteligente & Reparo Completo';
-      pillText = isAlreadyOptimized ? '✔ Sistema Otimizado' : 'Manutenção Completa + IA';
-      pillColor = isAlreadyOptimized ? '#34d399' : '#c084fc';
-      pillBg = isAlreadyOptimized ? 'rgba(16, 185, 129, 0.16)' : 'rgba(168, 85, 247, 0.16)';
-      pillBorder = isAlreadyOptimized ? 'rgba(16, 185, 129, 0.4)' : 'rgba(168, 85, 247, 0.4)';
+      pillText = isAlreadyOptimized ? '✔ Sistema Otimizado' : `Saúde ${healthScoreBefore}/100 • Reparo + IA`;
+      pillColor = isAlreadyOptimized ? '#34d399' : (healthScoreBefore < 55 ? '#ef4444' : '#c084fc');
+      pillBg = isAlreadyOptimized ? 'rgba(16, 185, 129, 0.16)' : (healthScoreBefore < 55 ? 'rgba(239, 68, 68, 0.16)' : 'rgba(168, 85, 247, 0.16)');
+      pillBorder = isAlreadyOptimized ? 'rgba(16, 185, 129, 0.4)' : (healthScoreBefore < 55 ? 'rgba(239, 68, 68, 0.4)' : 'rgba(168, 85, 247, 0.4)');
       issueSummary = isAlreadyOptimized
         ? 'Todas as correções recomendadas foram concluídas e verificadas. O Windows opera com máxima estabilidade e sem alertas ativos.'
-        : 'Confira abaixo o diagnóstico de estabilidade do Windows, aplique a limpeza automática e execute os comandos preventivos contra corrupção.';
+        : 'Confira cada problema reconhecido, abra diretamente as ferramentas recomendadas ou acione a correção automática acompanhando o status real de cada etapa.';
       tasks = [
         {
           id: 'task-softwaredist',
           icon: 'download',
           iconColor: '#818cf8',
           title: 'Limpar Cache do Windows Update (SoftwareDistribution)',
-          desc: 'Pausa o serviço de update e remove pacotes de atualização antigos.'
+          desc: 'Pausa o serviço de update, remove pacotes antigos e valida wuauserv/BITS.'
         },
         {
           id: 'task-recycle',
           icon: 'trash',
           iconColor: '#38bdf8',
-          title: 'Esvaziar Lixeira, Temporários (%TEMP%) e Relatórios WER',
-          desc: 'Remove arquivos descartados, pastas temporárias e despejos de erro do Windows.'
+          title: 'Higienizar Temporários (%TEMP%), Caches Web e WER',
+          desc: 'Remove arquivos temporários e caches de Chrome/Edge com proteção contra symlinks. A Lixeira só é esvaziada se você marcar a opção abaixo.'
         },
         {
           id: 'task-dns',
           icon: 'globe',
           iconColor: '#a855f7',
-          title: 'Renovar Cache DNS e Catálogo de Rede (Winsock)',
-          desc: 'Executa ipconfig /flushdns e netsh winsock reset para corrigir a conectividade.'
+          title: 'Renovar Cache DNS e Validar Serviço Dnscache',
+          desc: 'Executa ipconfig /flushdns e valida o serviço Dnscache (preserva o catálogo Winsock sem exigir reinício).'
         },
         {
           id: 'task-spooler',
-          icon: 'printer',
+          icon: 'shield',
           iconColor: '#38bdf8',
-          title: 'Restaurar Serviços Essenciais (Spooler, Update e BITS)',
-          desc: 'Reinicia e normaliza os serviços vitais do sistema operacional.'
+          title: 'Restaurar Serviços Vitais e Proteção (Spooler, Firewall e Defender)',
+          desc: 'Verifica e tenta reativar Spooler de impressão, Firewall do Windows e Windows Defender.'
         },
         {
           id: 'task-logs',
-          icon: 'shield-check',
+          icon: 'memory-stick',
           iconColor: '#f59e0b',
-          title: 'Limpar Filas de Erro do Visualizador de Eventos',
-          desc: 'Higieniza registros antigos nos logs System e Application (wevtutil cl).'
+          title: 'Otimizar Memória RAM (Working Sets)',
+          desc: 'Libera páginas ociosas de processos em segundo plano medindo o ganho real de RAM.'
         },
         {
           id: 'task-audit',
           icon: 'hard-drive',
           iconColor: '#10b981',
-          title: 'Conferir Espaço Recuperado e Saúde do Sistema',
-          desc: 'Verifica o espaço liberado no disco C: e atualiza o status do diagnóstico.'
+          title: 'Re-auditoria Real de Saúde & Espaço Recuperado',
+          desc: 'Recalcula espaço real no disco C: e reexecuta o diagnóstico para confirmar o que foi resolvido.'
         }
       ];
     }
@@ -915,8 +1012,93 @@ export function initDashboardController(options = {}) {
     let currentTaskName = 'Aguardando Início';
     let cleanupProgressListener = null;
 
+    function buildCorruptionCardsHtml(list, solvedList = []) {
+      const hasAny = (list && list.length > 0) || (solvedList && solvedList.length > 0);
+      if (!hasAny) {
+        return `
+          <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.32); border-radius: 10px; padding: 12px 14px; display: flex; align-items: center; gap: 12px;">
+            <div style="width: 32px; height: 32px; border-radius: 8px; background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(16, 185, 129, 0.4); display: flex; align-items: center; justify-content: center; color: #34d399; flex-shrink: 0;">
+              <i data-lucide="shield-check" style="width: 18px; height: 18px;"></i>
+            </div>
+            <div style="flex: 1; font-size: 12px; color: #e2e8f0; line-height: 1.45;">
+              <span style="font-weight: 700; color: #34d399;">Nenhum alerta ativo no momento:</span> Todos os 6 subsistemas auditados estão saudáveis e operando normalmente.
+              <div style="font-size: 11px; color: #94a3b8; margin-top: 3px;">
+                Próxima verificação preventiva recomendada: <strong style="color: #38bdf8;">${currentDiag.nextCheckFormatted || 'Em 24 horas'}</strong>.
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const solvedCards = (solvedList || []).map(c => `
+        <div class="rp-corruption-card" data-alert-id="${c.id || ''}" style="background: rgba(16, 185, 129, 0.07); border: 1px solid rgba(16, 185, 129, 0.28); border-left: 3.5px solid #10b981; border-radius: 10px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+            <i data-lucide="check-circle-2" style="width: 16px; height: 16px; color: #10b981; flex-shrink: 0;"></i>
+            <div>
+              <div style="font-size: 12.5px; font-weight: 700; color: #ecfdf5; text-decoration: line-through; opacity: 0.9;">${c.title}</div>
+              <div style="font-size: 11px; color: #6ee7b7;">Problema corrigido e validado na re-auditoria!</div>
+            </div>
+          </div>
+          <span style="font-size: 10px; font-weight: 700; color: #10b981; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.4); padding: 2px 9px; border-radius: 999px;">✔ Corrigido</span>
+        </div>
+      `).join('');
+
+      const activeCards = (list || []).map(c => {
+        const isCrit = c.severity === 'critical';
+        const accentColor = isCrit ? '#ef4444' : '#f59e0b';
+        const badgeBg = isCrit ? 'rgba(239, 68, 68, 0.14)' : 'rgba(245, 158, 11, 0.14)';
+        const badgeBorder = isCrit ? 'rgba(239, 68, 68, 0.35)' : 'rgba(245, 158, 11, 0.35)';
+        const badgeText = isCrit ? 'Risco Crítico' : 'Atenção Preventiva';
+        const modeTag = c.canAutoFix
+          ? '<span style="font-size: 10px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.3); padding: 2px 8px; border-radius: 999px;">⚡ Auto-corrigível</span>'
+          : '<span style="font-size: 10px; font-weight: 700; color: #7dd3fc; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); padding: 2px 8px; border-radius: 999px;">🔧 Requer Ferramenta</span>';
+        const toolsHtml = Array.isArray(c.recommendedTools) && c.recommendedTools.length > 0
+          ? `<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px;">
+              ${c.recommendedTools.map(tool => {
+                const tColor = tool.color || '#38bdf8';
+                const attrs = tool.special
+                  ? `data-rec-special="${tool.special.replace(/"/g, '&quot;')}"`
+                  : tool.action
+                  ? `data-rec-action="${tool.action.replace(/"/g, '&quot;')}"`
+                  : `data-rec-cmd="${(tool.cmd || '').replace(/"/g, '&quot;')}"`;
+                return `
+                  <button type="button" class="rp-rec-tool-btn" ${attrs} data-rec-title="${(tool.label || '').replace(/"/g, '&quot;')}" style="display:inline-flex; align-items:center; gap:5px; padding:5px 10px; font-size:11px; font-weight:700; color:${tColor}; background:rgba(15, 23, 42, 0.85); border:1px solid ${tColor}55; border-radius:7px; cursor:pointer; transition:all 0.18s;">
+                    <i data-lucide="${tool.icon || 'wrench'}" style="width:12px;height:12px;"></i>
+                    <span>${tool.label}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>`
+          : '';
+        return `
+          <div class="rp-corruption-card" data-alert-id="${c.id || ''}" style="background: rgba(9, 13, 24, 0.65); border: 1px solid rgba(255, 255, 255, 0.08); border-left: 3.5px solid ${accentColor}; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 7px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 7px; min-width: 0;">
+                <i data-lucide="${c.icon || (isCrit ? 'alert-octagon' : 'alert-triangle')}" style="width: 15px; height: 15px; color: ${accentColor}; flex-shrink: 0;"></i>
+                <span style="font-size: 12.5px; font-weight: 700; color: #f8fafc;">${c.title}</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; flex-wrap: wrap;">
+                ${modeTag}
+                <span style="font-size: 10px; font-weight: 700; color: ${accentColor}; background: ${badgeBg}; border: 1px solid ${badgeBorder}; padding: 2px 8px; border-radius: 999px;">${badgeText}</span>
+              </div>
+            </div>
+            <div style="font-size: 11.5px; color: #cbd5e1; line-height: 1.45;">
+              ${c.diagnosis}
+            </div>
+            <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.2); border-radius: 7px; padding: 6px 10px; font-size: 11.5px; color: #bae6fd; display: flex; align-items: center; gap: 7px;">
+              <i data-lucide="lightbulb" style="width: 14px; height: 14px; color: #38bdf8; flex-shrink: 0;"></i>
+              <span><strong>Recomendação:</strong> ${c.prevention}</span>
+            </div>
+            ${toolsHtml}
+          </div>
+        `;
+      }).join('');
+
+      return `<div style="display: flex; flex-direction: column; gap: 10px;">${solvedCards}${activeCards}</div>`;
+    }
+
     overlay.innerHTML = `
-      <div class="modal details-modal" role="dialog" aria-modal="true" style="width: min(800px, 95vw); max-width: 800px; max-height: 90vh; padding: 22px 26px; position: relative; display: flex; flex-direction: column; overflow: hidden;">
+      <div class="modal details-modal" role="dialog" aria-modal="true" style="width: min(820px, 95vw); max-width: 820px; max-height: 90vh; padding: 22px 26px; position: relative; display: flex; flex-direction: column; overflow: hidden;">
         <!-- Header Controls: Minimizar e Fechar -->
         <div class="modal-header-actions">
           <button class="modal-control-btn minimize-btn" id="rp-minimize-btn" title="Minimizar (Continuar usando o app em segundo plano)">
@@ -936,7 +1118,7 @@ export function initDashboardController(options = {}) {
             <div class="details-header-text">
               <div class="details-modal-title" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                 <span style="font-size: 17px; font-weight: 800; color: #f8fafc;">${modalTitle}</span>
-                <span class="details-count-pill" style="color: ${pillColor}; background: ${pillBg}; border: 1px solid ${pillBorder}; font-size: 10.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px;">${pillText}</span>
+                <span class="details-count-pill" id="rp-header-pill" style="color: ${pillColor}; background: ${pillBg}; border: 1px solid ${pillBorder}; font-size: 10.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px;">${pillText}</span>
               </div>
               <div class="details-modal-desc" style="font-size: 12.5px; color: #94a3b8; margin-top: 4px; line-height: 1.45;">${issueSummary}</div>
             </div>
@@ -950,63 +1132,22 @@ export function initDashboardController(options = {}) {
           <div style="background: linear-gradient(145deg, rgba(30, 27, 75, 0.45) 0%, rgba(15, 23, 42, 0.8) 100%); border: 1px solid rgba(139, 92, 246, 0.32); border-radius: 14px; padding: 16px 18px;">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px;">
               <div style="display: flex; align-items: center; gap: 8px;">
-                <span style="background: rgba(168, 85, 247, 0.2); border: 1px solid rgba(168, 85, 247, 0.45); color: #d8b4fe; font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 6px; letter-spacing: 0.4px;">ETAPA 1 • DIAGNÓSTICO IA</span>
-                <span style="font-size: 13.5px; font-weight: 700; color: #f8fafc;">O que encontramos nos logs do seu Windows</span>
+                <span style="background: rgba(168, 85, 247, 0.2); border: 1px solid rgba(168, 85, 247, 0.45); color: #d8b4fe; font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 6px; letter-spacing: 0.4px;">ETAPA 1 • DIAGNÓSTICO & FERRAMENTAS</span>
+                <span style="font-size: 13.5px; font-weight: 700; color: #f8fafc;">Problemas Reconhecidos e Ações Recomendadas</span>
               </div>
-              <span style="font-size: 11px; font-weight: 600; color: #a5b4fc; display: inline-flex; align-items: center; gap: 5px;">
+              <span id="rp-alerts-count-label" style="font-size: 11px; font-weight: 600; color: #a5b4fc; display: inline-flex; align-items: center; gap: 5px;">
                 <i data-lucide="bot" style="width:13px;height:13px;color:#c084fc;"></i>
-                ${aiCorruptions.length > 0 ? `${aiCorruptions.length} ${aiCorruptions.length === 1 ? 'alerta identificado' : 'alertas identificados'}` : 'Sistema verificado'}
+                ${aiCorruptions.length > 0 ? `${aiCorruptions.length} ${aiCorruptions.length === 1 ? 'alerta ativo' : 'alertas ativos'}` : 'Sistema verificado'}
               </span>
             </div>
 
-            <div style="font-size: 12px; color: #cbd5e1; line-height: 1.5; margin-bottom: ${aiCorruptions.length > 0 ? '12px' : '0'};">
+            <div id="rp-ai-summary-text" style="font-size: 12px; color: #cbd5e1; line-height: 1.5; margin-bottom: 12px;">
               ${aiSummary}
             </div>
 
-            ${aiCorruptions.length > 0 && !isAlreadyOptimized ? `
-              <div style="display: flex; flex-direction: column; gap: 10px;">
-                ${aiCorruptions.map(c => {
-                  const isCrit = c.severity === 'critical';
-                  const accentColor = isCrit ? '#ef4444' : '#f59e0b';
-                  const badgeBg = isCrit ? 'rgba(239, 68, 68, 0.14)' : 'rgba(245, 158, 11, 0.14)';
-                  const badgeBorder = isCrit ? 'rgba(239, 68, 68, 0.35)' : 'rgba(245, 158, 11, 0.35)';
-                  const badgeText = isCrit ? 'Risco Crítico' : 'Atenção Preventiva';
-                  return `
-                    <div style="background: rgba(9, 13, 24, 0.65); border: 1px solid rgba(255, 255, 255, 0.08); border-left: 3.5px solid ${accentColor}; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px;">
-                      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                        <div style="display: flex; align-items: center; gap: 7px; min-width: 0;">
-                          <i data-lucide="${c.icon || (isCrit ? 'alert-octagon' : 'alert-triangle')}" style="width: 15px; height: 15px; color: ${accentColor}; flex-shrink: 0;"></i>
-                          <span style="font-size: 12.5px; font-weight: 700; color: #f8fafc;">${c.title}</span>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-                          <span style="font-size: 10px; font-weight: 700; color: #94a3b8; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); padding: 2px 8px; border-radius: 999px;">${c.category}</span>
-                          <span style="font-size: 10px; font-weight: 700; color: ${accentColor}; background: ${badgeBg}; border: 1px solid ${badgeBorder}; padding: 2px 8px; border-radius: 999px;">${badgeText}</span>
-                        </div>
-                      </div>
-                      <div style="font-size: 11.5px; color: #cbd5e1; line-height: 1.45;">
-                        ${c.diagnosis}
-                      </div>
-                      <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.2); border-radius: 7px; padding: 6px 10px; font-size: 11.5px; color: #bae6fd; display: flex; align-items: center; gap: 7px;">
-                        <i data-lucide="shield-check" style="width: 14px; height: 14px; color: #38bdf8; flex-shrink: 0;"></i>
-                        <span><strong>Como resolver:</strong> ${c.prevention}</span>
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            ` : `
-              <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.32); border-radius: 10px; padding: 12px 14px; display: flex; align-items: center; gap: 12px;">
-                <div style="width: 32px; height: 32px; border-radius: 8px; background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(16, 185, 129, 0.4); display: flex; align-items: center; justify-content: center; color: #34d399; flex-shrink: 0;">
-                  <i data-lucide="shield-check" style="width: 18px; height: 18px;"></i>
-                </div>
-                <div style="flex: 1; font-size: 12px; color: #e2e8f0; line-height: 1.45;">
-                  <span style="font-weight: 700; color: #34d399;">Nenhum alerta ativo no momento:</span> Alertas identificados em auditorias anteriores já foram solucionados e os serviços vitais estão auditados em execução contínua.
-                  <div style="font-size: 11px; color: #94a3b8; margin-top: 3px;">
-                    Próxima verificação preventiva recomendada: <strong style="color: #38bdf8;">${currentDiag.nextCheckFormatted || 'Em 24 horas'}</strong>.
-                  </div>
-                </div>
-              </div>
-            `}
+            <div id="rp-corruptions-container">
+              ${buildCorruptionCardsHtml(isAlreadyOptimized ? [] : aiCorruptions)}
+            </div>
           </div>
 
           <!-- SEÇÃO 2: COMANDOS DE REPARO PROFUNDO DO WINDOWS (SFC / DISM / CHKDSK) -->
@@ -1103,6 +1244,13 @@ export function initDashboardController(options = {}) {
               `;
               }).join('')}
             </div>
+
+            ${(issueType === 'disk-space' || issueType === 'both') ? `
+              <label style="display: flex; align-items: center; gap: 9px; margin-top: 10px; padding: 9px 12px; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.26); border-radius: 9px; cursor: pointer; font-size: 11.5px; color: #fde68a;">
+                <input type="checkbox" id="rp-opt-clear-recycle" style="accent-color: #f59e0b; width: 15px; height: 15px; flex-shrink: 0;" />
+                <span><strong>Opcional:</strong> Incluir esvaziamento permanente da Lixeira (arquivos excluídos não poderão ser recuperados).</span>
+              </label>
+            ` : ''}
           </div>
 
           <!-- Banner de Conclusão -->
@@ -1140,107 +1288,255 @@ export function initDashboardController(options = {}) {
     document.body.appendChild(overlay);
     if (window.lucide) window.lucide.createIcons({ root: overlay });
 
-    // Handler para os botões de Comandos Preventivos Recomendados pela IA (SFC / DISM / CHKDSK)
-    overlay.querySelectorAll('.btn-run-ai-cmd').forEach((cmdBtn) => {
-      cmdBtn.addEventListener('click', async () => {
-        const targetCmd = cmdBtn.getAttribute('data-ai-cmd');
-        const targetTitle = cmdBtn.getAttribute('data-ai-title') || targetCmd;
-        if (!targetCmd) return;
+    const initialCorruptionsSnapshot = aiCorruptions.slice();
+    // Conta apenas comandos executados diretamente dentro do modal (sem .service-progress-window própria)
+    let directCommandCount = 0;
 
-        // Procura se já existe um botão de ferramenta correspondente na UI para aproveitar a janela de progresso nativa do ThunderTools
-        const existingToolBtn = Array.from(document.querySelectorAll('.tool-btn')).find(
-          b => (b.dataset.cmd || '').trim().toLowerCase() === targetCmd.trim().toLowerCase()
-        );
+    function notifyToast(type, title, message) {
+      const fn = currentToastFn || window.toast;
+      if (typeof fn === 'function') {
+        fn(type, title, message);
+      }
+    }
 
-        if (existingToolBtn) {
-          // Oculta o modal temporariamente SEM criar o floatingDock (#repair-floating-dock)
-          // Isso elimina a duplicação de janelas minimizadas no canto inferior da tela
-          overlay.style.display = 'none';
+    function observeChildModalClose(previousOverlays) {
+      let childOverlay = null;
+      const bodyObserver = new MutationObserver(() => {
+        if (!overlay || !overlay.parentNode) {
+          bodyObserver.disconnect();
+          return;
+        }
+        if (!childOverlay) {
+          const added = Array.from(document.querySelectorAll('.modal-overlay')).find(
+            el => el !== overlay && !previousOverlays.has(el)
+          );
+          if (added) childOverlay = added;
+          return;
+        }
+        if (!document.body.contains(childOverlay)) {
+          bodyObserver.disconnect();
+          refreshModalDiagnosticsInPlace();
+        }
+      });
+      bodyObserver.observe(document.body, { childList: true });
+      // Se nenhum modal filho abriu (ex: ação direta como Otimizador de RAM), desconecta após 1.5s
+      setTimeout(() => {
+        if (!childOverlay) bodyObserver.disconnect();
+      }, 1500);
+    }
 
-          cmdBtn.disabled = true;
-          const origHtml = cmdBtn.innerHTML;
-          cmdBtn.innerHTML = `<span class="tt-spinner" style="width:11px;height:11px;display:inline-block;"></span> Executando...`;
+    async function refreshModalDiagnosticsInPlace(forcedDiag = null) {
+      try {
+        const fresh = forcedDiag || (window.api?.getSystemDiagnostics ? await window.api.getSystemDiagnostics({ force: true }) : null);
+        if (!fresh) return null;
+        lastDiagnosticData = fresh;
+        updateDiagnosticBanner(fresh);
 
-          let restored = false;
-          const restoreModalAndStatus = (success, wasCancelled) => {
-            if (restored) return;
-            restored = true;
-            if (finishListener) window.removeEventListener('tt:command-completed', finishListener);
-            if (pollTimer) clearInterval(pollTimer);
+        const freshList = Array.isArray(fresh.aiCorruptions) ? fresh.aiCorruptions : [];
+        const freshIds = new Set(freshList.map(c => c.id || c.title));
+        const solvedList = initialCorruptionsSnapshot.filter(c => !freshIds.has(c.id || c.title));
 
-            if (overlay && overlay.parentNode) {
-              overlay.style.display = 'flex';
-              if (window.lucide) window.lucide.createIcons({ root: overlay });
-            }
+        const container = overlay.querySelector('#rp-corruptions-container');
+        if (container) {
+          container.innerHTML = buildCorruptionCardsHtml(freshList, solvedList);
+          bindRecommendedToolButtons(container);
+        }
+        const countLabel = overlay.querySelector('#rp-alerts-count-label');
+        if (countLabel) {
+          countLabel.innerHTML = `<i data-lucide="bot" style="width:13px;height:13px;color:${freshList.length > 0 ? '#f59e0b' : '#10b981'};"></i> ${freshList.length > 0 ? `${freshList.length} alerta(s) restante(s) • ${solvedList.length} corrigido(s)` : 'Todos os alertas resolvidos'}`;
+        }
+        const summaryEl = overlay.querySelector('#rp-ai-summary-text');
+        if (summaryEl && fresh.aiSummary) {
+          summaryEl.textContent = fresh.aiSummary;
+        }
+        const headerPill = overlay.querySelector('#rp-header-pill');
+        if (headerPill && fresh.healthScore !== undefined) {
+          const hs = fresh.healthScore;
+          const pCol = hs >= 85 ? '#34d399' : (hs >= 55 ? '#f59e0b' : '#ef4444');
+          headerPill.textContent = `Saúde ${hs}/100 (${fresh.healthGrade || ''})`;
+          headerPill.style.color = pCol;
+          headerPill.style.borderColor = `${pCol}66`;
+          headerPill.style.background = `${pCol}22`;
+        }
+        if (window.lucide) window.lucide.createIcons({ root: overlay });
+        return fresh;
+      } catch (_) {
+        return null;
+      }
+    }
 
-            if (success) {
-              completedAiCommands.add(targetCmd.toLowerCase().trim());
-              if (window.api?.recordCompletedAiCommand) {
-                window.api.recordCompletedAiCommand(targetCmd);
-              }
-              cmdBtn.innerHTML = `<span style="color:#10b981;font-weight:700;">✔ Concluído</span>`;
-              cmdBtn.disabled = true;
-              if (typeof window.toast === 'function') {
-                window.toast(`${targetTitle} concluído com sucesso!`, 'success');
-              }
-            } else if (wasCancelled) {
-              cmdBtn.disabled = false;
-              cmdBtn.innerHTML = origHtml;
-            } else {
-              cmdBtn.disabled = false;
-              cmdBtn.innerHTML = origHtml;
-            }
-          };
+    async function executeRecommendedCommand(cmdBtn, targetCmd, targetTitle) {
+      if (!targetCmd || cmdBtn.disabled) return;
+      const existingToolBtn = Array.from(document.querySelectorAll('.tool-btn')).find(
+        b => !b.dataset.special && (b.dataset.cmd || '').trim().toLowerCase() === targetCmd.trim().toLowerCase()
+      );
 
-          const finishListener = (e) => {
-            if (e.detail && (e.detail.cmd || '').trim().toLowerCase() === targetCmd.trim().toLowerCase()) {
-              restoreModalAndStatus(!!e.detail.success, !!e.detail.cancelled);
-            }
-          };
-          window.addEventListener('tt:command-completed', finishListener);
-
-          // Fallback de segurança: caso o evento não seja capturado, verifica quando o botão nativo terminar
-          const pollTimer = setInterval(() => {
-            if (!existingToolBtn.disabled && existingToolBtn.style.pointerEvents !== 'none') {
-              setTimeout(() => {
-                restoreModalAndStatus(true, false);
-              }, 400);
-            }
-          }, 800);
-
-          existingToolBtn.click();
+      if (existingToolBtn) {
+        const normalizedCmd = targetCmd.trim().toLowerCase();
+        const runningServiceWin = document.querySelector('.service-progress-window.running');
+        if (runningServiceWin) {
+          const runningCmd = (runningServiceWin.dataset.cmd || '').trim().toLowerCase();
+          if (runningCmd && runningCmd === normalizedCmd) {
+            runningServiceWin.classList.remove('minimized');
+            runningServiceWin.classList.add('expanded');
+            notifyToast('info', targetTitle, 'Este serviço já está em execução na janela de progresso.');
+          } else {
+            notifyToast('warning', targetTitle, 'Já existe outro serviço em andamento. Aguarde o término ou cancele-o antes de iniciar este.');
+          }
           return;
         }
 
-        // Caso seja um comando exclusivo da IA (ex: chkdsk C: /scan ou DISM /ScanHealth), executa diretamente com feedback visual no próprio botão
+        if (existingToolBtn.disabled || existingToolBtn.style.pointerEvents === 'none') {
+          notifyToast('info', targetTitle, 'Este serviço já está em execução no momento.');
+          return;
+        }
+
+        // Mantém a janela de autodiagnóstico ABERTA; o comando roda exclusivamente na janela
+        // .service-progress-window do serviço (sem criar um segundo dock flutuante duplicado).
         cmdBtn.disabled = true;
         const origHtml = cmdBtn.innerHTML;
         cmdBtn.innerHTML = `<span class="tt-spinner" style="width:11px;height:11px;display:inline-block;"></span> Executando...`;
-        try {
-          const trackingId = `ai-cmd-${Date.now()}`;
-          const res = window.api?.runTrackedCommand
-            ? await window.api.runTrackedCommand(targetCmd, trackingId)
-            : await window.api?.runCommand(targetCmd);
-          if (res && res.success) {
-            completedAiCommands.add(targetCmd.toLowerCase().trim());
+
+        let finished = false;
+        const handleCompletion = async (success, wasCancelled) => {
+          if (finished) return;
+          finished = true;
+          window.removeEventListener('tt:command-completed', finishListener);
+
+          if (success) {
+            completedAiCommands.add(normalizedCmd);
             if (window.api?.recordCompletedAiCommand) {
-              window.api.recordCompletedAiCommand(targetCmd);
+              await window.api.recordCompletedAiCommand(targetCmd);
             }
-            cmdBtn.innerHTML = `<span style="color:#10b981;font-weight:700;">✔ Concluído</span>`;
-            if (typeof window.toast === 'function') {
-              window.toast(`${targetTitle} executado com sucesso!`, 'success');
+            if (cmdBtn.isConnected) {
+              cmdBtn.innerHTML = `<span style="color:#10b981;font-weight:700;">✔ Concluído</span>`;
+              cmdBtn.disabled = true;
+            }
+            notifyToast('success', targetTitle, 'Serviço concluído! Reavaliando saúde do sistema...');
+            if (overlay && overlay.parentNode) {
+              await refreshModalDiagnosticsInPlace();
             }
           } else {
-            cmdBtn.disabled = false;
-            cmdBtn.innerHTML = origHtml;
-            if (typeof window.toast === 'function') {
-              window.toast(`Aviso ao executar ${targetTitle}. Verifique permissões de Administrador.`, 'warning');
+            if (cmdBtn.isConnected) {
+              cmdBtn.disabled = false;
+              cmdBtn.innerHTML = origHtml;
+              if (window.lucide) window.lucide.createIcons({ root: cmdBtn });
+            }
+            if (!wasCancelled) {
+              notifyToast('warning', targetTitle, 'Não foi possível concluir o comando. Verifique privilégios de Administrador.');
             }
           }
-        } catch (err) {
+        };
+
+        const finishListener = (e) => {
+          if (e.detail && (e.detail.cmd || '').trim().toLowerCase() === normalizedCmd) {
+            handleCompletion(!!e.detail.success, !!e.detail.cancelled);
+          }
+        };
+        window.addEventListener('tt:command-completed', finishListener);
+
+        existingToolBtn.click();
+        return;
+      }
+
+      cmdBtn.disabled = true;
+      directCommandCount++;
+      const origHtml = cmdBtn.innerHTML;
+      cmdBtn.innerHTML = `<span class="tt-spinner" style="width:11px;height:11px;display:inline-block;"></span> Executando...`;
+      const trackingId = `ai-cmd-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
+      const removeProgress = window.api?.onCommandProgress
+        ? window.api.onCommandProgress((data) => {
+            if (!data || data.id !== trackingId || !cmdBtn.isConnected) return;
+            if (data.percent !== null && data.percent !== undefined) {
+              const pct = Math.min(100, Math.max(0, Math.round(data.percent)));
+              cmdBtn.innerHTML = `<span class="tt-spinner" style="width:11px;height:11px;display:inline-block;"></span> ${pct}%`;
+            }
+          })
+        : null;
+
+      try {
+        const res = window.api?.runTrackedCommand
+          ? await window.api.runTrackedCommand(targetCmd, trackingId)
+          : await window.api?.runCommand(targetCmd);
+        if (res && res.success) {
+          completedAiCommands.add(targetCmd.toLowerCase().trim());
+          if (window.api?.recordCompletedAiCommand) {
+            await window.api.recordCompletedAiCommand(targetCmd);
+          }
+          if (cmdBtn.isConnected) {
+            cmdBtn.innerHTML = `<span style="color:#10b981;font-weight:700;">✔ Concluído</span>`;
+          }
+          notifyToast('success', targetTitle, 'Comando concluído! Atualizando diagnóstico...');
+          if (overlay && overlay.parentNode) {
+            await refreshModalDiagnosticsInPlace();
+          }
+        } else {
+          if (cmdBtn.isConnected) {
+            cmdBtn.disabled = false;
+            cmdBtn.innerHTML = `<span style="color:#f59e0b;font-weight:700;">⚠ Tentar novamente</span>`;
+          }
+          notifyToast('warning', targetTitle, 'Aviso ao executar comando. Verifique se o aplicativo está como Administrador.');
+        }
+      } catch (err) {
+        if (cmdBtn.isConnected) {
           cmdBtn.disabled = false;
           cmdBtn.innerHTML = origHtml;
+          if (window.lucide) window.lucide.createIcons({ root: cmdBtn });
         }
+        notifyToast('error', targetTitle, err?.message || 'Erro ao executar o comando.');
+      } finally {
+        if (removeProgress) removeProgress();
+        directCommandCount = Math.max(0, directCommandCount - 1);
+      }
+    }
+
+    function bindRecommendedToolButtons(rootEl) {
+      if (!rootEl) return;
+      rootEl.querySelectorAll('.rp-rec-tool-btn').forEach((btn) => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const special = btn.getAttribute('data-rec-special');
+          const action = btn.getAttribute('data-rec-action');
+          const cmd = btn.getAttribute('data-rec-cmd');
+          const title = btn.getAttribute('data-rec-title') || 'Ferramenta Recomendada';
+
+          if (special) {
+            const targetToolBtn = document.querySelector(`.tool-btn[data-special="${special}"]`);
+            if (targetToolBtn) {
+              // Mantém a janela de autodiagnóstico aberta por trás; o modal da ferramenta abre por cima
+              // e, ao ser fechado, o usuário retorna automaticamente ao diagnóstico atualizado.
+              const prevOverlays = new Set(document.querySelectorAll('.modal-overlay'));
+              observeChildModalClose(prevOverlays);
+              targetToolBtn.click();
+              return;
+            }
+          }
+          if (action === 'cleanmgr' && window.api?.openCleanmgr) {
+            window.api.openCleanmgr();
+            notifyToast('info', 'Limpeza de Disco', 'Abrindo Limpeza de Disco do Windows (cleanmgr)...');
+            return;
+          }
+          if (action === 'storagesense' && window.api?.openStorageSense) {
+            window.api.openStorageSense();
+            notifyToast('info', 'Sensor de Armazenamento', 'Abrindo Sensor de Armazenamento do Windows...');
+            return;
+          }
+          if (cmd) {
+            await executeRecommendedCommand(btn, cmd, title);
+          }
+        });
+      });
+    }
+
+    bindRecommendedToolButtons(overlay.querySelector('#rp-corruptions-container'));
+
+    // Handler para os botões de Comandos Preventivos Recomendados pela IA (SFC / DISM / CHKDSK)
+    overlay.querySelectorAll('.btn-run-ai-cmd').forEach((cmdBtn) => {
+      cmdBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const targetCmd = cmdBtn.getAttribute('data-ai-cmd');
+        const targetTitle = cmdBtn.getAttribute('data-ai-title') || targetCmd;
+        await executeRecommendedCommand(cmdBtn, targetCmd, targetTitle);
       });
     });
 
@@ -1249,9 +1545,7 @@ export function initDashboardController(options = {}) {
       btnCleanmgr.addEventListener('click', () => {
         if (window.api?.openCleanmgr) {
           window.api.openCleanmgr();
-          if (typeof window.toast === 'function') {
-            window.toast('Iniciando Limpeza de Disco nativa do Windows (cleanmgr)...', 'info');
-          }
+          notifyToast('info', 'Limpeza de Disco', 'Iniciando Limpeza de Disco nativa do Windows (cleanmgr)...');
         }
       });
     }
@@ -1261,29 +1555,37 @@ export function initDashboardController(options = {}) {
       btnStorageSense.addEventListener('click', () => {
         if (window.api?.openStorageSense) {
           window.api.openStorageSense();
-          if (typeof window.toast === 'function') {
-            window.toast('Abrindo Sensor de Armazenamento do Windows...', 'info');
-          }
+          notifyToast('info', 'Sensor de Armazenamento', 'Abrindo Sensor de Armazenamento do Windows...');
         }
       });
     }
 
     function minimizeModal() {
       if (isMinimized) return;
-      isMinimized = true;
-      overlay.style.display = 'none';
 
-      // Se houver uma janela de serviço nativa ativa (.service-progress-window),
-      // não cria o floatingDock simultâneo para não poluir ou sobrepor a interface
-      if (document.querySelector('.service-progress-window')) {
+      const hasServiceWindow = !!document.querySelector('.service-progress-window');
+      // Se nenhum reparo interno está rodando e já existe janela de serviço ativa (.service-progress-window),
+      // fecha o modal normalmente em vez de criar uma segunda janela flutuante duplicada na tela.
+      if (hasServiceWindow && !isRunning && directCommandCount === 0) {
+        close();
         return;
       }
+
+      isMinimized = true;
+      overlay.style.display = 'none';
 
       if (!floatingDock) {
         floatingDock = document.createElement('div');
         floatingDock.id = 'repair-floating-dock';
         floatingDock.className = 'repair-floating-dock';
         floatingDock.title = 'Clique para restaurar a janela de correções';
+
+        // Nunca exibe duas janelas flutuantes simultaneamente: se houver .service-progress-window,
+        // mantém o dock oculto até a janela de serviço encerrar.
+        if (hasServiceWindow) {
+          floatingDock.style.display = 'none';
+          floatingDock.dataset.hiddenByServiceWindow = 'true';
+        }
 
         floatingDock.innerHTML = `
           <div class="dock-pulse-icon">
@@ -1325,11 +1627,9 @@ export function initDashboardController(options = {}) {
     }
 
     function close() {
-      if (isRunning) {
+      if (isRunning || directCommandCount > 0) {
         minimizeModal();
-        if (typeof window.toast === 'function') {
-          window.toast('As correções continuam em execução em segundo plano!', 'info');
-        }
+        notifyToast('info', 'Reparo em Segundo Plano', 'As correções continuam em execução em segundo plano!');
         return;
       }
       if (cleanupProgressListener) {
@@ -1345,7 +1645,14 @@ export function initDashboardController(options = {}) {
     }
 
     function onKeyDown(e) {
-      if (e.key === 'Escape') close();
+      if (e.key !== 'Escape') return;
+      const visibleOverlays = Array.from(document.querySelectorAll('.modal-overlay')).filter(
+        el => el.style.display !== 'none'
+      );
+      if (visibleOverlays.length > 0 && visibleOverlays[visibleOverlays.length - 1] !== overlay) {
+        return;
+      }
+      close();
     }
 
     document.addEventListener('keydown', onKeyDown);
@@ -1355,7 +1662,7 @@ export function initDashboardController(options = {}) {
 
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) {
-        if (isRunning) minimizeModal();
+        if (isRunning || directCommandCount > 0) minimizeModal();
         else close();
       }
     });
@@ -1397,7 +1704,7 @@ export function initDashboardController(options = {}) {
           if (dFill) dFill.style.width = `${currentPercent}%`;
         }
 
-        // Atualiza o item de tarefa correspondente
+        // Atualiza o item de tarefa correspondente com status visual real (running | completed | warning | error)
         if (data.taskId) {
           const taskEl = overlay.querySelector(`#${data.taskId}`);
           if (taskEl) {
@@ -1406,23 +1713,41 @@ export function initDashboardController(options = {}) {
             const descEl = taskEl.querySelector('.task-desc');
 
             if (data.status === 'running') {
+              taskEl.dataset.taskState = 'running';
               if (miniProg) miniProg.style.display = 'block';
-              taskEl.style.borderColor = 'rgba(56, 189, 248, 0.4)';
+              taskEl.style.borderColor = 'rgba(56, 189, 248, 0.45)';
               if (badge) {
                 badge.innerHTML = '<span class="tt-spinner" style="width:10px;height:10px;display:inline-block;"></span> Em andamento';
                 badge.style.color = '#38bdf8';
                 badge.style.background = 'rgba(56, 189, 248, 0.12)';
               }
             } else if (data.status === 'completed') {
+              taskEl.dataset.taskState = 'completed';
               if (miniProg) miniProg.style.display = 'none';
               taskEl.style.borderColor = 'rgba(16, 185, 129, 0.35)';
               if (badge) {
-                badge.innerHTML = '<span style="color:#10b981;font-weight:700;">✔ Concluído</span>';
+                badge.innerHTML = '<span style="color:#10b981;font-weight:700;">✔ Corrigido</span>';
                 badge.style.background = 'rgba(16, 185, 129, 0.12)';
               }
-              if (data.details && descEl) {
-                descEl.textContent = data.details;
+              if (data.details && descEl) descEl.textContent = data.details;
+            } else if (data.status === 'warning') {
+              taskEl.dataset.taskState = 'warning';
+              if (miniProg) miniProg.style.display = 'none';
+              taskEl.style.borderColor = 'rgba(245, 158, 11, 0.45)';
+              if (badge) {
+                badge.innerHTML = '<span style="color:#f59e0b;font-weight:700;">⚠ Atenção</span>';
+                badge.style.background = 'rgba(245, 158, 11, 0.14)';
               }
+              if (data.details && descEl) descEl.textContent = data.details;
+            } else if (data.status === 'error') {
+              taskEl.dataset.taskState = 'error';
+              if (miniProg) miniProg.style.display = 'none';
+              taskEl.style.borderColor = 'rgba(239, 68, 68, 0.5)';
+              if (badge) {
+                badge.innerHTML = '<span style="color:#ef4444;font-weight:700;">✖ Falhou</span>';
+                badge.style.background = 'rgba(239, 68, 68, 0.14)';
+              }
+              if (data.details && descEl) descEl.textContent = data.details;
             }
           }
         }
@@ -1442,14 +1767,22 @@ export function initDashboardController(options = {}) {
       tasks.forEach((t) => {
         const itemEl = overlay.querySelector(`#${t.id}`);
         if (!itemEl) return;
+        itemEl.dataset.taskState = 'queued';
+        itemEl.style.borderColor = 'rgba(255, 255, 255, 0.08)';
         const bEl = itemEl.querySelector('.task-badge');
-        if (bEl) bEl.textContent = 'Na fila';
+        if (bEl) {
+          bEl.textContent = 'Na fila';
+          bEl.style.color = '#94a3b8';
+          bEl.style.background = 'rgba(255, 255, 255, 0.04)';
+        }
       });
 
       try {
         let repairResult = null;
+        const clearRecycleEl = overlay.querySelector('#rp-opt-clear-recycle');
+        const clearRecycleBin = Boolean(clearRecycleEl && clearRecycleEl.checked);
         if (window.api?.repairSystemIssues) {
-          repairResult = await window.api.repairSystemIssues(issueType);
+          repairResult = await window.api.repairSystemIssues({ issueType, clearRecycleBin });
         } else if (window.api?.runTrackedCommand) {
           await window.api.runTrackedCommand('ipconfig /flushdns', 'system-repair');
           repairResult = { success: true, freedMB: 0, isDiskStillLow: false };
@@ -1457,32 +1790,49 @@ export function initDashboardController(options = {}) {
 
         const res = (repairResult && typeof repairResult === 'object') ? repairResult : { success: true };
         const freedMB = res.freedMB || 0;
+        const ramFreedMB = res.ramFreedMB || 0;
         const freeGBNow = res.freeGBNow !== undefined ? res.freeGBNow.toFixed(1) : freeGB;
         const isDiskStillLow = !!res.isDiskStillLow;
+        const summary = res.taskSummary || { completed: tasks.length, warning: 0, error: 0 };
         isRunning = false;
 
-        // Atualiza progresso para 100%
-        if (progressFill) progressFill.style.width = '100%';
-        if (progressPercent) progressPercent.textContent = '100%';
-        if (progressLabel) {
-          progressLabel.innerHTML = `
-            <span style="color:#10b981;font-weight:700;">✔ Todas as tarefas automáticas concluídas</span>
-          `;
-        }
-
-        // Marca todas as tarefas como concluídas
+        // Atualiza apenas tarefas que ficaram pendentes (NUNCA sobrescreve warning/error com verde!)
         tasks.forEach(t => {
           const itemEl = overlay.querySelector(`#${t.id}`);
           if (!itemEl) return;
-          const bEl = itemEl.querySelector('.task-badge');
+          const st = itemEl.dataset.taskState;
           const miniProg = itemEl.querySelector('.rp-task-progress-mini');
           if (miniProg) miniProg.style.display = 'none';
-          if (bEl) {
-            bEl.innerHTML = '<span style="color:#10b981; font-weight:700;">✔ Concluído</span>';
-            bEl.style.background = 'rgba(16, 185, 129, 0.12)';
+          if (st !== 'completed' && st !== 'warning' && st !== 'error') {
+            const bEl = itemEl.querySelector('.task-badge');
+            if (bEl) {
+              bEl.innerHTML = '<span style="color:#10b981; font-weight:700;">✔ Concluído</span>';
+              bEl.style.background = 'rgba(16, 185, 129, 0.12)';
+            }
+            itemEl.style.borderColor = 'rgba(16, 185, 129, 0.3)';
           }
-          itemEl.style.borderColor = 'rgba(16, 185, 129, 0.3)';
         });
+
+        // Re-audita de verdade e atualiza a Etapa 1 + Banner da Home com o status REAL pós-correção
+        const postDiag = await refreshModalDiagnosticsInPlace(res.postDiagnostics || null);
+        const remainingAlerts = postDiag && Array.isArray(postDiag.aiCorruptions) ? postDiag.aiCorruptions : [];
+        const scoreAfter = postDiag && postDiag.healthScore !== undefined ? postDiag.healthScore : healthScoreBefore;
+        const hasRemainingIssues = remainingAlerts.length > 0 || isDiskStillLow || summary.warning > 0 || summary.error > 0;
+
+        // Atualiza progresso global com resumo real
+        if (progressFill) progressFill.style.width = '100%';
+        if (progressPercent) {
+          progressPercent.textContent = '100%';
+          progressPercent.style.color = hasRemainingIssues ? '#f59e0b' : '#10b981';
+        }
+        if (progressLabel) {
+          const summaryBits = [`${summary.completed} concluída(s)`];
+          if (summary.warning > 0) summaryBits.push(`${summary.warning} com atenção`);
+          if (summary.error > 0) summaryBits.push(`${summary.error} com falha`);
+          progressLabel.innerHTML = hasRemainingIssues
+            ? `<span style="color:#f59e0b;font-weight:700;">⚠ Rotina finalizada: ${summaryBits.join(' • ')}</span>`
+            : `<span style="color:#10b981;font-weight:700;">✔ Rotina finalizada: ${summaryBits.join(' • ')}</span>`;
+        }
 
         // Atualiza o dock flutuante se minimizado
         if (floatingDock) {
@@ -1491,72 +1841,80 @@ export function initDashboardController(options = {}) {
           const dDesc = floatingDock.querySelector('#dock-desc-text');
           const dPercent = floatingDock.querySelector('#dock-percent-text');
           const dFill = floatingDock.querySelector('#dock-progress-fill');
-          if (dTitle) dTitle.textContent = '✔ Reparo Concluído!';
+          if (dTitle) dTitle.textContent = hasRemainingIssues ? '⚠ Reparo Parcial — Ver Recomendações' : '✔ Reparo Concluído!';
           if (dPercent) dPercent.textContent = '100%';
           if (dFill) dFill.style.width = '100%';
-          if (dDesc) dDesc.textContent = `${freedMB > 0 ? `${freedMB} MB liberados. ` : ''}Clique para ver o laudo.`;
+          if (dDesc) dDesc.textContent = `Saúde: ${healthScoreBefore} → ${scoreAfter}/100. Clique para ver o status.`;
         }
 
-        // Exibe banner de resultado
+        const metricsLine = [
+          `Saúde: <strong>${healthScoreBefore}/100 → ${scoreAfter}/100</strong>`,
+          `Disco liberado: <strong>${freedMB} MB</strong> (${freeGBNow} GB livres)`,
+          ramFreedMB > 0 ? `RAM liberada: <strong>+${ramFreedMB} MB</strong>` : null,
+          res.hasAdmin === false ? `<span style="color:#f59e0b;">(Sem Administrador — alguns reparos foram limitados)</span>` : null
+        ].filter(Boolean).join(' &nbsp;•&nbsp; ');
+
+        // Exibe banner de resultado HONESTAMENTE baseado na re-auditoria real
         resultBanner.style.display = 'block';
-        if (isDiskStillLow) {
+        if (hasRemainingIssues) {
           resultBanner.style.background = 'rgba(245, 158, 11, 0.1)';
           resultBanner.style.border = '1px solid rgba(245, 158, 11, 0.35)';
           resultTitle.style.color = '#f59e0b';
-          resultTitle.innerHTML = '<i data-lucide="alert-triangle" style="width:18px;height:18px"></i> Limpeza Concluída • Atenção ao Espaço Livre';
+          resultTitle.innerHTML = `<i data-lucide="alert-triangle" style="width:18px;height:18px"></i> Reparo Automático Concluído • ${remainingAlerts.length > 0 ? `${remainingAlerts.length} Ponto(s) Requerem Ferramenta Específica` : 'Atenção Necessária'}`;
           resultSub.style.color = '#cbd5e1';
-          resultSub.innerHTML = `As correções eliminaram arquivos temporários, lixeira e caches <strong>(${freedMB} MB liberados)</strong>. O disco C: possui atualmente <strong>${freeGBNow} GB livres</strong>. Você também pode rodar os comandos <strong>SFC / DISM</strong> acima para garantir a integridade dos arquivos do sistema.`;
+          resultSub.innerHTML = `${metricsLine}<br><span style="display:inline-block;margin-top:4px;">Os itens resolvidos foram marcados em <strong style="color:#34d399;">verde</strong> na Etapa 1 acima. Para os alertas restantes, clique diretamente nas <strong>ferramentas recomendadas</strong> dentro de cada card.</span>`;
 
           footer.innerHTML = `
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <button type="button" class="modal-btn secondary" id="rp-footer-cleanmgr" style="padding: 7px 12px; font-size: 11.5px;">
-                <i data-lucide="hard-drive" style="width:13px;height:13px"></i> Limpeza de Disco (cleanmgr)
-              </button>
+              ${isDiskStillLow ? `
+                <button type="button" class="modal-btn secondary" id="rp-footer-scanner" style="padding: 7px 12px; font-size: 11.5px; border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;">
+                  <i data-lucide="folder-search" style="width:13px;height:13px"></i> Scanner de Pastas Grandes
+                </button>
+                <button type="button" class="modal-btn secondary" id="rp-footer-cleanmgr" style="padding: 7px 12px; font-size: 11.5px;">
+                  <i data-lucide="hard-drive" style="width:13px;height:13px"></i> Limpeza de Disco (cleanmgr)
+                </button>
+              ` : ''}
             </div>
             <div style="display: flex; gap: 8px;">
               <button type="button" class="modal-btn secondary" id="rp-finish-btn" style="padding: 8px 18px; font-size: 12px;">Fechar</button>
-              <button type="button" class="modal-btn primary" id="rp-disco-btn" style="padding: 8px 20px; font-size: 12px;">
-                <i data-lucide="hard-drive" style="width:14px;height:14px"></i> Abrir Aba Disco
+              <button type="button" class="modal-btn primary" id="rp-scroll-top-btn" style="padding: 8px 18px; font-size: 12px;">
+                <i data-lucide="arrow-up" style="width:14px;height:14px"></i> Ver Ferramentas Recomendadas
               </button>
             </div>
           `;
 
+          const footerScanner = footer.querySelector('#rp-footer-scanner');
+          if (footerScanner) {
+            footerScanner.addEventListener('click', () => {
+              const btn = document.querySelector('.tool-btn[data-special="storage-scanner-modal"]');
+              if (btn) {
+                const prevOverlays = new Set(document.querySelectorAll('.modal-overlay'));
+                observeChildModalClose(prevOverlays);
+                btn.click();
+              }
+            });
+          }
           const footerCleanmgr = footer.querySelector('#rp-footer-cleanmgr');
           if (footerCleanmgr) {
             footerCleanmgr.addEventListener('click', () => {
               if (window.api?.openCleanmgr) window.api.openCleanmgr();
             });
           }
-
-          const discoBtn = footer.querySelector('#rp-disco-btn');
-          if (discoBtn) {
-            discoBtn.addEventListener('click', () => {
-              close();
-              const discoTab = document.querySelector('.sidebar .tab-btn[data-tab="disco"]');
-              if (discoTab) discoTab.click();
+          const scrollTopBtn = footer.querySelector('#rp-scroll-top-btn');
+          if (scrollTopBtn) {
+            scrollTopBtn.addEventListener('click', () => {
+              const cont = overlay.querySelector('#rp-corruptions-container');
+              if (cont) cont.scrollIntoView({ behavior: 'smooth', block: 'start' });
             });
           }
           footer.querySelector('#rp-finish-btn').addEventListener('click', close);
-
-          // Atualiza banner na Home sem sobrescrever de forma conflitante o listener principal
-          const warningDiag = {
-            status: 'attention',
-            message: `Pouco Espaço no Disco C: (${freeGBNow} GB Livres)`,
-            subtext: `${freedMB > 0 ? `${freedMB} MB liberados. ` : ''}A partição C: ainda requer espaço adicional ou execução dos comandos preventivos recomendados.`,
-            lastCheck: 'Agora mesmo',
-            nextCheckFormatted: res.nextCheckFormatted,
-            checkIntervalHours: res.checkIntervalHours,
-            freeGB: Number(freeGBNow) || 0
-          };
-          lastDiagnosticData = warningDiag;
-          updateDiagnosticBanner(warningDiag);
         } else {
           resultBanner.style.background = 'rgba(16, 185, 129, 0.1)';
           resultBanner.style.border = '1px solid rgba(16, 185, 129, 0.35)';
           resultTitle.style.color = '#34d399';
-          resultTitle.innerHTML = '<i data-lucide="check-circle" style="width:18px;height:18px"></i> Reparo Automático Concluído com Sucesso!';
+          resultTitle.innerHTML = '<i data-lucide="check-circle" style="width:18px;height:18px"></i> Todos os Alertas Resolvidos e Verificados!';
           resultSub.style.color = '#cbd5e1';
-          resultSub.innerHTML = `Todas as rotinas automáticas foram aplicadas com sucesso. ${freedMB > 0 ? `${freedMB} MB liberados. ` : ''}O espaço livre atual é de ${freeGBNow} GB. Caso deseje blindagem estrutural profunda, acione o <strong>SFC /scannow</strong> ou <strong>DISM /RestoreHealth</strong> na lista acima.`;
+          resultSub.innerHTML = `${metricsLine}<br><span style="display:inline-block;margin-top:4px;">A re-auditoria confirmou que todos os 6 subsistemas monitorados estão saudáveis.</span>`;
 
           footer.innerHTML = `
             <div></div>
@@ -1566,38 +1924,25 @@ export function initDashboardController(options = {}) {
           `;
           footer.querySelector('#rp-finish-btn').addEventListener('click', close);
 
-          const normalDiag = {
-            status: 'normal',
-            message: 'Sistema Operando Normalmente',
-            subtext: `Reparo preventivo concluído com sucesso! ${freedMB > 0 ? `${freedMB} MB liberados. ` : ''}Logs, caches e serviços vitais restaurados.`,
-            lastCheck: 'Agora mesmo',
-            nextCheckFormatted: res.nextCheckFormatted,
-            checkIntervalHours: res.checkIntervalHours,
-            hasSolvedIssues: true,
-            freeGB: Number(freeGBNow) || 0
-          };
-          lastDiagnosticData = normalDiag;
-          updateDiagnosticBanner(normalDiag);
-
           const homeFixBtn = document.getElementById('btn-fix-issues');
-          if (homeFixBtn) {
-            homeFixBtn.style.display = 'none';
-          }
+          if (homeFixBtn) homeFixBtn.style.display = 'none';
         }
 
         if (window.lucide) window.lucide.createIcons({ root: overlay });
-        if (typeof window.toast === 'function') {
-          window.toast('Reparo preventivo do sistema aplicado com sucesso!', 'success');
-        }
+        notifyToast(
+          hasRemainingIssues ? 'warning' : 'success',
+          'Reparo Automático',
+          hasRemainingIssues
+            ? `Reparo automático concluído (${scoreAfter}/100). Veja as ferramentas recomendadas para os alertas restantes.`
+            : `Todos os alertas foram corrigidos! Saúde: ${scoreAfter}/100.`
+        );
       } catch (err) {
         console.error('Erro na execução das correções:', err);
         isRunning = false;
         startBtn.disabled = false;
         startBtn.innerHTML = 'Tentar Novamente';
         cancelBtn.style.display = 'inline-flex';
-        if (typeof window.toast === 'function') {
-          window.toast(`Erro ao aplicar correções: ${err.message}`, 'error');
-        }
+        notifyToast('error', 'Erro no Reparo', `Erro ao aplicar correções: ${err.message}`);
       }
     });
   }
@@ -1624,7 +1969,10 @@ export function initDashboardController(options = {}) {
     });
   }
 
-  runDiagnosticsCheck();
+  // Escala a auditoria inicial para não disputar CPU com a primeira pintura da janela
+  setTimeout(() => {
+    runDiagnosticsCheck();
+  }, 750);
 }
 
 export function updateDashboardMetrics(data) {
@@ -1711,13 +2059,30 @@ export function updateDashboardMetrics(data) {
   }
 
   // 3. Temperatura Térmica (CPU) com Cor Dinâmica
+  const driverBanner = document.getElementById('dash-temp-driver-banner');
   if (data.temp !== undefined && data.temp !== null) {
     const tempArc = document.getElementById('dash-temp-gauge-arc');
     const tempPivot = document.getElementById('dash-temp-gauge-pivot');
     const tempValEl = document.getElementById('dash-temp-val');
     const tempStatusEl = document.getElementById('dash-temp-status');
 
-    if (tempValEl) tempValEl.textContent = `${data.temp}°C`;
+    let srcLabel = 'Zona Térmica ACPI';
+    if (data.tempSource === 'lhm_cpu') {
+      srcLabel = `Hardware DTS: ${data.tempSensor || 'CPU Package'} (Driver Seguro PawnIO)`;
+    } else if (data.tempSource === 'lhm_board') {
+      srcLabel = `Super I/O: ${data.tempSensor || 'Placa-mãe'} (Driver Seguro PawnIO)`;
+    } else if (data.tempSource === 'lhm') {
+      srcLabel = `LibreHardwareMonitor WMI (${data.tempSensor || 'CPU'})`;
+    } else if (data.tempSource === 'perf') {
+      srcLabel = 'Contador de Desempenho Térmico do Windows';
+    }
+
+    if (tempValEl) {
+      tempValEl.textContent = `${data.temp}°C`;
+      tempValEl.title = `Fonte: ${srcLabel}`;
+    }
+
+    if (driverBanner) driverBanner.style.display = 'none';
 
     if (tempArc) {
       const totalArc = 142;
@@ -1744,6 +2109,27 @@ export function updateDashboardMetrics(data) {
         tempStatusEl.textContent = tStatus;
         tempStatusEl.style.color = tColor;
       }
+    }
+  } else if (data.tempSource === 'none' || (data.temp === null && data.tempSource)) {
+    // Nenhuma fonte de temperatura nesta máquina (sem zona ACPI e sem PawnIO)
+    const tempValEl = document.getElementById('dash-temp-val');
+    const tempStatusEl = document.getElementById('dash-temp-status');
+    const tempArc = document.getElementById('dash-temp-gauge-arc');
+    if (tempValEl) {
+      tempValEl.textContent = 'N/D';
+      tempValEl.style.color = '#64748b';
+      tempValEl.title = 'Sensor não exposto ao Windows. Ative o driver térmico seguro PawnIO para ler hardware direto.';
+    }
+    if (tempArc) {
+      tempArc.style.strokeDashoffset = 142;
+      tempArc.style.filter = 'none';
+    }
+    if (tempStatusEl) {
+      tempStatusEl.textContent = 'Sensor indisponível';
+      tempStatusEl.style.color = '#64748b';
+    }
+    if (driverBanner && data.canInstallPawnio && !data.pawnio) {
+      driverBanner.style.display = 'block';
     }
   }
 

@@ -5,7 +5,11 @@ contextBridge.exposeInMainWorld('api', {
   listDeletableUsers: () => ipcRenderer.invoke('list-deletable-users'),
   deleteLocalUser: (userName) => ipcRenderer.invoke('delete-local-user', userName),
   cancelCommand: () => ipcRenderer.send('cancel-command'),
-  onSystemStats: (callback) => ipcRenderer.on('system-stats', (_, data) => callback(data)),
+  onSystemStats: (callback) => {
+    const listener = (_, data) => callback(data);
+    ipcRenderer.on('system-stats', listener);
+    return () => ipcRenderer.removeListener('system-stats', listener);
+  },
   getBlockedLocalUsers: () => ipcRenderer.invoke('get-blocked-local-users'),
   runTrackedCommand: (command, trackingId, options = {}) => ipcRenderer.invoke('run-command', command, trackingId, options),
   onCommandProgress: (callback) => {
@@ -39,10 +43,18 @@ contextBridge.exposeInMainWorld('api', {
   openFilePath: (targetPath) => ipcRenderer.invoke('open-file-path', targetPath),
   showItemInFolder: (targetPath) => ipcRenderer.invoke('show-item-in-folder', targetPath),
   checkInternetConnection: () => ipcRenderer.invoke('check-internet-connection'),
-  fetchSystemLogSnippet: (logType) => ipcRenderer.invoke('fetch-system-log-snippet', logType),
+  getAiKeyStatus: () => ipcRenderer.invoke('get-ai-key-status'),
+  saveAiUserKey: (key) => ipcRenderer.invoke('save-ai-user-key', key),
+  getGeminiModels: () => ipcRenderer.invoke('get-gemini-models'),
   geminiAnalyze: (options) => ipcRenderer.invoke('gemini-analyze-diagnostics', options),
+  onAiProgress: (callback) => {
+    const listener = (_, data) => callback(data);
+    ipcRenderer.on('ai-analysis-progress', listener);
+    return () => ipcRenderer.removeListener('ai-analysis-progress', listener);
+  },
   resetSystemMaintenance: () => ipcRenderer.invoke('reset-system-maintenance'),
-  minimizeWindow: () => ipcRenderer.send('minimize-window'),
-  maximizeWindow: () => ipcRenderer.send('maximize-window'),
+  installThermalDriver: () => ipcRenderer.invoke('install-thermal-driver'),
+  getAdminStatus: () => ipcRenderer.invoke('get-admin-status'),
+  relaunchAsAdmin: () => ipcRenderer.invoke('relaunch-as-admin'),
   closeWindow: () => ipcRenderer.send('close-window')
 })
