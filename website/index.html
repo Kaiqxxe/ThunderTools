@@ -640,6 +640,84 @@
     .feature-card h3 { font-size: 1.15rem; font-weight: 700; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
     .feature-card p { color: var(--text-secondary); font-size: 0.93rem; line-height: 1.65; }
 
+    /* Container recolhível da seção Recursos com degradê transparente real */
+    .features-collapsible {
+      position: relative;
+      overflow: hidden;
+      max-height: 465px;
+      padding-top: 6px;
+      transition: max-height 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+      -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 54%, rgba(0, 0, 0, 0.34) 78%, transparent 100%);
+      mask-image: linear-gradient(to bottom, #000 0%, #000 54%, rgba(0, 0, 0, 0.34) 78%, transparent 100%);
+    }
+    .features-collapsible.is-expanded {
+      max-height: 3600px;
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+    .features-toggle-bar {
+      position: relative;
+      z-index: 4;
+      display: flex;
+      justify-content: center;
+      margin-top: -12px;
+      transition: margin-top 0.35s ease;
+    }
+    .features-toggle-bar.is-expanded {
+      margin-top: 28px;
+    }
+    .features-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 26px;
+      border-radius: 999px;
+      border: 1px solid rgba(129, 140, 248, 0.42);
+      background: linear-gradient(135deg, rgba(19, 22, 46, 0.92), rgba(29, 24, 58, 0.92));
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 0.92rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      box-shadow: 0 12px 34px rgba(3, 3, 8, 0.65), 0 0 22px rgba(99, 102, 241, 0.22);
+      transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+    }
+    .features-toggle-btn:hover {
+      transform: translateY(-2px);
+      border-color: rgba(168, 85, 247, 0.7);
+      box-shadow: 0 16px 40px rgba(3, 3, 8, 0.72), 0 0 28px rgba(129, 140, 248, 0.35);
+      background: linear-gradient(135deg, rgba(35, 38, 82, 0.96), rgba(54, 34, 96, 0.96));
+    }
+    .features-toggle-count {
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.22);
+      border: 1px solid rgba(129, 140, 248, 0.35);
+      color: #c7d2fe;
+    }
+    .features-toggle-chevron {
+      width: 17px;
+      height: 17px;
+      color: #a5b4fc;
+      transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .features-toggle-btn[aria-expanded="true"] .features-toggle-chevron {
+      transform: rotate(180deg);
+    }
+    @media (max-width: 720px) {
+      .features-collapsible {
+        max-height: 580px;
+      }
+      .features-collapsible.is-expanded {
+        max-height: 5200px;
+      }
+    }
+
     /* ═══════════════════════════════════════════════════════════
        PREVIEW SECTION
        ═══════════════════════════════════════════════════════════ */
@@ -1284,7 +1362,8 @@
       Tudo o que você precisa para manter computadores operando com máxima velocidade, estabilidade e segurança.
     </p>
 
-    <div class="features-grid">
+    <div class="features-collapsible" id="features-collapsible">
+      <div class="features-grid">
       <!-- 1. Thunder IA -->
       <div class="feature-card card-ai-badge reveal">
         <div class="feature-icon ai-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg></div>
@@ -1368,6 +1447,17 @@
         <h3>Kits de Softwares Winget</h3>
         <p>Instalação automatizada pós-formatação de Runtimes Visual C++ All-in-One, .NET, DirectX, navegadores e programas essenciais em lote.</p>
       </div>
+      </div>
+    </div>
+
+    <div class="features-toggle-bar" id="features-toggle-bar">
+      <button type="button" class="features-toggle-btn" id="btn-toggle-features" aria-expanded="false" aria-controls="features-collapsible">
+        <span id="features-toggle-text">Ler mais recursos</span>
+        <span class="features-toggle-count" id="features-toggle-count">+9 recursos</span>
+        <svg class="features-toggle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
     </div>
   </section>
 
@@ -1947,6 +2037,53 @@
         setTimeout(loadDownloadStats, 1400);
       });
     });
+
+    // Expansão / recolhimento suave da seção Recursos (Ler mais / Mostrar menos)
+    (function initFeaturesCollapsible() {
+      const wrap = document.getElementById('features-collapsible');
+      const bar = document.getElementById('features-toggle-bar');
+      const btn = document.getElementById('btn-toggle-features');
+      const label = document.getElementById('features-toggle-text');
+      const badge = document.getElementById('features-toggle-count');
+      if (!wrap || !btn) return;
+
+      btn.addEventListener('click', () => {
+        const willExpand = !wrap.classList.contains('is-expanded');
+
+        if (willExpand) {
+          wrap.querySelectorAll('.feature-card.reveal').forEach(card => card.classList.add('visible'));
+          wrap.classList.add('is-expanded');
+          wrap.style.maxHeight = `${wrap.scrollHeight + 24}px`;
+          if (bar) bar.classList.add('is-expanded');
+          btn.setAttribute('aria-expanded', 'true');
+          if (label) label.textContent = 'Mostrar menos';
+          if (badge) badge.style.display = 'none';
+          setTimeout(() => {
+            if (wrap.classList.contains('is-expanded')) {
+              wrap.style.maxHeight = 'none';
+              wrap.style.overflow = 'visible';
+            }
+          }, 520);
+        } else {
+          wrap.style.overflow = 'hidden';
+          wrap.style.maxHeight = `${wrap.scrollHeight}px`;
+          void wrap.offsetHeight;
+          wrap.classList.remove('is-expanded');
+          wrap.style.maxHeight = '';
+          if (bar) bar.classList.remove('is-expanded');
+          btn.setAttribute('aria-expanded', 'false');
+          if (label) label.textContent = 'Ler mais recursos';
+          if (badge) badge.style.display = '';
+          const section = document.getElementById('features');
+          if (section) {
+            const rect = section.getBoundingClientRect();
+            if (rect.top < 0) {
+              section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+          }
+        }
+      });
+    })();
   </script>
 </body>
 </html>
