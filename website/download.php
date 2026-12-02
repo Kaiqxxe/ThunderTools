@@ -19,7 +19,7 @@ if (!isset($artifacts[$type]) || empty($artifacts[$type]['url'])) {
 }
 
 $targetUrl = (string)$artifacts[$type]['url'];
-$version = (string)($release['version'] ?? '1.1.1');
+$version = (string)($release['version'] ?? '2.0.5');
 
 // Valida que o redirecionamento é estritamente para o domínio esperado (previne open redirect)
 $parsedHost = parse_url($targetUrl, PHP_URL_HOST);
