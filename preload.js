@@ -56,5 +56,14 @@ contextBridge.exposeInMainWorld('api', {
   installThermalDriver: () => ipcRenderer.invoke('install-thermal-driver'),
   getAdminStatus: () => ipcRenderer.invoke('get-admin-status'),
   relaunchAsAdmin: () => ipcRenderer.invoke('relaunch-as-admin'),
+  checkAppUpdate: (force = false) => ipcRenderer.invoke('check-app-update', force),
+  installAppUpdate: () => ipcRenderer.invoke('install-app-update'),
+  cancelAppUpdate: () => ipcRenderer.invoke('cancel-app-update'),
+  openUpdateDownload: (url) => ipcRenderer.invoke('open-external-update-url', url),
+  onAppUpdateProgress: (callback) => {
+    const listener = (_, data) => callback(data);
+    ipcRenderer.on('app-update-progress', listener);
+    return () => ipcRenderer.removeListener('app-update-progress', listener);
+  },
   closeWindow: () => ipcRenderer.send('close-window')
 })

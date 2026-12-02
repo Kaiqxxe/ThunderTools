@@ -56,7 +56,7 @@ namespace TTInstaller
                 return attr.InformationalVersion.Split('+')[0].Trim();
             }
             var v = Assembly.GetExecutingAssembly().GetName().Version;
-            return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "2.0.5";
+            return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "2.1.0";
         }
 
         public static string GetDefaultInstallDir()

@@ -1,5 +1,13 @@
 # ThunderTools — Changelog
 
+## v2.1.0 — Novo Padrão Editorial de PDFs & Auto-Atualização Rápida (~1 MB)
+
+- **Auto-Atualização Incremental por Patch (`app.asar.gz` ~1,1 MB):** A partir da v2.1.0, novas atualizações chegam direto dentro do ThunderTools sem precisar baixar o instalador completo nem reinstalar — com dupla verificação criptográfica SHA-256, validação estrutural do pacote ASAR, backup `.bak` e rollback automático em caso de falha.
+- **Novo Design Editorial Corporativo em Todos os PDFs e HTMLs:** Ordem de Serviço, Laudo de Saúde Simplificado e Dossiê Técnico de Auditoria redesenhados em padrão A4 de alto contraste, econômico em tinta, com tipografia `Inter` + `JetBrains Mono`, medidores visuais de disco/RAM e checklist técnico categorizado.
+- **Controle Inteligente de Ambiente:** Detecção automática de versão Instalada, Portátil ou compatibilidade de runtime Electron, além de botão de atualização discreto direto na barra superior.
+
+---
+
 ## v2.0.5 — Thunder IA 2.0, Novo Design System, Cofre Seguro & Back-end Otimizado
 
 - **Thunder IA 2.0 (Respostas Diretas + Leitura Real de Hardware):** Novo layout com foco principal na consulta, gaveta expansível de modelos gratuitos com fallback automático, cartões de resposta direta e leitura exata de pentes físicos de RAM, slots livres e limite SMBIOS sem alucinações.

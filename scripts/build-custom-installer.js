@@ -12,7 +12,7 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const VERSION = PKG.version || '2.0.5';
+const VERSION = PKG.version || '2.1.0';
 
 const UNPACKED_DIR = path.join(ROOT, 'dist', 'win-unpacked');
 const INSTALLER_PROJ_DIR = path.join(ROOT, 'native', 'tt-installer');

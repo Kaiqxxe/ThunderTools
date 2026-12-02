@@ -11,7 +11,7 @@
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
-    <AppVersion Condition="'$(AppVersion)' == ''">2.0.5</AppVersion>
+    <AppVersion Condition="'$(AppVersion)' == ''">2.1.0</AppVersion>
     <InstallerRole Condition="'$(InstallerRole)' == ''">Installer</InstallerRole>
 
     <Version>$(AppVersion).0</Version>

@@ -10563,6 +10563,68 @@ body[data-theme="light"] .modal-btn.secondary.tt-btn-danger:hover {
   color: #991b1b !important;
 }
 
+/* ── Auto-Updater (Botão de Versão no Header + Progresso do Patch) ── */
+button.header-version {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+button.header-version .update-dot {
+  display: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
+}
+
+button.header-version.has-update {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.48);
+  color: #6ee7b7;
+}
+
+button.header-version.has-update .update-dot {
+  display: inline-block;
+}
+
+body[data-theme="light"] button.header-version.has-update {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+
+.update-modal-progress {
+  margin: 14px 0 4px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(99, 102, 241, 0.25);
+}
+
+body[data-theme="light"] .update-modal-progress {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.update-progress-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.update-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6366f1, #10b981);
+  transition: width 0.2s ease;
+}
+
 
 
 

@@ -5045,11 +5045,301 @@ async function initAdminStatusButton() {
   } catch (_) {}
 }
 
+function showAppUpdateModal(initialInfo) {
+  const existing = document.getElementById('app-update-modal-overlay');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'app-update-modal-overlay';
+  overlay.className = 'modal-overlay';
+
+  let info = initialInfo || {};
+  let isBusy = false;
+  let unsubProgress = null;
+
+  const renderContent = () => {
+    const hasUpdate = Boolean(info && info.success && info.hasUpdate);
+    const hasError = Boolean(info && info.success === false);
+    const curVer = escapeHtml(info?.currentVersion || '2.1.0');
+    const latVer = escapeHtml(info?.latestVersion || curVer);
+    const notes = Array.isArray(info?.notes) && info.notes.length
+      ? info.notes
+      : ['Melhorias gerais de estabilidade, desempenho e segurança.'];
+
+    let strategyBadge = 'Atualizado';
+    let primaryBtnHtml = '';
+    let strategyHint = '';
+
+    if (hasUpdate) {
+      if (info.canApplyPatch) {
+        strategyBadge = `Patch leve • ${escapeHtml(info.patchSizeLabel || '~1 MB')}`;
+        strategyHint = 'Atualização incremental segura (SHA-256 + backup automático): troca apenas o núcleo do app sem reinstalar.';
+        primaryBtnHtml = `<button type="button" class="modal-btn primary" id="upd-btn-apply"><i data-lucide="download" style="width:15px;height:15px"></i> Atualizar e Reiniciar Agora</button>`;
+      } else if (info.needsAdminForPatch) {
+        strategyBadge = `Patch leve • Requer Admin`;
+        strategyHint = 'Para atualizar a pasta de instalação automaticamente, reinicie o ThunderTools como Administrador.';
+        primaryBtnHtml = `<button type="button" class="modal-btn primary" id="upd-btn-admin"><i data-lucide="shield" style="width:15px;height:15px"></i> Executar como Admin</button>`;
+      } else if (info.strategy === 'portable') {
+        strategyBadge = 'Versão Portátil';
+        strategyHint = 'Você está usando o executável portátil. Clique abaixo para baixar a nova versão portátil pronta para uso.';
+        primaryBtnHtml = `<button type="button" class="modal-btn primary" id="upd-btn-download-portable"><i data-lucide="external-link" style="width:15px;height:15px"></i> Baixar Portátil v${latVer}</button>`;
+      } else if (info.strategy === 'dev-only') {
+        strategyBadge = 'Modo Desenvolvimento';
+        strategyHint = 'Nova versão detectada no servidor. Em modo desenvolvimento (npm start), patches automáticos ficam desativados.';
+      } else {
+        strategyBadge = 'Instalador Completo';
+        strategyHint = 'Esta versão inclui atualizações no motor nativo e requer o instalador oficial (suas configurações são preservadas).';
+        primaryBtnHtml = `<button type="button" class="modal-btn primary" id="upd-btn-download-setup"><i data-lucide="external-link" style="width:15px;height:15px"></i> Baixar Instalador v${latVer}</button>`;
+      }
+    }
+
+    overlay.innerHTML = `
+      <div class="modal details-modal" role="dialog" aria-modal="true" style="width: min(560px, 94vw); max-width: 560px; padding: 22px 24px;">
+        <button type="button" class="modal-close-icon-btn" id="upd-close-x" title="Fechar (Esc)">
+          <i data-lucide="x" style="width:16px;height:16px"></i>
+        </button>
+
+        <div class="details-modal-header" style="margin-bottom: 14px;">
+          <div class="details-header-lead">
+            <div class="details-header-icon-box" style="background: ${hasUpdate ? 'rgba(16, 185, 129, 0.16)' : 'rgba(99, 102, 241, 0.16)'}; border-color: ${hasUpdate ? 'rgba(52, 211, 153, 0.4)' : 'rgba(129, 140, 248, 0.35)'}; color: ${hasUpdate ? '#34d399' : '#818cf8'};">
+              <i data-lucide="${hasUpdate ? 'sparkles' : (hasError ? 'wifi-off' : 'check-circle-2')}" style="width:22px;height:22px"></i>
+            </div>
+            <div class="details-header-text">
+              <div class="details-modal-title">
+                <span>${hasUpdate ? `Nova Atualização v${latVer}` : (hasError ? 'Não foi possível verificar' : 'ThunderTools Atualizado')}</span>
+                <span class="details-count-pill">${strategyBadge}</span>
+              </div>
+              <div class="details-modal-desc">
+                ${hasUpdate ? `Versão instalada: v${curVer} → Disponível: v${latVer}` : (hasError ? escapeHtml(info.error || 'Sem conexão com o servidor.') : `Você já está na versão mais recente (v${curVer}).`)}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        ${hasUpdate ? `
+          <div style="font-size: 12.5px; color: var(--modal-muted, #94a3b8); margin-bottom: 12px; line-height: 1.5;">
+            ${escapeHtml(strategyHint)}
+          </div>
+          <div style="background: rgba(15, 23, 42, 0.4); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px;">
+            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #818cf8; margin-bottom: 6px;">Novidades desta versão</div>
+            <ul style="margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.45;">
+              ${notes.map(n => `<li>${escapeHtml(n)}</li>`).join('')}
+            </ul>
+          </div>
+        ` : ''}
+
+        <div id="upd-progress-box" class="update-modal-progress" style="display: none;">
+          <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600;">
+            <span id="upd-progress-msg">Preparando atualização...</span>
+            <span id="upd-progress-pct">0%</span>
+          </div>
+          <div class="update-progress-track">
+            <div id="upd-progress-fill" class="update-progress-fill"></div>
+          </div>
+        </div>
+
+        <div id="upd-error-box" style="display: none; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(248, 113, 113, 0.35); color: #fecaca; font-size: 12px;"></div>
+
+        <div class="details-modal-footer" style="margin-top: 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <button type="button" class="modal-btn secondary" id="upd-btn-recheck" style="font-size: 12px;">
+            <i data-lucide="refresh-cw" style="width:14px;height:14px"></i> Verificar Novamente
+          </button>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <button type="button" class="modal-btn secondary" id="upd-btn-cancel" style="display: none; font-size: 12px;">Cancelar</button>
+            <button type="button" class="modal-btn secondary" id="upd-close-btn" style="font-size: 12px;">Fechar</button>
+            ${primaryBtnHtml}
+          </div>
+        </div>
+      </div>
+    `;
+
+    createLucideIcons(overlay);
+    bindEvents();
+  };
+
+  const close = () => {
+    if (isBusy) return;
+    if (typeof unsubProgress === 'function') {
+      try { unsubProgress(); } catch (_) {}
+      unsubProgress = null;
+    }
+    document.removeEventListener('keydown', onKeyDown);
+    overlay.remove();
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape' && !isBusy) close();
+  };
+
+  const bindEvents = () => {
+    overlay.querySelector('#upd-close-x')?.addEventListener('click', close);
+    overlay.querySelector('#upd-close-btn')?.addEventListener('click', close);
+
+    const recheckBtn = overlay.querySelector('#upd-btn-recheck');
+    recheckBtn?.addEventListener('click', async () => {
+      if (isBusy || !window.api?.checkAppUpdate) return;
+      recheckBtn.disabled = true;
+      recheckBtn.innerHTML = '<div class="tt-spinner"></div> Verificando...';
+      try {
+        info = await window.api.checkAppUpdate(true);
+      } catch (err) {
+        info = { success: false, currentVersion: info?.currentVersion || '2.1.0', error: err.message };
+      }
+      renderContent();
+    });
+
+    const cancelBtn = overlay.querySelector('#upd-btn-cancel');
+    cancelBtn?.addEventListener('click', async () => {
+      if (window.api?.cancelAppUpdate) {
+        await window.api.cancelAppUpdate();
+      }
+    });
+
+    const applyBtn = overlay.querySelector('#upd-btn-apply');
+    applyBtn?.addEventListener('click', async () => {
+      if (isBusy || !window.api?.installAppUpdate) return;
+      isBusy = true;
+      applyBtn.disabled = true;
+      if (recheckBtn) recheckBtn.disabled = true;
+      const closeBtn = overlay.querySelector('#upd-close-btn');
+      if (closeBtn) closeBtn.disabled = true;
+      if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+
+      const progBox = overlay.querySelector('#upd-progress-box');
+      const progMsg = overlay.querySelector('#upd-progress-msg');
+      const progPct = overlay.querySelector('#upd-progress-pct');
+      const progFill = overlay.querySelector('#upd-progress-fill');
+      const errBox = overlay.querySelector('#upd-error-box');
+      if (progBox) progBox.style.display = 'block';
+      if (errBox) errBox.style.display = 'none';
+
+      if (typeof unsubProgress === 'function') unsubProgress();
+      if (window.api?.onAppUpdateProgress) {
+        unsubProgress = window.api.onAppUpdateProgress((p) => {
+          const pct = Math.min(100, Math.max(0, Number(p?.percent || 0)));
+          if (progMsg && p?.message) progMsg.textContent = p.message;
+          if (progPct) progPct.textContent = `${pct}%`;
+          if (progFill) progFill.style.width = `${pct}%`;
+          if (p?.stage === 'applying' && cancelBtn) cancelBtn.style.display = 'none';
+        });
+      }
+
+      try {
+        const res = await window.api.installAppUpdate();
+        if (res && res.success) {
+          if (progMsg) progMsg.textContent = `Aplicando v${res.targetVersion || info.latestVersion}... O ThunderTools vai reiniciar automaticamente.`;
+          if (progPct) progPct.textContent = '100%';
+          if (progFill) progFill.style.width = '100%';
+          return;
+        }
+        isBusy = false;
+        applyBtn.disabled = false;
+        if (recheckBtn) recheckBtn.disabled = false;
+        if (closeBtn) closeBtn.disabled = false;
+        if (cancelBtn) cancelBtn.style.display = 'none';
+        if (errBox) {
+          errBox.style.display = 'block';
+          errBox.textContent = res?.error || 'Não foi possível concluir a atualização.';
+        }
+      } catch (err) {
+        isBusy = false;
+        applyBtn.disabled = false;
+        if (recheckBtn) recheckBtn.disabled = false;
+        if (closeBtn) closeBtn.disabled = false;
+        if (cancelBtn) cancelBtn.style.display = 'none';
+        if (errBox) {
+          errBox.style.display = 'block';
+          errBox.textContent = err?.message || 'Erro inesperado durante a atualização.';
+        }
+      }
+    });
+
+    overlay.querySelector('#upd-btn-admin')?.addEventListener('click', async () => {
+      if (window.api?.relaunchAsAdmin) {
+        await window.api.relaunchAsAdmin();
+      }
+    });
+
+    overlay.querySelector('#upd-btn-download-portable')?.addEventListener('click', async () => {
+      if (window.api?.openUpdateDownload && info?.portableUrl) {
+        await window.api.openUpdateDownload(info.portableUrl);
+      }
+    });
+
+    overlay.querySelector('#upd-btn-download-setup')?.addEventListener('click', async () => {
+      if (window.api?.openUpdateDownload && info?.fullSetupUrl) {
+        await window.api.openUpdateDownload(info.fullSetupUrl);
+      }
+    });
+  };
+
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay && !isBusy) close();
+  });
+  document.addEventListener('keydown', onKeyDown);
+
+  document.body.appendChild(overlay);
+  renderContent();
+}
+
+function initAppUpdateController() {
+  const btn = document.getElementById('app-update-btn');
+  const labelEl = document.getElementById('app-update-btn-label');
+  if (!btn || !window.api || typeof window.api.checkAppUpdate !== 'function') return;
+
+  let cachedInfo = null;
+
+  const updateButtonVisual = (info) => {
+    if (!info || !info.success) return;
+    cachedInfo = info;
+    if (info.hasUpdate) {
+      btn.classList.add('has-update');
+      if (labelEl) labelEl.textContent = `v${info.currentVersion} → v${info.latestVersion}`;
+      btn.title = `Nova atualização v${info.latestVersion} disponível! Clique para atualizar.`;
+    } else {
+      btn.classList.remove('has-update');
+      if (labelEl) labelEl.textContent = `v${info.currentVersion}`;
+      btn.title = `ThunderTools v${info.currentVersion} (atualizado) — Clique para verificar atualizações`;
+    }
+  };
+
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const fresh = await window.api.checkAppUpdate(true);
+      updateButtonVisual(fresh);
+      showAppUpdateModal(fresh);
+    } catch (err) {
+      showAppUpdateModal({ success: false, currentVersion: cachedInfo?.currentVersion || '2.1.0', error: err.message });
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Verificação silenciosa em segundo plano 6s após o boot (sem atrasar inicialização)
+  setTimeout(async () => {
+    try {
+      const res = await window.api.checkAppUpdate(false);
+      updateButtonVisual(res);
+      if (res && res.success && res.hasUpdate) {
+        toast(
+          'info',
+          `Atualização v${escapeHtml(res.latestVersion)} Disponível`,
+          res.canApplyPatch
+            ? `Patch rápido (${escapeHtml(res.patchSizeLabel)}) pronto — clique na versão no topo para atualizar sem reinstalar.`
+            : 'Clique na versão no canto superior direito para baixar a nova versão.'
+        );
+      }
+    } catch (_) {}
+  }, 6000);
+}
+
 // Inicializa a regex de usuários internos e, em seguida, o estado do botão de cancelar
 async function initializeApp() {
   await initializeInternalWindowsUsersRegex();
   updateGlobalCancelButtonState();
   initAdminStatusButton();
+  initAppUpdateController();
 }
 initializeApp();
 

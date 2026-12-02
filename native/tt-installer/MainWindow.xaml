@@ -101,7 +101,7 @@
                           Margin="0,8,0,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                       <Ellipse x:Name="VersionPillDot" Width="6" Height="6" Fill="#10B981" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                      <TextBlock x:Name="SidebarVersionText" Text="v2.0.5 • OFICIAL" FontSize="10" FontWeight="SemiBold" Foreground="#C7D2FE"/>
+                      <TextBlock x:Name="SidebarVersionText" Text="v2.1.0 • OFICIAL" FontSize="10" FontWeight="SemiBold" Foreground="#C7D2FE"/>
                     </StackPanel>
                   </Border>
                 </StackPanel>
@@ -432,7 +432,7 @@
                       </Grid.ColumnDefinitions>
 
                       <TextBlock Grid.Row="0" Grid.Column="0" Text="Versão" FontSize="11.5" Foreground="#64748B" Margin="0,0,0,6"/>
-                      <TextBlock x:Name="SummaryVersionText" Grid.Row="0" Grid.Column="1" Text="v2.0.5 (x64)" FontSize="11.5" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,6"/>
+                      <TextBlock x:Name="SummaryVersionText" Grid.Row="0" Grid.Column="1" Text="v2.1.0 (x64)" FontSize="11.5" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,6"/>
 
                       <TextBlock Grid.Row="1" Grid.Column="0" Text="Pasta" FontSize="11.5" Foreground="#64748B" Margin="0,0,0,6"/>
                       <TextBlock x:Name="SummaryPathText" Grid.Row="1" Grid.Column="1" Text="C:\Program Files\ThunderTools" FontSize="11.5" FontWeight="SemiBold" Foreground="#E2E8F0" TextTrimming="CharacterEllipsis" Margin="0,0,0,6"/>

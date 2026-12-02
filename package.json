@@ -1,6 +1,6 @@
 {
   "name": "thundertools",
-  "version": "2.0.5",
+  "version": "2.1.0",
   "description": "ThunderTools — Diagnóstico, Telemetria e Manutenção Segura para Windows",
   "homepage": "https://thundertools.app.br",
   "author": {
@@ -14,6 +14,7 @@
     "seal:ai": "node scripts/seal-ai-key.js",
     "assets:installer": "node -e \"const {spawnSync}=require('child_process');const e=require('electron');const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;process.exit(spawnSync(e,['scripts/build-installer-assets.js'],{env,stdio:'inherit'}).status??1)\"",
     "dist:installer": "node scripts/build-custom-installer.js",
+    "dist:patch": "node scripts/build-patch.js",
     "dist": "node scripts/seal-ai-key.js --require-key && electron-builder && node scripts/build-custom-installer.js"
   },
   "devDependencies": {

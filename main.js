@@ -17,6 +17,12 @@ function getGeminiService() {
   if (!_geminiService) _geminiService = require('./geminiService')
   return _geminiService
 }
+let _autoUpdater = null
+function getAutoUpdater() {
+  if (!_autoUpdater) _autoUpdater = require('./autoUpdater')
+  return _autoUpdater
+}
+let lastVerifiedUpdateCheck = null
 
 app.commandLine.appendSwitch('no-sandbox')
 
@@ -693,6 +699,10 @@ if (!gotSingleInstanceLock) {
         }
       }
     })
+    // Limpa backup app.asar.bak após 10s de boot estável pós-atualização por patch
+    setTimeout(() => {
+      try { getAutoUpdater().cleanupPostUpdateBackup(writeAppLog) } catch (_) {}
+    }, 10000)
   }).catch((error) => {
     writeAppLog(`App startup failed: ${error.stack || error.message}`)
   })
@@ -3314,706 +3324,16 @@ ipcMain.handle('export-system-report-pdf', async (_, reportType = 'technical', e
 
     const hwData = await collectFastReportHardware();
     const appVer = app.getVersion();
-    const escHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-    const { osInfo, system, bios, cpu, mem, memLayout, diskLayout, fsSize, graphics, netList } = hwData;
-
-    const diskC = fsSize.find(f => f.mount && f.mount.toUpperCase().startsWith('C')) || fsSize[0] || {};
-    const ramTotalGB = (mem.total / (1024**3)).toFixed(1);
-    const ramUsedGB = ((mem.total - mem.available) / (1024**3)).toFixed(1);
-    const ramFreeGB = (mem.available / (1024**3)).toFixed(1);
-    const ramPct = Math.round(((mem.total - mem.available) / mem.total) * 100);
-    const diskTotalGB = ((diskC.size || 0) / (1024**3)).toFixed(1);
-    const diskUsedGB = ((diskC.used || 0) / (1024**3)).toFixed(1);
-    const diskFreeGB = (((diskC.size || 0) - (diskC.used || 0)) / (1024**3)).toFixed(1);
-    const diskPct = Math.round(diskC.use || 0);
-    const activeNet = (Array.isArray(netList) ? netList : []).find(n => n.ip4 && !n.internal && n.ip4 !== '127.0.0.1') || (Array.isArray(netList) ? netList[0] : null);
-    const protocol = 'TT-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-    const aiCorruptions = Array.isArray(diagData?.aiCorruptions) ? diagData.aiCorruptions : [];
-    const aiRecommendedCommands = Array.isArray(diagData?.aiRecommendedCommands) ? diagData.aiRecommendedCommands : [];
-    const pendingIssues = Array.isArray(diagData?.pendingIssues) ? diagData.pendingIssues : [];
+    const reportModule = getServiceOrderReport();
+    const reportOptions = { ...(extraData || {}), appVersion: appVer };
 
     let htmlReport = '';
-
     if (isServiceOrder) {
-      const { buildServiceOrderHtmlReport } = getServiceOrderReport();
-      htmlReport = buildServiceOrderHtmlReport(hwData, diagData, { ...extraData, appVersion: appVer });
+      htmlReport = reportModule.buildServiceOrderHtmlReport(hwData, diagData, reportOptions);
     } else if (isSimplified) {
-      const techNameSimple = String(extraData?.techName || '').trim();
-      const isHealthy = diskPct < 88 && ramPct < 90 && aiCorruptions.filter(c => c.severity === 'critical').length === 0;
-      const statusTitle = isHealthy ? 'EQUIPAMENTO REVISADO E OPERANDO NORMALMENTE' : 'REVISÃO CONCLUÍDA • REQUER ATENÇÃO PREVENTIVA';
-      const statusTagText = isHealthy ? 'SAÚDE APROVADA' : 'ATENÇÃO PREVENTIVA';
-      const statusColor = isHealthy ? '#059669' : '#d97706';
-      const statusBg = isHealthy ? '#ecfdf5' : '#fffbeb';
-      const statusBorder = isHealthy ? '#6ee7b7' : '#fcd34d';
-
-      const primaryGpuSimple = Array.isArray(graphics.controllers) && graphics.controllers[0]
-        ? `${graphics.controllers[0].model}${graphics.controllers[0].vram ? ` (${graphics.controllers[0].vram} MB)` : ''}`
-        : 'Gráficos Integrados HD';
-      const primaryDiskSimple = Array.isArray(diskLayout) && diskLayout[0]
-        ? `${diskLayout[0].name} (${diskLayout[0].type || 'SSD/HDD'})`
-        : `Unidade Principal (${diskTotalGB} GB)`;
-      const uptimeSimple = `${Math.floor(os.uptime() / 3600)}h ${Math.floor((os.uptime() % 3600) / 60)}min`;
-      const spoolerOkSimple = !diagData?.spoolerStopped;
-      const dirtyBitOkSimple = !diagData?.isVolumeDirty;
-      const cbsOkSimple = !diagData?.hasCbsCorruption;
-
-      const simplifiedAlertsHtml = aiCorruptions.length > 0
-        ? aiCorruptions.slice(0, 3).map(c => {
-            const isCrit = c.severity === 'critical';
-            const bCol = isCrit ? '#dc2626' : '#d97706';
-            const bgCol = isCrit ? '#fef2f2' : '#fffbeb';
-            return `
-              <div class="alert-item" style="background:${bgCol}; border-left: 4px solid ${bCol};">
-                <div class="alert-head">
-                  <span class="alert-title">${escHtml(c.title)}</span>
-                  <span class="alert-cat" style="color:${bCol}; border-color:${bCol}44;">${escHtml(c.category)}</span>
-                </div>
-                <div class="alert-desc">${escHtml(c.diagnosis)}</div>
-                <div class="alert-fix"><strong>Recomendação:</strong> ${escHtml(c.prevention)}</div>
-              </div>
-            `;
-          }).join('')
-        : `
-          <div class="alert-item" style="background:#f0fdf4; border-left: 4px solid #10b981;">
-            <div class="alert-head">
-              <span class="alert-title" style="color:#065f46;">✔ Nenhuma Corrupção ou Erro Crítico Detectado</span>
-              <span class="alert-cat" style="color:#059669; border-color:#6ee7b7;">Integridade 100%</span>
-            </div>
-            <div class="alert-desc" style="color:#047857;">Os logs do Windows (System, Application e CBS), a estrutura NTFS do disco e os serviços vitais foram auditados sem apresentar anomalias críticas.</div>
-          </div>
-        `;
-
-      htmlReport = `
-        <!DOCTYPE html>
-        <html lang="pt-BR">
-        <head>
-          <meta charset="utf-8">
-          <title>Laudo de Saúde do Computador - ThunderTools</title>
-          <style>
-            @page { margin: 8mm 10mm; size: A4; }
-            * { box-sizing: border-box; }
-            body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #0f172a; background: #ffffff; margin: 0; padding: 0; line-height: 1.34; font-size: 10px; }
-            
-            .a4-page { width: 100%; display: flex; flex-direction: column; gap: 6.5px; }
-
-            .header-wrap { display: flex; justify-content: space-between; align-items: center; background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%); color: #ffffff; padding: 11px 15px; border-radius: 9px; }
-            .brand-badge { display: inline-block; background: rgba(255, 255, 255, 0.16); color: #e0e7ff; font-size: 8px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; padding: 2px 8px; border-radius: 999px; margin-bottom: 3px; }
-            .brand-title { font-size: 16.5px; font-weight: 800; color: #ffffff; margin: 0 0 2px 0; }
-            .brand-sub { font-size: 9.8px; color: #cbd5e1; }
-            .meta-box { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 7px; padding: 6px 11px; text-align: right; font-size: 9px; color: #f1f5f9; line-height: 1.4; }
-
-            .status-banner { background: ${statusBg}; border: 1.5px solid ${statusBorder}; border-radius: 8px; padding: 7px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-            .status-lead { font-size: 11.5px; font-weight: 800; color: ${statusColor}; margin: 0 0 1px 0; }
-            .status-desc { font-size: 9.5px; color: #334155; margin: 0; }
-            .status-tag { background: ${statusColor}; color: #ffffff; font-weight: 800; font-size: 9px; padding: 4px 10px; border-radius: 999px; letter-spacing: 0.5px; white-space: nowrap; }
-
-            .category-block { }
-            .category-header { display: flex; align-items: center; justify-content: space-between; background: #f1f5f9; border-left: 4px solid #4f46e5; padding: 4px 9px; border-radius: 0 6px 6px 0; margin-bottom: 5px; }
-            .category-title { font-size: 9.8px; font-weight: 800; text-transform: uppercase; color: #1e293b; letter-spacing: 0.4px; }
-            .category-sub { font-size: 8.8px; font-weight: 600; color: #64748b; }
-
-            .cards-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
-            .user-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 7px; padding: 6px 9px; display: flex; flex-direction: column; justify-content: space-between; }
-            .user-card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
-            .user-card-title { font-size: 8.8px; font-weight: 800; text-transform: uppercase; color: #475569; letter-spacing: 0.3px; }
-            .user-card-badge { font-size: 8px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: #e0e7ff; color: #4338ca; }
-            .user-card-val { font-size: 11px; font-weight: 800; color: #0f172a; margin-bottom: 2px; }
-            .user-card-desc { font-size: 8.8px; color: #475569; line-height: 1.3; }
-            .bar-track { background: #e2e8f0; height: 4px; border-radius: 999px; overflow: hidden; margin: 3px 0 4px 0; }
-            .bar-fill { height: 100%; border-radius: 999px; }
-
-            .vital-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 5px; }
-            .vital-pill { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4.5px 7px; display: flex; justify-content: space-between; align-items: center; font-size: 8.8px; font-weight: 700; color: #1e293b; }
-            .v-badge { padding: 1px 5px; border-radius: 99px; font-size: 7.8px; font-weight: 800; }
-            .v-ok { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
-            .v-warn { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
-
-            .alerts-stack { display: flex; flex-direction: column; gap: 4px; }
-            .alert-item { border: 1px solid #e2e8f0; border-radius: 6px; padding: 5px 8px; }
-            .alert-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 1px; }
-            .alert-title { font-size: 9.8px; font-weight: 800; color: #0f172a; }
-            .alert-cat { font-size: 8px; font-weight: 700; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; border: 1px solid; background: #ffffff; }
-            .alert-desc { font-size: 8.8px; color: #334155; margin-bottom: 1px; }
-            .alert-fix { font-size: 8.8px; color: #1e3a8a; }
-
-            .two-col-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-            .box-panel { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 7px; padding: 7px 9px; }
-            .box-panel-title { font-size: 9.5px; font-weight: 800; text-transform: uppercase; color: #1e1b4b; margin: 0 0 4px 0; border-bottom: 1px solid #e2e8f0; padding-bottom: 3px; }
-            .tip-row { font-size: 8.8px; color: #334155; margin-bottom: 2px; line-height: 1.34; }
-
-            .sign-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: flex-end; padding-top: 5px; border-top: 1.5px solid #cbd5e1; }
-            .sign-line { border-bottom: 1.2px solid #0f172a; width: 80%; margin-bottom: 3px; height: 16px; }
-            .sign-name { font-size: 9.8px; font-weight: 800; color: #0f172a; }
-            .sign-role { font-size: 8.2px; color: #64748b; }
-            .footer-info { font-size: 8px; color: #64748b; text-align: center; margin-top: 4px; padding-top: 3px; border-top: 1px solid #e2e8f0; }
-          </style>
-        </head>
-        <body>
-          <div class="a4-page">
-            <div class="header-wrap">
-              <div>
-                <span class="brand-badge">CERTIFICADO DE DIAGNÓSTICO E SAÚDE DO SISTEMA</span>
-                <h1 class="brand-title">ThunderTools • Laudo de Saúde do Computador</h1>
-                <div class="brand-sub">Auditoria Preventiva, Hardware & Desempenho • <strong>Thunder</strong></div>
-              </div>
-              <div class="meta-box">
-                <strong>Emissão:</strong> ${new Date().toLocaleString('pt-BR')}<br>
-                <strong>Protocolo:</strong> ${protocol} • <strong>Uptime:</strong> ${uptimeSimple}<br>
-                <strong>Computador:</strong> ${osInfo.hostname || os.hostname()}
-              </div>
-            </div>
-
-            <div class="status-banner">
-              <div>
-                <div class="status-lead">${statusTitle}</div>
-                <p class="status-desc">Mapeamento completo das peças principais, saúde do armazenamento, serviços essenciais e análise preventiva dos logs do Windows.</p>
-              </div>
-              <div class="status-tag">${statusTagText}</div>
-            </div>
-
-            <!-- CATEGORIA 1: COMPONENTES FÍSICOS E CAPACIDADE (6 CARDS COMPLETOS) -->
-            <div class="category-block">
-              <div class="category-header">
-                <span class="category-title">1. Inventário de Hardware e Capacidade Operacional</span>
-                <span class="category-sub">6 Subsistemas Auditados</span>
-              </div>
-              <div class="cards-grid">
-                <div class="user-card">
-                  <div>
-                    <div class="user-card-head">
-                      <span class="user-card-title">⚡ Processador (CPU)</span>
-                      <span class="user-card-badge">${cpu.physicalCores || 2}C / ${cpu.cores || os.cpus().length}T</span>
-                    </div>
-                    <div class="user-card-val">${cpu.brand || 'Processador Multi-core'}</div>
-                  </div>
-                  <div class="user-card-desc">Frequência base de <strong>${cpu.speed || '2.4'} GHz</strong>. Responsável pelo processamento geral e velocidade de resposta do sistema.</div>
-                </div>
-
-                <div class="user-card">
-                  <div>
-                    <div class="user-card-head">
-                      <span class="user-card-title">🖥️ Placa-Mãe, BIOS & Vídeo (GPU)</span>
-                      <span class="user-card-badge">${bios.vendor || 'UEFI'}</span>
-                    </div>
-                    <div class="user-card-val">${system.manufacturer || 'OEM'} • ${system.model || 'Desktop'}</div>
-                  </div>
-                  <div class="user-card-desc">Vídeo: <strong>${primaryGpuSimple}</strong> • BIOS: ${bios.version || 'Nativa'} (Serial: ${system.serial || 'Padrão'}).</div>
-                </div>
-
-                <div class="user-card">
-                  <div>
-                    <div class="user-card-head">
-                      <span class="user-card-title">🧠 Memória RAM Física</span>
-                      <span class="user-card-badge">${ramPct}% em uso</span>
-                    </div>
-                    <div class="user-card-val">${ramTotalGB} GB Instalados (${ramFreeGB} GB Livres)</div>
-                    <div class="bar-track">
-                      <div class="bar-fill" style="width: ${ramPct}%; background: ${ramPct > 85 ? '#ef4444' : '#4f46e5'};"></div>
-                    </div>
-                  </div>
-                  <div class="user-card-desc">Em uso no momento: <strong>${ramUsedGB} GB</strong>. Garante fluidez na execução de múltiplos programas simultâneos.</div>
-                </div>
-
-                <div class="user-card">
-                  <div>
-                    <div class="user-card-head">
-                      <span class="user-card-title">💾 Armazenamento (Disco ${diskC.mount || 'C:'})</span>
-                      <span class="user-card-badge" style="background:${diskPct > 85 ? '#fee2e2' : '#dcfce7'}; color:${diskPct > 85 ? '#b91c1c' : '#15803d'};">${diskPct}% ocupado</span>
-                    </div>
-                    <div class="user-card-val">${diskFreeGB} GB Livres de ${diskTotalGB} GB</div>
-                    <div class="bar-track">
-                      <div class="bar-fill" style="width: ${diskPct}%; background: ${diskPct > 85 ? '#ef4444' : '#10b981'};"></div>
-                    </div>
-                  </div>
-                  <div class="user-card-desc">Unidade Física: <strong>${primaryDiskSimple}</strong> • Sistema de arquivos NTFS verificado.</div>
-                </div>
-
-                <div class="user-card">
-                  <div>
-                    <div class="user-card-head">
-                      <span class="user-card-title">🪟 Sistema Operacional</span>
-                      <span class="user-card-badge">${osInfo.arch || '64-bit'}</span>
-                    </div>
-                    <div class="user-card-val">${osInfo.distro || 'Windows'} (Build ${osInfo.build || 'Ativo'})</div>
-                  </div>
-                  <div class="user-card-desc">Diretório raiz: <strong>${process.env.SystemRoot || 'C:\\Windows'}</strong> • Tempo ligado: ${uptimeSimple}.</div>
-                </div>
-
-                <div class="user-card">
-                  <div>
-                    <div class="user-card-head">
-                      <span class="user-card-title">🌐 Conectividade & Rede Ativa</span>
-                      <span class="user-card-badge" style="background:#dcfce7;color:#15803d;">ONLINE</span>
-                    </div>
-                    <div class="user-card-val">${activeNet ? activeNet.iface : 'Adaptador Ethernet / Wi-Fi'}</div>
-                  </div>
-                  <div class="user-card-desc">Endereço IPv4: <strong>${activeNet && activeNet.ip4 ? activeNet.ip4 : 'Conectado'}</strong> • MAC: ${activeNet && activeNet.mac ? activeNet.mac : 'Ativo'}.</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- CATEGORIA 2: CHECKLIST DE SERVIÇOS + DIAGNÓSTICO IA -->
-            <div class="category-block">
-              <div class="category-header" style="border-left-color: #7c3aed;">
-                <span class="category-title">2. Auditoria de Serviços Vitais e Estabilidade dos Logs (Motor IA)</span>
-                <span class="category-sub">Verificação de Integridade</span>
-              </div>
-              <div class="vital-grid">
-                <div class="vital-pill">
-                  <span>Integridade CBS/SFC</span>
-                  <span class="v-badge ${cbsOkSimple ? 'v-ok' : 'v-warn'}">${cbsOkSimple ? 'ÍNTEGRO' : 'ATENÇÃO'}</span>
-                </div>
-                <div class="vital-pill">
-                  <span>Volume NTFS (C:)</span>
-                  <span class="v-badge ${dirtyBitOkSimple ? 'v-ok' : 'v-warn'}">${dirtyBitOkSimple ? 'SAUDÁVEL' : 'REPARAR'}</span>
-                </div>
-                <div class="vital-pill">
-                  <span>Spooler Impressão</span>
-                  <span class="v-badge ${spoolerOkSimple ? 'v-ok' : 'v-warn'}">${spoolerOkSimple ? 'ATIVO' : 'PARADO'}</span>
-                </div>
-                <div class="vital-pill">
-                  <span>Eventos Críticos (48h)</span>
-                  <span class="v-badge ${pendingIssues.length === 0 ? 'v-ok' : 'v-warn'}">${pendingIssues.length} REGISTRO(S)</span>
-                </div>
-              </div>
-              <div class="alerts-stack">
-                ${simplifiedAlertsHtml}
-              </div>
-            </div>
-
-            <!-- CATEGORIA 3: PARECER E CUIDADOS RECOMENDADOS -->
-            <div class="category-block">
-              <div class="category-header" style="border-left-color: #0284c7;">
-                <span class="category-title">3. Parecer Técnico & Recomendações Preventivas</span>
-                <span class="category-sub">Conclusão da Auditoria</span>
-              </div>
-              <div class="two-col-bottom">
-                <div class="box-panel">
-                  <div class="box-panel-title">📋 Parecer Técnico Thunder</div>
-                  <div class="tip-row" style="text-align: justify;">
-                    O equipamento passou pela bateria de verificação do <strong>ThunderTools</strong>. As métricas de processador, placa-mãe, memória física, armazenamento e serviços essenciais foram auditadas. ${isHealthy ? 'O sistema encontra-se estável, íntegro e pronto para uso contínuo com máxima performance.' : 'Recomendamos manter ao menos 15% livres no Disco C: e aplicar as correções preventivas do painel.'}
-                  </div>
-                </div>
-                <div class="box-panel">
-                  <div class="box-panel-title">💡 Boas Práticas de Conservação</div>
-                  <div class="tip-row">✔ <strong>Desligamento Seguro:</strong> Sempre encerre pelo menu Iniciar e aguarde o desligamento total.</div>
-                  <div class="tip-row">✔ <strong>Espaço em SSD/HDD:</strong> Mantenha ao menos 15% livres no Disco C: para atualizações e cache.</div>
-                  <div class="tip-row">✔ <strong>Manutenção:</strong> Execute a manutenção preventiva do ThunderTools periodicamente.</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="sign-grid">
-              <div>
-                <div style="font-size: 8.8px; color: #64748b; margin-bottom: 2px;">Certificado emitido por:</div>
-                <strong style="color: #312e81; font-size: 11px;">Thunder • Soluções em Tecnologia</strong><br>
-                <span style="font-size: 9px; color: #475569;">ThunderTools Oficial</span>
-              </div>
-              <div style="text-align: right; display: flex; flex-direction: column; align-items: flex-end;">
-                <div class="sign-line"></div>
-                <div class="sign-name">${techNameSimple ? `Responsável Técnico: ${escHtml(techNameSimple)}` : 'Responsável Técnico'}</div>
-                <div class="sign-role">Thunder • Certificação Oficial ThunderTools</div>
-              </div>
-            </div>
-
-            <div class="footer-info">
-              Laudo de Saúde gerado automaticamente pelo ThunderTools v${escHtml(appVer)} • Documento técnico auditado
-            </div>
-          </div>
-        </body>
-        </html>
-      `;
+      htmlReport = reportModule.buildSimplifiedHealthHtmlReport(hwData, diagData, reportOptions);
     } else {
-      // ════════════════════════════════════════════════════════════════════════════════
-      // 2. RELATÓRIO TÉCNICO COMPLETO: ORGANIZADO POR CATEGORIAS VISUAIS CLARAS + IA
-      // ════════════════════════════════════════════════════════════════════════════════
-      const ramModulesRows = Array.isArray(memLayout) && memLayout.length > 0 
-        ? memLayout.map((m, idx) => `
-            <tr>
-              <td><strong>Slot #${idx + 1} (${m.bank || 'DIMM'})</strong></td>
-              <td>${m.size ? (m.size / (1024**3)).toFixed(0) + ' GB' : 'N/A'}</td>
-              <td>${m.type || 'DDR'}</td>
-              <td>${m.clockSpeed ? m.clockSpeed + ' MHz' : 'Padrão'}</td>
-              <td>${m.manufacturer || 'OEM'} ${m.partNum ? `(${m.partNum.trim()})` : ''}</td>
-            </tr>
-          `).join('')
-        : `<tr><td><strong>Módulo Principal</strong></td><td>${ramTotalGB} GB</td><td>RAM</td><td>Padrão</td><td>Detectado pelo SO</td></tr>`;
-
-      const disksRows = Array.isArray(diskLayout) && diskLayout.length > 0
-        ? diskLayout.map(d => `
-            <tr>
-              <td><strong>${d.name || d.device || 'Unidade Física'}</strong></td>
-              <td><span class="pill-neutral">${d.type || 'SSD / HDD'}</span></td>
-              <td>${d.interfaceType || 'SATA / NVMe'}</td>
-              <td><strong>${(d.size / (1024**3)).toFixed(1)} GB</strong></td>
-              <td class="mono">${d.serialNum || 'N/A'}</td>
-            </tr>
-          `).join('')
-        : `<tr><td colspan="5">Unidade Principal C: (${diskTotalGB} GB)</td></tr>`;
-
-      const fsRows = Array.isArray(fsSize) && fsSize.length > 0
-        ? fsSize.map(f => {
-            const uPct = Math.round(f.use || 0);
-            const barCol = uPct >= 90 ? '#dc2626' : (uPct >= 75 ? '#d97706' : '#059669');
-            return `
-              <tr>
-                <td><strong>Unidade ${f.mount || 'C:'}</strong></td>
-                <td>${f.fs || 'NTFS'}</td>
-                <td>${(f.size / (1024**3)).toFixed(1)} GB</td>
-                <td>${(f.used / (1024**3)).toFixed(1)} GB</td>
-                <td><strong>${((f.size - f.used) / (1024**3)).toFixed(1)} GB</strong></td>
-                <td style="width: 140px;">
-                  <div style="display:flex; align-items:center; gap:6px;">
-                    <div style="flex:1; height:6px; background:#e2e8f0; border-radius:99px; overflow:hidden;">
-                      <div style="width:${uPct}%; height:100%; background:${barCol};"></div>
-                    </div>
-                    <span style="color:${barCol}; font-weight:800; font-size:10px; min-width:28px; text-align:right;">${uPct}%</span>
-                  </div>
-                </td>
-              </tr>
-            `;
-          }).join('')
-        : `<tr><td>C:</td><td>NTFS</td><td>${diskTotalGB} GB</td><td>${diskUsedGB} GB</td><td>${diskFreeGB} GB</td><td>${diskPct}%</td></tr>`;
-
-      const gpusRows = Array.isArray(graphics.controllers) && graphics.controllers.length > 0
-        ? graphics.controllers.map((g, idx) => `
-            <tr>
-              <td><strong>GPU #${idx + 1}: ${g.model || 'Adaptador Gráfico'}</strong></td>
-              <td>${g.vendor || 'OEM'}</td>
-              <td>${g.vram ? g.vram + ' MB' : 'Compartilhada'}</td>
-              <td class="mono">${g.driverVersion || 'Driver Nativo'}</td>
-            </tr>
-          `).join('')
-        : `<tr><td><strong>Adaptador Gráfico Padrão</strong></td><td>Microsoft / OEM</td><td>Compartilhada</td><td>Nativo</td></tr>`;
-
-      const netRows = Array.isArray(netList) && netList.length > 0
-        ? netList.filter(n => n.ip4 || n.mac).map(n => {
-            const isUp = (n.operstate || '').toLowerCase() === 'up';
-            return `
-              <tr>
-                <td><strong>${n.iface || n.name}</strong></td>
-                <td class="mono">${n.ip4 || 'N/A'}</td>
-                <td class="mono">${n.mac || 'N/A'}</td>
-                <td>${n.speed && n.speed > 0 ? n.speed + ' Mbps' : 'Auto'}</td>
-                <td><span class="${isUp ? 'pill-ok' : 'pill-warn'}">${isUp ? 'CONECTADO' : (n.operstate || 'INATIVO').toUpperCase()}</span></td>
-              </tr>
-            `;
-          }).join('')
-        : `<tr><td colspan="5">Adaptador de Rede Conectado</td></tr>`;
-
-      const aiDiagnosticRows = aiCorruptions.length > 0
-        ? aiCorruptions.map(c => {
-            const isCrit = c.severity === 'critical';
-            return `
-              <tr>
-                <td><span class="${isCrit ? 'pill-crit' : 'pill-warn'}">${isCrit ? 'CRÍTICO' : 'ATENÇÃO'}</span></td>
-                <td><strong>${c.category}</strong></td>
-                <td>
-                  <div style="font-weight:700; color:#0f172a; margin-bottom:2px;">${c.title}</div>
-                  <div style="color:#475569; font-size:10px;">${c.diagnosis}</div>
-                </td>
-                <td style="color:#1e3a8a; font-weight:600; font-size:10px;">${c.prevention}</td>
-              </tr>
-            `;
-          }).join('')
-        : `
-          <tr>
-            <td><span class="pill-ok">NORMAL</span></td>
-            <td><strong>Integridade Geral</strong></td>
-            <td>Nenhuma assinatura de corrupção encontrada nos logs System, Application ou CBS.log.</td>
-            <td style="color:#059669; font-weight:600;">Manter rotina preventiva padrão.</td>
-          </tr>
-        `;
-
-      const recommendedCmdsHtml = aiRecommendedCommands.length > 0
-        ? `
-          <div style="margin-top: 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 12px;">
-            <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; color: #1e293b; margin-bottom: 5px;">
-              🛠️ Comandos Preventivos Recomendados para Execução Técnica:
-            </div>
-            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;">
-              ${aiRecommendedCommands.map(r => `
-                <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:6px; padding:5px 8px;">
-                  <div style="font-weight:700; font-size:10px; color:#0f172a;">${r.title}</div>
-                  <div class="mono" style="color:#4f46e5; font-weight:700; font-size:10px; margin:1px 0;">&gt; ${r.cmd}</div>
-                  <div style="font-size:9.5px; color:#64748b;">${r.reason}</div>
-                </div>
-              `).join('')}
-            </div>
-          </div>
-        `
-        : '';
-
-      const spoolerOk = !diagData?.spoolerStopped;
-      const dirtyBitOk = !diagData?.isVolumeDirty;
-      const cbsOk = !diagData?.hasCbsCorruption;
-
-      htmlReport = `
-        <!DOCTYPE html>
-        <html lang="pt-BR">
-        <head>
-          <meta charset="utf-8">
-          <title>Dossiê Técnico do Sistema - ThunderTools</title>
-          <style>
-            @page { margin: 10mm 12mm; size: A4; }
-            * { box-sizing: border-box; }
-            body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #0f172a; background: #ffffff; margin: 0; padding: 0; font-size: 10px; line-height: 1.35; }
-            .tech-page-wrap { min-height: 274mm; display: flex; flex-direction: column; justify-content: space-between; }
-            
-            /* Cabeçalho Técnico Escuro */
-            .header-bar { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #ffffff; padding: 12px 16px; border-radius: 10px; margin-bottom: 9px; display: flex; justify-content: space-between; align-items: center; }
-            .badge-env { display: inline-block; background: #4f46e5; color: #ffffff; font-size: 8.5px; font-weight: 800; padding: 2px 8px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 3px; }
-            .tech-title { font-size: 17px; font-weight: 800; color: #ffffff; margin: 0 0 2px 0; letter-spacing: -0.2px; }
-            .tech-sub { font-size: 10px; color: #94a3b8; }
-            .tech-meta { background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; padding: 6px 11px; text-align: right; font-size: 9.5px; color: #e2e8f0; line-height: 1.42; }
-
-            /* Faixa de KPIs Rápidos no Topo */
-            .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 9px; }
-            .kpi-card { background: #f8fafc; border: 1px solid #cbd5e1; border-top: 3px solid #4f46e5; border-radius: 8px; padding: 6px 10px; }
-            .kpi-label { font-size: 8.5px; font-weight: 800; text-transform: uppercase; color: #64748b; letter-spacing: 0.4px; margin-bottom: 2px; }
-            .kpi-val { font-size: 11.5px; font-weight: 800; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-            .kpi-sub { font-size: 9px; color: #475569; margin-top: 1px; }
-
-            /* Categorias em Cards Limpos */
-            .cat-section { border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; margin-bottom: 9px; background: #ffffff; }
-            .cat-header { background: #f1f5f9; border-bottom: 1px solid #cbd5e1; padding: 5px 11px; display: flex; justify-content: space-between; align-items: center; }
-            .cat-title-wrap { display: flex; align-items: center; gap: 7px; }
-            .cat-num { background: #1e293b; color: #ffffff; font-size: 9px; font-weight: 800; padding: 1.5px 6px; border-radius: 4px; }
-            .cat-title { font-size: 10.5px; font-weight: 800; text-transform: uppercase; color: #0f172a; letter-spacing: 0.4px; }
-            .cat-tag { font-size: 9px; font-weight: 700; color: #475569; }
-            .cat-body { padding: 6px 9px; }
-
-            /* Grid 2 Colunas para Categorias Curtas */
-            .cat-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 9px; page-break-inside: avoid; }
-            .cat-grid-2 .cat-section { margin-bottom: 0; }
-
-            /* Tabelas */
-            table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
-            tr { page-break-inside: avoid; }
-            th, td { padding: 4px 6px; text-align: left; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
-            tr:last-child th, tr:last-child td { border-bottom: none; }
-            th { background: #f8fafc; color: #334155; font-weight: 700; width: 34%; }
-            .data-table th { width: auto; background: #f8fafc; color: #334155; font-size: 9px; text-transform: uppercase; letter-spacing: 0.3px; border-bottom: 1.5px solid #cbd5e1; }
-            .mono { font-family: 'Consolas', 'Courier New', monospace; font-size: 9.5px; }
-
-            /* Status Pills */
-            .pill-ok { display: inline-block; background: #dcfce7; color: #15803d; border: 1px solid #86efac; font-size: 8.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; }
-            .pill-warn { display: inline-block; background: #fef3c7; color: #b45309; border: 1px solid #fde68a; font-size: 8.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; }
-            .pill-crit { display: inline-block; background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; font-size: 8.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; }
-            .pill-neutral { display: inline-block; background: #e2e8f0; color: #334155; font-size: 8.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; }
-
-            .sub-label { font-size: 9px; font-weight: 800; text-transform: uppercase; color: #475569; margin: 5px 0 3px 0; letter-spacing: 0.3px; }
-            .footer { margin-top: 8px; border-top: 1.5px solid #cbd5e1; padding-top: 6px; font-size: 9px; color: #64748b; display: flex; justify-content: space-between; align-items: center; }
-          </style>
-        </head>
-        <body>
-          <div class="tech-page-wrap">
-            <div>
-              <!-- CABEÇALHO -->
-              <div class="header-bar">
-                <div>
-                  <span class="badge-env">DOSSIÊ TÉCNICO DE HARDWARE, SO & INTEGRIDADE</span>
-                  <div class="tech-title">ThunderTools • Auditoria Técnica por Categoria</div>
-                  <div class="tech-sub">Mapeamento Físico, Partições, Rede & Diagnóstico Preventivo IA • <strong>Thunder</strong></div>
-                </div>
-                <div class="tech-meta">
-                  <strong>Emissão:</strong> ${new Date().toLocaleString('pt-BR')}<br>
-                  <strong>Hostname:</strong> ${osInfo.hostname || os.hostname()} • <strong>Protocolo:</strong> ${protocol}<br>
-                  <strong>Uptime:</strong> ${Math.floor(os.uptime() / 3600)}h ${Math.floor((os.uptime() % 3600) / 60)}min ativos
-                </div>
-              </div>
-
-              <!-- RESUMO RÁPIDO (4 KPIs) -->
-              <div class="kpi-strip">
-                <div class="kpi-card" style="border-top-color: #6366f1;">
-                  <div class="kpi-label">Processador Principal</div>
-                  <div class="kpi-val">${cpu.brand || 'CPU x64'}</div>
-                  <div class="kpi-sub">${cpu.cores || os.cpus().length} Threads @ ${cpu.speed || '2.0'} GHz</div>
-                </div>
-                <div class="kpi-card" style="border-top-color: ${ramPct > 85 ? '#dc2626' : '#0284c7'};">
-                  <div class="kpi-label">Memória Física (RAM)</div>
-                  <div class="kpi-val">${ramTotalGB} GB (${ramPct}% em uso)</div>
-                  <div class="kpi-sub">${ramFreeGB} GB disponíveis agora</div>
-                </div>
-                <div class="kpi-card" style="border-top-color: ${diskPct > 85 ? '#dc2626' : '#059669'};">
-                  <div class="kpi-label">Partição do Sistema (C:)</div>
-                  <div class="kpi-val">${diskFreeGB} GB Livres (${diskPct}%)</div>
-                  <div class="kpi-sub">Capacidade Total: ${diskTotalGB} GB</div>
-                </div>
-                <div class="kpi-card" style="border-top-color: ${aiCorruptions.length > 0 ? '#d97706' : '#059669'};">
-                  <div class="kpi-label">Diagnóstico de Logs (IA)</div>
-                  <div class="kpi-val">${aiCorruptions.length > 0 ? `${aiCorruptions.length} Alerta(s) Ativo(s)` : '100% Íntegro'}</div>
-                  <div class="kpi-sub">${pendingIssues.length} eventos nas últimas 48h</div>
-                </div>
-              </div>
-
-              <!-- CATEGORIAS 1 E 2 LADO A LADO: SISTEMA/BIOS + PROCESSADOR/GPU -->
-              <div class="cat-grid-2">
-                <div class="cat-section">
-                  <div class="cat-header">
-                    <div class="cat-title-wrap">
-                      <span class="cat-num">CAT 01</span>
-                      <span class="cat-title">Plataforma, Placa-Mãe & BIOS</span>
-                    </div>
-                    <span class="cat-tag">${osInfo.arch || 'x64'}</span>
-                  </div>
-                  <div class="cat-body">
-                    <table>
-                      <tr><th>Fabricante / Modelo</th><td><strong>${system.manufacturer || 'OEM'}</strong> ${system.model || 'Desktop'}</td></tr>
-                      <tr><th>Serial / UUID</th><td class="mono">${system.serial || 'N/A'}</td></tr>
-                      <tr><th>BIOS / UEFI</th><td>${bios.vendor || 'OEM'} ${bios.version || ''} (${bios.releaseDate || 'N/A'})</td></tr>
-                      <tr><th>Sistema Operacional</th><td><strong>${osInfo.distro || 'Windows'}</strong> (Build ${osInfo.build || 'N/A'})</td></tr>
-                      <tr><th>Diretório Raiz</th><td class="mono">${process.env.SystemRoot || 'C:\\Windows'}</td></tr>
-                    </table>
-                  </div>
-                </div>
-
-                <div class="cat-section">
-                  <div class="cat-header">
-                    <div class="cat-title-wrap">
-                      <span class="cat-num">CAT 02</span>
-                      <span class="cat-title">Processador (CPU) & Vídeo (GPU)</span>
-                    </div>
-                    <span class="cat-tag">Processamento</span>
-                  </div>
-                  <div class="cat-body">
-                    <table>
-                      <tr><th>Modelo da CPU</th><td><strong>${cpu.manufacturer || ''} ${cpu.brand || 'Processador'}</strong></td></tr>
-                      <tr><th>Núcleos & Clock</th><td>${cpu.physicalCores || cpu.cores || 'N/A'} Físicos / ${cpu.cores || os.cpus().length} Lógicos @ ${cpu.speed || '2.0'} GHz</td></tr>
-                      <tr><th>Identificador Físico</th><td class="mono">Family ${cpu.family || '-'} Model ${cpu.model || '-'} Stepping ${cpu.stepping || '-'}</td></tr>
-                      <tr><th>Placa de Vídeo (GPU)</th><td>${Array.isArray(graphics.controllers) && graphics.controllers[0] ? `<strong>${graphics.controllers[0].model}</strong> (${graphics.controllers[0].vram ? graphics.controllers[0].vram + ' MB' : 'Integrada'})` : 'Vídeo Integrado'}</td></tr>
-                      <tr><th>Driver de Vídeo</th><td class="mono">${Array.isArray(graphics.controllers) && graphics.controllers[0] && graphics.controllers[0].driverVersion ? graphics.controllers[0].driverVersion : 'Driver Padrão WDDM'}</td></tr>
-                    </table>
-                  </div>
-                </div>
-              </div>
-
-              <!-- CATEGORIA 3: MEMÓRIA RAM E SLOTS -->
-              <div class="cat-section">
-                <div class="cat-header">
-                  <div class="cat-title-wrap">
-                    <span class="cat-num">CAT 03</span>
-                    <span class="cat-title">Memória RAM Física, Slots & Paginação Virtual</span>
-                  </div>
-                  <span class="cat-tag">Total: ${ramTotalGB} GB • Em uso: ${ramUsedGB} GB (${ramPct}%) • Livre: ${ramFreeGB} GB</span>
-                </div>
-                <div class="cat-body">
-                  <table class="data-table">
-                    <thead>
-                      <tr><th>Slot / Banco</th><th>Capacidade</th><th>Tecnologia</th><th>Frequência</th><th>Fabricante / Part Number</th></tr>
-                    </thead>
-                    <tbody>
-                      ${ramModulesRows}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <!-- CATEGORIA 4: ARMAZENAMENTO FÍSICO E PARTIÇÕES -->
-              <div class="cat-section">
-                <div class="cat-header">
-                  <div class="cat-title-wrap">
-                    <span class="cat-num">CAT 04</span>
-                    <span class="cat-title">Armazenamento Físico (SSD/HDD) & Volumes Montados</span>
-                  </div>
-                  <span class="cat-tag">${Array.isArray(diskLayout) ? diskLayout.length : 1} Disco(s) Físico(s) • ${Array.isArray(fsSize) ? fsSize.length : 1} Partição(ões)</span>
-                </div>
-                <div class="cat-body">
-                  <div class="sub-label" style="margin-top:0;">• Unidades Físicas Instaladas:</div>
-                  <table class="data-table" style="margin-bottom: 5px;">
-                    <thead>
-                      <tr><th>Modelo do Disco</th><th>Tipo</th><th>Interface</th><th>Capacidade Real</th><th>Número de Série (S/N)</th></tr>
-                    </thead>
-                    <tbody>
-                      ${disksRows}
-                    </tbody>
-                  </table>
-
-                  <div class="sub-label">• Partições Lógicas & Taxa de Ocupação:</div>
-                  <table class="data-table">
-                    <thead>
-                      <tr><th>Unidade</th><th>Sistema de Arquivos</th><th>Tamanho Total</th><th>Espaço Usado</th><th>Espaço Livre</th><th>Taxa de Ocupação</th></tr>
-                    </thead>
-                    <tbody>
-                      ${fsRows}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <!-- CATEGORIA 5: INTERFACES DE REDE -->
-              <div class="cat-section">
-                <div class="cat-header">
-                  <div class="cat-title-wrap">
-                    <span class="cat-num">CAT 05</span>
-                    <span class="cat-title">Interfaces de Rede & Conectividade</span>
-                  </div>
-                  <span class="cat-tag">IPv4 / MAC Address</span>
-                </div>
-                <div class="cat-body">
-                  <table class="data-table">
-                    <thead>
-                      <tr><th>Adaptador</th><th>Endereço IPv4</th><th>Endereço Físico (MAC)</th><th>Velocidade Link</th><th>Status</th></tr>
-                    </thead>
-                    <tbody>
-                      ${netRows}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <!-- CATEGORIA 6: AUDITORIA DE INTEGRIDADE, LOGS E DIAGNÓSTICO PREVENTIVO IA -->
-              <div class="cat-section" style="border-color: #818cf8; margin-bottom: 0;">
-                <div class="cat-header" style="background: #eef2ff; border-bottom-color: #c7d2fe;">
-                  <div class="cat-title-wrap">
-                    <span class="cat-num" style="background: #4338ca;">CAT 06</span>
-                    <span class="cat-title" style="color: #1e1b4b;">Auditoria de Serviços, Logs do Windows & Diagnóstico Preventivo (IA)</span>
-                  </div>
-                  <span class="cat-tag" style="color: #4338ca;">System • Application • CBS.log • NTFS</span>
-                </div>
-                <div class="cat-body">
-                  <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 6px;">
-                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:4px 8px; display:flex; justify-content:space-between; align-items:center;">
-                      <span style="font-weight:700; font-size:9px;">Spooler Impressão</span>
-                      <span class="${spoolerOk ? 'pill-ok' : 'pill-warn'}">${spoolerOk ? 'ATIVO' : 'PARADO'}</span>
-                    </div>
-                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:4px 8px; display:flex; justify-content:space-between; align-items:center;">
-                      <span style="font-weight:700; font-size:9px;">Estrutura NTFS (C:)</span>
-                      <span class="${dirtyBitOk ? 'pill-ok' : 'pill-crit'}">${dirtyBitOk ? 'ÍNTEGRA' : 'VOLUME SUJO'}</span>
-                    </div>
-                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:4px 8px; display:flex; justify-content:space-between; align-items:center;">
-                      <span style="font-weight:700; font-size:9px;">Repositório CBS</span>
-                      <span class="${cbsOk ? 'pill-ok' : 'pill-crit'}">${cbsOk ? 'ÍNTEGRO' : 'ALERTA CBS'}</span>
-                    </div>
-                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:4px 8px; display:flex; justify-content:space-between; align-items:center;">
-                      <span style="font-weight:700; font-size:9px;">Eventos Críticos (48h)</span>
-                      <span class="${pendingIssues.length === 0 ? 'pill-ok' : 'pill-warn'}">${pendingIssues.length} REGISTRO(S)</span>
-                    </div>
-                  </div>
-
-                  <table class="data-table">
-                    <thead>
-                      <tr><th style="width:72px;">Severidade</th><th style="width:125px;">Categoria</th><th>Diagnóstico Detectado nos Logs</th><th style="width:205px;">Ação Preventiva Recomendada</th></tr>
-                    </thead>
-                    <tbody>
-                      ${aiDiagnosticRows}
-                    </tbody>
-                  </table>
-
-                  ${recommendedCmdsHtml}
-                </div>
-              </div>
-            </div>
-
-            <div class="footer">
-              <span>Dossiê Técnico estruturado por categorias • <strong>ThunderTools v${escHtml(appVer)}</strong></span>
-              <span>Thunder • <strong>ThunderTools</strong></span>
-            </div>
-          </div>
-        </body>
-        </html>
-      `;
+      htmlReport = reportModule.buildTechnicalDossierHtmlReport(hwData, diagData, reportOptions);
     }
 
     const tempHtmlPath = path.join(os.tmpdir(), `thundertools-pdf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.html`);
@@ -4025,11 +3345,18 @@ ipcMain.handle('export-system-report-pdf', async (_, reportType = 'technical', e
     });
 
     try {
-      await withTimeout(printWin.loadFile(tempHtmlPath), 8000, null);
+      await withTimeout(printWin.loadFile(tempHtmlPath), 6000, null);
+      await withTimeout(
+        printWin.webContents.executeJavaScript('document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true'),
+        1500,
+        true
+      ).catch(() => {});
       const pdfBuffer = await withTimeout(
         printWin.webContents.printToPDF({
           pageSize: 'A4',
-          printBackground: true
+          printBackground: true,
+          preferCSSPageSize: true,
+          margins: { top: 0, bottom: 0, left: 0, right: 0 }
         }),
         10000,
         null
@@ -4854,5 +4181,107 @@ ipcMain.handle('run-speed-test', async (event) => {
   } catch (error) {
     if (isSpeedTestCancelled) return { cancelled: true };
     return { success: false, error: error.message };
+  }
+});
+
+// ════════════════════════════════════════════════════════════════════════════════
+// AUTO-ATUALIZAÇÃO INCREMENTAL POR PATCH (app.asar.gz ~1 MB)
+// ════════════════════════════════════════════════════════════════════════════════
+
+ipcMain.handle('check-app-update', async (_, force = false) => {
+  try {
+    const updater = getAutoUpdater();
+    const res = await updater.checkForAppUpdate({ force: Boolean(force) });
+    if (res && res.success) {
+      lastVerifiedUpdateCheck = res;
+    }
+    if (!res) return { success: false, error: 'Falha ao verificar atualizações.' };
+    // Não envia metadados internos desnecessários além do que a UI usa
+    const { manifest, ...publicInfo } = res;
+    return publicInfo;
+  } catch (err) {
+    writeAppLog(`[AutoUpdater] Erro na verificação: ${err.message}`);
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('install-app-update', async (event) => {
+  try {
+    const updater = getAutoUpdater();
+    const check = (lastVerifiedUpdateCheck && lastVerifiedUpdateCheck.manifest)
+      ? lastVerifiedUpdateCheck
+      : await updater.checkForAppUpdate({ force: true });
+
+    if (!check || !check.success) {
+      return { success: false, error: check?.error || 'Não foi possível validar o manifesto de atualização.' };
+    }
+    lastVerifiedUpdateCheck = check;
+
+    if (!check.hasUpdate) {
+      return { success: false, error: 'O ThunderTools já está na versão mais recente.' };
+    }
+    if (!check.canApplyPatch) {
+      const reason = check.needsAdminForPatch
+        ? 'Execute o ThunderTools como Administrador para aplicar o patch na pasta de instalação.'
+        : (check.installMode === 'portable'
+          ? 'A versão portátil exige baixar o novo executável portátil.'
+          : (check.installMode === 'dev'
+            ? 'Patches automáticos ficam desativados em modo desenvolvimento (npm start).'
+            : 'Esta atualização requer o instalador completo do ThunderTools.'));
+      return { success: false, error: reason };
+    }
+
+    const sendProgress = (payload) => {
+      try {
+        if (event && event.sender && !event.sender.isDestroyed()) {
+          event.sender.send('app-update-progress', payload);
+        }
+      } catch (_) {}
+    };
+
+    const stage = await updater.downloadAndStagePatch(check.manifest, sendProgress);
+    if (!stage || !stage.success) {
+      return stage || { success: false, error: 'Falha ao preparar o pacote de atualização.' };
+    }
+
+    sendProgress({ stage: 'applying', percent: 100, message: `Aplicando v${stage.targetVersion} e reiniciando...` });
+
+    const applyRes = updater.applyStagedPatchAndRestart({
+      stagedAsarPath: stage.stagedAsarPath,
+      workDir: stage.workDir,
+      onBeforeQuit: () => app.quit(),
+      logFn: writeAppLog
+    });
+
+    if (!applyRes || !applyRes.success) {
+      try { if (stage.workDir) fs.rmSync(stage.workDir, { recursive: true, force: true }); } catch (_) {}
+      return applyRes || { success: false, error: 'Não foi possível iniciar a aplicação do patch.' };
+    }
+
+    return { success: true, targetVersion: stage.targetVersion, restarting: true };
+  } catch (err) {
+    writeAppLog(`[AutoUpdater] Erro ao aplicar atualização: ${err.message}`);
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('cancel-app-update', async () => {
+  try {
+    return { cancelled: getAutoUpdater().cancelPatchDownload() };
+  } catch (_) {
+    return { cancelled: false };
+  }
+});
+
+ipcMain.handle('open-external-update-url', async (_, url) => {
+  try {
+    const updater = getAutoUpdater();
+    if (!updater.isAllowedUpdateUrl(url)) {
+      return { success: false, error: 'URL de download fora dos domínios oficiais autorizados.' };
+    }
+    await shell.openExternal(url);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
   }
 });

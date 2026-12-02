@@ -35,7 +35,7 @@ foreach ($artifactsCfg as $key => $meta) {
 echo json_encode([
     'ok' => true,
     'engine' => $stats['engine'],
-    'version' => (string)($release['version'] ?? '2.0.5'),
+    'version' => (string)($release['version'] ?? '2.1.0'),
     'releaseDate' => (string)($release['release_date'] ?? ''),
     'total' => $total,
     'artifacts' => $artifactsOut,
