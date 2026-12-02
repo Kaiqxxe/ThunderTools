@@ -802,6 +802,18 @@ export function initAiDiagnosticsTab(ctx = {}) {
         return;
       }
 
+      const resIsOutOfScope = res.diagnosis && (
+        res.diagnosis.statusGeral === 'FORA_ESCOPO'
+        || res.diagnosis.categoriaProblema === 'fora_escopo'
+        || res.diagnosis.tipoResposta === 'fora_escopo'
+      );
+
+      if (resIsOutOfScope) {
+        updateEngineCardIdle();
+        renderAiDashboard(res);
+        return;
+      }
+
       if (res.aiMeta) {
         sessionStats.requests += 1;
         sessionStats.totalTokens += Number(res.aiMeta.tokenUsage?.totalTokens || 0);
@@ -935,8 +947,43 @@ export function initAiDiagnosticsTab(ctx = {}) {
       'SAUDÁVEL': { cls: 'sev-healthy', icon: 'check-circle-2', label: 'SAUDÁVEL' },
       'FORA_ESCOPO': { cls: 'sev-scope', icon: 'compass', label: 'FORA DE ESCOPO' }
     };
-    const isOutOfScope = diag.statusGeral === 'FORA_ESCOPO' || diag.categoriaProblema === 'fora_escopo';
-    const isDirectQuery = !isOutOfScope && (diag.tipoResposta === 'consulta_direta' || diag.statusGeral === 'CONSULTA');
+    const isOutOfScope = diag.statusGeral === 'FORA_ESCOPO' || diag.categoriaProblema === 'fora_escopo' || diag.tipoResposta === 'fora_escopo';
+    if (isOutOfScope) {
+      dashboardContainer.innerHTML = `
+        <div class="ai-out-of-scope-card" role="status" aria-live="polite">
+          <div class="ai-oos-icon-wrap">
+            <i data-lucide="shield-ban" style="width:22px;height:22px"></i>
+          </div>
+          <div class="ai-oos-content">
+            <div class="ai-oos-title">Não posso responder sobre este assunto</div>
+            <p class="ai-oos-text">
+              A <strong>Thunder IA</strong> foi treinada exclusivamente para responder perguntas sobre o sistema Windows, hardware e manutenções do computador no ThunderTools.
+            </p>
+          </div>
+          <button type="button" class="ai-meta-btn" id="btn-ai-clear-and-new" title="Limpar e fazer outra pergunta">
+            <i data-lucide="x" style="width:13px;height:13px"></i>
+            <span>Limpar</span>
+          </button>
+        </div>
+      `;
+      createLucideIcons(dashboardContainer);
+      const clearOosBtn = dashboardContainer.querySelector('#btn-ai-clear-and-new');
+      if (clearOosBtn) {
+        clearOosBtn.addEventListener('click', () => {
+          dashboardContainer.style.display = 'none';
+          dashboardContainer.innerHTML = '';
+          if (emptyStateCard) emptyStateCard.style.display = 'block';
+          if (customLogInput) {
+            customLogInput.value = '';
+            customLogInput.focus();
+          }
+          lastRunParams = null;
+        });
+      }
+      return;
+    }
+
+    const isDirectQuery = diag.tipoResposta === 'consulta_direta' || diag.statusGeral === 'CONSULTA';
     const currentSev = statusMap[isDirectQuery ? 'CONSULTA' : diag.statusGeral] || statusMap['MODERADO'];
 
     const comandos = Array.isArray(diag.comandosSugeridos) ? diag.comandosSugeridos : [];

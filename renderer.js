@@ -5060,7 +5060,7 @@ function showAppUpdateModal(initialInfo) {
   const renderContent = () => {
     const hasUpdate = Boolean(info && info.success && info.hasUpdate);
     const hasError = Boolean(info && info.success === false);
-    const curVer = escapeHtml(info?.currentVersion || '2.1.0');
+    const curVer = escapeHtml(info?.currentVersion || '2.1.1');
     const latVer = escapeHtml(info?.latestVersion || curVer);
     const notes = Array.isArray(info?.notes) && info.notes.length
       ? info.notes
@@ -5183,7 +5183,7 @@ function showAppUpdateModal(initialInfo) {
       try {
         info = await window.api.checkAppUpdate(true);
       } catch (err) {
-        info = { success: false, currentVersion: info?.currentVersion || '2.1.0', error: err.message };
+        info = { success: false, currentVersion: info?.currentVersion || '2.1.1', error: err.message };
       }
       renderContent();
     });
@@ -5310,7 +5310,7 @@ function initAppUpdateController() {
       updateButtonVisual(fresh);
       showAppUpdateModal(fresh);
     } catch (err) {
-      showAppUpdateModal({ success: false, currentVersion: cachedInfo?.currentVersion || '2.1.0', error: err.message });
+      showAppUpdateModal({ success: false, currentVersion: cachedInfo?.currentVersion || '2.1.1', error: err.message });
     } finally {
       btn.disabled = false;
     }

@@ -10625,6 +10625,70 @@ body[data-theme="light"] .update-modal-progress {
   transition: width 0.2s ease;
 }
 
+/* ── Thunder IA: Card Único de Recusa (Fora de Escopo) ── */
+.ai-out-of-scope-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 22px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(24, 28, 48, 0.92), rgba(15, 19, 34, 0.92));
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+.ai-oos-icon-wrap {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ai-oos-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-oos-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #f8fafc;
+  margin-bottom: 4px;
+}
+
+.ai-oos-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #cbd5e1;
+  margin: 0;
+}
+
+body[data-theme="light"] .ai-out-of-scope-card {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+body[data-theme="light"] .ai-oos-icon-wrap {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #b45309;
+}
+
+body[data-theme="light"] .ai-oos-title {
+  color: #0f172a;
+}
+
+body[data-theme="light"] .ai-oos-text {
+  color: #475569;
+}
+
 
 
 

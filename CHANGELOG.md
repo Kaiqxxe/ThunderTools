@@ -1,5 +1,12 @@
 # ThunderTools — Changelog
 
+## v2.1.1 — Blindagem de Escopo da Thunder IA (Patch Leve)
+
+- **Escopo Estrito de Sistema e Manutenção:** Treinamento reforçado da Thunder IA com proteção anti-jailbreak e pré-filtro determinístico local para responder exclusivamente sobre o sistema Windows, hardware e manutenções do computador.
+- **Card Limpo de Recusa:** Perguntas fora de contexto agora exibem apenas um único card objetivo informando que a IA não pode responder sobre o assunto, sem cards secundários nem poluição no histórico de manutenção.
+
+---
+
 ## v2.1.0 — Novo Padrão Editorial de PDFs & Auto-Atualização Rápida (~1 MB)
 
 - **Auto-Atualização Incremental por Patch (`app.asar.gz` ~1,1 MB):** A partir da v2.1.0, novas atualizações chegam direto dentro do ThunderTools sem precisar baixar o instalador completo nem reinstalar — com dupla verificação criptográfica SHA-256, validação estrutural do pacote ASAR, backup `.bak` e rollback automático em caso de falha.

@@ -1056,7 +1056,7 @@ function buildServiceOrderHtmlReport(hwData = {}, diagData = {}, extraData = {})
   const rawProtocol = String(extraData.protocol || `TT-${dateNum}-${randNum}`).trim();
   const protocol = rawProtocol.toUpperCase().startsWith('OS Nº') ? rawProtocol : `OS Nº ${rawProtocol}`;
 
-  const appVersion = String(extraData.appVersion || '2.1.0').trim();
+  const appVersion = String(extraData.appVersion || '2.1.1').trim();
   const clientName = String(extraData.clientName || '').trim();
   const techName = String(extraData.techName || '').trim();
   const serviceType = String(extraData.serviceType || 'Manutenção Preventiva').trim();
@@ -1522,7 +1522,7 @@ function buildSimplifiedHealthHtmlReport(hwData = {}, diagData = {}, extraData =
   const now = new Date();
   const dateStr = formatDateBr(now);
   const timeStr = now.toLocaleTimeString('pt-BR');
-  const appVersion = String(extraData.appVersion || '2.1.0').trim();
+  const appVersion = String(extraData.appVersion || '2.1.1').trim();
   const techName = String(extraData.techName || '').trim();
   const protocol = String(extraData.protocol || ('TT-' + Math.random().toString(36).substring(2, 8).toUpperCase()));
 
@@ -1829,7 +1829,7 @@ function buildTechnicalDossierHtmlReport(hwData = {}, diagData = {}, extraData =
   const now = new Date();
   const dateStr = formatDateBr(now);
   const timeStr = now.toLocaleTimeString('pt-BR');
-  const appVersion = String(extraData.appVersion || '2.1.0').trim();
+  const appVersion = String(extraData.appVersion || '2.1.1').trim();
   const techName = String(extraData.techName || '').trim();
   const protocol = String(extraData.protocol || ('TT-' + Math.random().toString(36).substring(2, 8).toUpperCase()));
 
