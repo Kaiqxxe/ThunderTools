@@ -4254,7 +4254,7 @@ ipcMain.handle('install-app-update', async (event) => {
     });
 
     if (!applyRes || !applyRes.success) {
-      try { if (stage.workDir) fs.rmSync(stage.workDir, { recursive: true, force: true }); } catch (_) {}
+      if (stage.workDir) updater.cleanupStagedWorkDir(stage.workDir);
       return applyRes || { success: false, error: 'Não foi possível iniciar a aplicação do patch.' };
     }
 

@@ -15,6 +15,13 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const rawFs = (() => {
+  try {
+    return require('original-fs');
+  } catch (_) {
+    return fs;
+  }
+})();
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
@@ -126,14 +133,14 @@ function getInstallContext() {
 
   const resourcesPath = process.resourcesPath || '';
   const targetAsarPath = resourcesPath ? path.join(resourcesPath, 'app.asar') : '';
-  const hasTargetAsar = Boolean(targetAsarPath && fs.existsSync(targetAsarPath));
+  const hasTargetAsar = Boolean(targetAsarPath && rawFs.existsSync(targetAsarPath));
 
   let canWriteResources = false;
   if (installMode === 'installed' && hasTargetAsar) {
     const probeFile = path.join(resourcesPath, `.tt-update-probe-${process.pid}-${Date.now()}`);
     try {
-      fs.writeFileSync(probeFile, 'ok');
-      fs.unlinkSync(probeFile);
+      rawFs.writeFileSync(probeFile, 'ok');
+      rawFs.unlinkSync(probeFile);
       canWriteResources = true;
     } catch (_) {
       canWriteResources = false;
@@ -156,19 +163,19 @@ function getInstallContext() {
  * Valida estruturalmente um arquivo ASAR (formato Chromium Pickle) e confere o package.json interno.
  */
 function validateAsarFile(asarPath, expectedVersion = '') {
-  if (!asarPath || !fs.existsSync(asarPath)) {
+  if (!asarPath || !rawFs.existsSync(asarPath)) {
     return { valid: false, reason: 'Arquivo app.asar extraído não encontrado.' };
   }
 
-  const stat = fs.statSync(asarPath);
+  const stat = rawFs.statSync(asarPath);
   if (stat.size < 64 || stat.size > MAX_EXTRACTED_BYTES) {
     return { valid: false, reason: `Tamanho do app.asar fora dos limites seguros (${stat.size} bytes).` };
   }
 
-  const fd = fs.openSync(asarPath, 'r');
+  const fd = rawFs.openSync(asarPath, 'r');
   try {
     const prefix = Buffer.alloc(16);
-    if (fs.readSync(fd, prefix, 0, 16, 0) !== 16) {
+    if (rawFs.readSync(fd, prefix, 0, 16, 0) !== 16) {
       return { valid: false, reason: 'Cabeçalho ASAR incompleto.' };
     }
 
@@ -181,7 +188,7 @@ function validateAsarFile(asarPath, expectedVersion = '') {
     }
 
     const headerBuf = Buffer.alloc(jsonByteLen);
-    if (fs.readSync(fd, headerBuf, 0, jsonByteLen, 16) !== jsonByteLen) {
+    if (rawFs.readSync(fd, headerBuf, 0, jsonByteLen, 16) !== jsonByteLen) {
       return { valid: false, reason: 'Falha ao ler índice JSON do ASAR.' };
     }
 
@@ -208,7 +215,7 @@ function validateAsarFile(asarPath, expectedVersion = '') {
     }
 
     const pkgBuf = Buffer.alloc(pkgSize);
-    if (fs.readSync(fd, pkgBuf, 0, pkgSize, pkgOffset) !== pkgSize) {
+    if (rawFs.readSync(fd, pkgBuf, 0, pkgSize, pkgOffset) !== pkgSize) {
       return { valid: false, reason: 'Falha ao ler package.json interno do ASAR.' };
     }
 
@@ -229,7 +236,7 @@ function validateAsarFile(asarPath, expectedVersion = '') {
   } catch (err) {
     return { valid: false, reason: `Erro ao inspecionar ASAR: ${err.message}` };
   } finally {
-    fs.closeSync(fd);
+    rawFs.closeSync(fd);
   }
 }
 
@@ -360,7 +367,8 @@ async function downloadAndStagePatch(manifest, onProgress = null, options = {}) 
 
   const workDir = path.join(os.tmpdir(), `thundertools-update-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   const gzPath = path.join(workDir, 'patch.asar.gz');
-  const asarPath = path.join(workDir, 'app.asar');
+  // Nome sem sufixo ".asar" no staging para blindagem extra contra o hook virtual ASAR do Electron
+  const asarPath = path.join(workDir, 'app.asar.staged');
 
   isDownloadingPatch = true;
   downloadWasCancelledByUser = false;
@@ -370,11 +378,11 @@ async function downloadAndStagePatch(manifest, onProgress = null, options = {}) 
   }, 90000);
 
   const cleanupWorkDir = () => {
-    try { fs.rmSync(workDir, { recursive: true, force: true }); } catch (_) {}
+    try { rawFs.rmSync(workDir, { recursive: true, force: true }); } catch (_) {}
   };
 
   try {
-    fs.mkdirSync(workDir, { recursive: true });
+    rawFs.mkdirSync(workDir, { recursive: true });
     emit({ stage: 'downloading', percent: 2, message: 'Conectando ao servidor oficial de atualização...' });
 
     const httpFetch = options.fetchImpl || getHttpFetch();
@@ -437,7 +445,7 @@ async function downloadAndStagePatch(manifest, onProgress = null, options = {}) 
 
     clearTimeout(timeoutTimer);
     const gzBuffer = Buffer.concat(chunks);
-    fs.writeFileSync(gzPath, gzBuffer);
+    rawFs.writeFileSync(gzPath, gzBuffer);
 
     // 1. Validar SHA-256 do .asar.gz
     emit({ stage: 'verifying', percent: 80, message: 'Validando assinatura criptográfica SHA-256...' });
@@ -471,8 +479,8 @@ async function downloadAndStagePatch(manifest, onProgress = null, options = {}) 
       throw new Error('Integridade SHA-256 do app.asar extraído divergiu do esperado.');
     }
 
-    fs.writeFileSync(asarPath, extractedBuffer);
-    try { fs.unlinkSync(gzPath); } catch (_) {}
+    rawFs.writeFileSync(asarPath, extractedBuffer);
+    try { rawFs.unlinkSync(gzPath); } catch (_) {}
 
     // 4. Validação estrutural do índice ASAR e package.json interno
     emit({ stage: 'validating', percent: 95, message: 'Validando integridade estrutural do novo pacote...' });
@@ -525,35 +533,49 @@ function escapePsSingle(str) {
  * Gera o script PowerShell de substituição atômica com backup + watchdog de rollback.
  */
 function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, backupAsarPath, exePath, workDir, skipRelaunch = false }) {
+  const tempTargetPath = `${targetAsarPath}.new`;
   return [
     "$ErrorActionPreference = 'Stop'",
     `$ParentPid = ${Number(parentPid) || 0}`,
     `$Staged = '${escapePsSingle(stagedAsarPath)}'`,
     `$Target = '${escapePsSingle(targetAsarPath)}'`,
+    `$TempTarget = '${escapePsSingle(tempTargetPath)}'`,
     `$Backup = '${escapePsSingle(backupAsarPath)}'`,
     `$Exe = '${escapePsSingle(exePath)}'`,
     `$WorkDir = '${escapePsSingle(workDir)}'`,
     `$SkipRelaunch = ${skipRelaunch ? '$true' : '$false'}`,
     '',
-    '# 1. Aguardar encerramento completo do processo atual para liberar lock em app.asar',
+    '# 1. Aguardar encerramento completo do processo principal e filhos do mesmo executavel para liberar app.asar',
     'if ($ParentPid -gt 0) {',
     '  for ($w = 0; $w -lt 80; $w++) {',
     '    if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }',
     '    Start-Sleep -Milliseconds 250',
     '  }',
     '}',
-    'Start-Sleep -Milliseconds 450',
+    'if ($Exe) {',
+    '  for ($w = 0; $w -lt 24; $w++) {',
+    '    $stillRunning = Get-Process -ErrorAction SilentlyContinue | Where-Object {',
+    '      try { $_.Path -eq $Exe } catch { $false }',
+    '    }',
+    '    if (-not $stillRunning) { break }',
+    '    Start-Sleep -Milliseconds 250',
+    '  }',
+    '}',
+    'Start-Sleep -Milliseconds 350',
     '',
-    '# 2. Substituicao atomica com backup e retentativas (protecao contra lock temporario de antivirus)',
+    '# 2. Copia no mesmo volume + troca atomica com backup e retentativas (protecao contra lock temporario de antivirus)',
     '$swapped = $false',
-    'for ($attempt = 0; $attempt -lt 12; $attempt++) {',
+    'for ($attempt = 0; $attempt -lt 14; $attempt++) {',
     '  try {',
+    '    if (Test-Path -LiteralPath $TempTarget) { Remove-Item -LiteralPath $TempTarget -Force -ErrorAction SilentlyContinue }',
+    '    Copy-Item -LiteralPath $Staged -Destination $TempTarget -Force',
     '    if (Test-Path -LiteralPath $Backup) { Remove-Item -LiteralPath $Backup -Force -ErrorAction SilentlyContinue }',
     '    if (Test-Path -LiteralPath $Target) { Move-Item -LiteralPath $Target -Destination $Backup -Force }',
-    '    Move-Item -LiteralPath $Staged -Destination $Target -Force',
+    '    Move-Item -LiteralPath $TempTarget -Destination $Target -Force',
     '    $swapped = $true',
     '    break',
     '  } catch {',
+    '    if (Test-Path -LiteralPath $TempTarget) { Remove-Item -LiteralPath $TempTarget -Force -ErrorAction SilentlyContinue }',
     '    if ((-not (Test-Path -LiteralPath $Target)) -and (Test-Path -LiteralPath $Backup)) {',
     '      try { Move-Item -LiteralPath $Backup -Destination $Target -Force -ErrorAction SilentlyContinue } catch {}',
     '    }',
@@ -595,10 +617,10 @@ function applyStagedPatchAndRestart({ stagedAsarPath, workDir, targetAsarPath, e
   const resolvedExe = exePath || process.execPath;
   const resolvedPid = parentPid ?? process.pid;
 
-  if (!stagedAsarPath || !fs.existsSync(stagedAsarPath)) {
+  if (!stagedAsarPath || !rawFs.existsSync(stagedAsarPath)) {
     return { success: false, error: 'Pacote de atualização preparado não localizado.' };
   }
-  if (!resolvedTarget || !fs.existsSync(resolvedTarget)) {
+  if (!resolvedTarget || !rawFs.existsSync(resolvedTarget)) {
     return { success: false, error: 'Instalação alvo (resources/app.asar) não localizada.' };
   }
 
@@ -615,7 +637,7 @@ function applyStagedPatchAndRestart({ stagedAsarPath, workDir, targetAsarPath, e
 
   isApplyingPatch = true;
   try {
-    fs.writeFileSync(scriptPath, '\ufeff' + scriptContent, 'utf8');
+    rawFs.writeFileSync(scriptPath, '\ufeff' + scriptContent, 'utf8');
     const child = spawn(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
@@ -636,7 +658,7 @@ function applyStagedPatchAndRestart({ stagedAsarPath, workDir, targetAsarPath, e
     return { success: true };
   } catch (err) {
     isApplyingPatch = false;
-    try { if (fs.existsSync(scriptPath)) fs.unlinkSync(scriptPath); } catch (_) {}
+    try { if (rawFs.existsSync(scriptPath)) rawFs.unlinkSync(scriptPath); } catch (_) {}
     return { success: false, error: err?.message || 'Falha ao iniciar aplicador da atualização.' };
   }
 }
@@ -649,24 +671,36 @@ function cleanupPostUpdateBackup(logFn = null) {
     const ctx = getInstallContext();
     if (ctx.installMode === 'installed' && ctx.targetAsarPath) {
       const bakPath = `${ctx.targetAsarPath}.bak`;
-      if (fs.existsSync(bakPath)) {
-        fs.unlinkSync(bakPath);
+      if (rawFs.existsSync(bakPath)) {
+        rawFs.unlinkSync(bakPath);
         if (typeof logFn === 'function') {
           logFn(`[AutoUpdater] Boot estável confirmado na v${getCurrentAppVersion()}. Backup app.asar.bak removido.`);
         }
       }
+      const newPath = `${ctx.targetAsarPath}.new`;
+      if (rawFs.existsSync(newPath)) {
+        try { rawFs.unlinkSync(newPath); } catch (_) {}
+      }
     }
     const tmpDir = os.tmpdir();
-    for (const entry of fs.readdirSync(tmpDir)) {
+    for (const entry of rawFs.readdirSync(tmpDir)) {
       if (/^thundertools-update-\d+/.test(entry)) {
         const full = path.join(tmpDir, entry);
         try {
-          const st = fs.statSync(full);
+          const st = rawFs.statSync(full);
           if ((Date.now() - st.mtimeMs) > 60 * 60 * 1000) {
-            fs.rmSync(full, { recursive: true, force: true });
+            rawFs.rmSync(full, { recursive: true, force: true });
           }
         } catch (_) {}
       }
+    }
+  } catch (_) {}
+}
+
+function cleanupStagedWorkDir(workDir) {
+  try {
+    if (workDir && rawFs.existsSync(workDir)) {
+      rawFs.rmSync(workDir, { recursive: true, force: true });
     }
   } catch (_) {}
 }
@@ -683,5 +717,6 @@ module.exports = {
   cancelPatchDownload,
   buildApplyScriptContent,
   applyStagedPatchAndRestart,
-  cleanupPostUpdateBackup
+  cleanupPostUpdateBackup,
+  cleanupStagedWorkDir
 };

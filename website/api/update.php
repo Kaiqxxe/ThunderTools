@@ -16,12 +16,21 @@ $patchCfg = $release['patch'] ?? [];
 $version = (string)($release['version'] ?? '2.1.0');
 $releaseDate = (string)($release['release_date'] ?? '');
 $minElectronMajor = (int)($release['min_electron_major'] ?? $patchCfg['min_electron_major'] ?? 28);
+$minPatchClientVersion = trim((string)($release['min_patch_client_version'] ?? $patchCfg['min_client_version'] ?? '2.1.2'));
+$clientVersionRaw = trim((string)($_GET['v'] ?? ''));
+$clientVersion = ltrim($clientVersionRaw, 'vV');
 $notes = is_array($release['notes'] ?? null) ? array_values($release['notes']) : [];
+
+$clientSupportsPatch = true;
+if ($clientVersion !== '' && $minPatchClientVersion !== '' && preg_match('/^\d+\.\d+\.\d+/', $clientVersion)) {
+    $clientSupportsPatch = version_compare($clientVersion, $minPatchClientVersion, '>=');
+}
 
 $patchUrl = trim((string)($patchCfg['url'] ?? ''));
 $shaGz = strtolower(trim((string)($patchCfg['sha256_gz'] ?? '')));
 $shaAsar = strtolower(trim((string)($patchCfg['sha256_asar'] ?? '')));
-$patchAvailable = !empty($patchCfg['available'])
+$patchAvailable = $clientSupportsPatch
+    && !empty($patchCfg['available'])
     && $patchUrl !== ''
     && preg_match('/^[a-f0-9]{64}$/', $shaGz) === 1
     && preg_match('/^[a-f0-9]{64}$/', $shaAsar) === 1;
