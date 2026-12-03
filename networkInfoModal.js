@@ -609,7 +609,15 @@ export function showNetworkInfoModal(ctx = {}) {
       hostInfo = parsed.hostInfo;
       adapters = parsed.adapters;
       renderUI();
-      addHistoryFn('Info de Rede', 'ipconfig /all', true, 'network');
+      const activeAdps = Array.isArray(adapters) ? adapters.filter(a => a.ipv4 || a.isConnected) : [];
+      const netSummary = activeAdps.length
+        ? `${adapters.length} adaptador(es) inspecionado(s); ativo(s): ${activeAdps.slice(0, 2).map(a => `${a.name} (${a.ipv4 || 'Conectado'})`).join(', ')}`
+        : `${Array.isArray(adapters) ? adapters.length : 0} interface(s) TCP/IP auditada(s) via ipconfig /all.`;
+      addHistoryFn('Info de Rede', 'ipconfig /all', true, 'network', {
+        category: 'Rede',
+        summary: netSummary,
+        status: 'ok'
+      });
     } catch (err) {
       statusPill.textContent = 'Erro';
       viewportFormatted.innerHTML = `

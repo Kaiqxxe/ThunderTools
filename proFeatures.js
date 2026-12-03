@@ -403,17 +403,103 @@ export function showServiceOrderModal(ctx = {}) {
   const existing = document.getElementById('tt-service-order-overlay');
   if (existing) existing.remove();
 
+  const recorder = window.ttReportRecorder || null;
+  const getRecPatch = () => (
+    recorder && typeof recorder.getReportPayloadPatch === 'function'
+      ? recorder.getReportPayloadPatch()
+      : { hasRecordedTests: false, recordedTests: [], recordingMeta: null }
+  );
+
+  const initialRecPatch = getRecPatch();
+  const isRecordingNow = Boolean(recorder && typeof recorder.isRecording === 'function' && recorder.isRecording());
   const history = getHistoryItems();
+  const usingRecorded = initialRecPatch.hasRecordedTests;
+  const activeList = usingRecorded ? initialRecPatch.recordedTests : history;
+
   const pendingAiNotes = localStorage.getItem('thundertools_pending_ai_notes');
   let initialNotes = '';
+  const baseDynamicNotes = usingRecorded && recorder && typeof recorder.buildRecordedSummaryNotes === 'function'
+    ? recorder.buildRecordedSummaryNotes(initialRecPatch.recordedTests, initialRecPatch.recordingMeta)
+    : buildDynamicServiceNotes(history);
+
   if (ctx.prefilledNotes) {
     initialNotes = ctx.prefilledNotes;
   } else if (pendingAiNotes) {
-    initialNotes = `${buildDynamicServiceNotes(history)}\n\n[Diagnóstico de Logs - Thunder IA]:\n${pendingAiNotes}`;
+    initialNotes = `${baseDynamicNotes}\n\n[Diagnóstico de Logs - Thunder IA]:\n${pendingAiNotes}`;
     localStorage.removeItem('thundertools_pending_ai_notes');
   } else {
-    initialNotes = buildDynamicServiceNotes(history);
+    initialNotes = baseDynamicNotes;
   }
+
+  const renderProcedureListHtml = (items, isRecordedSource) => {
+    const titleLabel = isRecordedSource
+      ? `Testes Registrados na Sessão de Bancada (${items.length}):`
+      : `Procedimentos Registrados no Histórico (${items.length}):`;
+    const bodyHtml = items.length
+      ? items.slice(0, 30).map((h, i) => {
+          const st = h.status || (h.success === false ? 'fail' : 'ok');
+          const stColor = st === 'fail' ? '#f87171' : (st === 'warn' ? '#fbbf24' : '#34d399');
+          const stLabel = st === 'fail' ? '✖ Falha' : (st === 'warn' ? '⚠ Alerta' : '✔ Concluído');
+          const catTag = h.category
+            ? `<span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:700;background:rgba(99,102,241,0.16);color:#a5b4fc;margin-right:5px;">${escapeHtml(h.category)}</span>`
+            : '';
+          const summaryHtml = h.summary
+            ? `<div style="font-size:10.5px;color:#94a3b8;margin-top:2px;line-height:1.35;">${escapeHtml(h.summary)}</div>`
+            : '';
+          return `
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; font-size:11.5px; padding:5px 0; border-bottom:1px solid rgba(255,255,255,0.05); color:#cbd5e1;">
+              <div style="min-width:0; flex:1;">
+                <div><strong>#${i + 1}</strong> ${catTag}${escapeHtml(h.title)}</div>
+                ${summaryHtml}
+              </div>
+              <span style="color:${stColor}; font-weight:600; white-space:nowrap; flex-shrink:0;">${stLabel}</span>
+            </div>
+          `;
+        }).join('')
+      : '<div style="font-size:11.5px; color:#64748b;">Nenhum teste capturado ainda. Clique em <strong>Começar a registrar</strong> para gravar cada diagnóstico antes de gerar o laudo.</div>';
+
+    return `
+      <div style="font-size: 11px; font-weight: 700; color: ${isRecordedSource ? '#34d399' : '#a5b4fc'}; margin-bottom: 6px; text-transform: uppercase; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+        <span>${titleLabel}</span>
+        ${isRecordedSource && initialRecPatch.recordingMeta?.durationLabel ? `<span style="font-weight:600; color:#94a3b8; text-transform:none;">Duração: ${escapeHtml(initialRecPatch.recordingMeta.durationLabel)}</span>` : ''}
+      </div>
+      ${bodyHtml}
+    `;
+  };
+
+  const recorderBannerHtml = usingRecorded
+    ? `
+      <div id="so-recorder-banner" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; padding:9px 12px; border-radius:10px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.34); font-size:11.5px; color:#d1fae5;">
+        <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+          <span style="width:8px;height:8px;border-radius:50%;background:${isRecordingNow ? '#ef4444' : '#10b981'};flex-shrink:0;"></span>
+          <span><strong>Sessão Registrada Ativa:</strong> ${initialRecPatch.recordedTests.length} teste(s) auditado(s) com evidências reais serão incluídos no laudo${isRecordingNow ? ' (gravação ainda em andamento)' : ''}.</span>
+        </div>
+        <button type="button" id="btn-open-recorder-from-so" style="background:rgba(16,185,129,0.18); border:1px solid rgba(16,185,129,0.45); color:#a7f3d0; cursor:pointer; font-size:11px; font-weight:700; padding:4px 10px; border-radius:6px; font-family:inherit; display:inline-flex; align-items:center; gap:5px;">
+          <i data-lucide="list-checks" style="width:12px;height:12px"></i> Gerenciar Registro
+        </button>
+      </div>
+    `
+    : (isRecordingNow
+      ? `
+        <div id="so-recorder-banner" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; padding:9px 12px; border-radius:10px; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.34); font-size:11.5px; color:#fecaca;">
+          <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+            <span style="width:8px;height:8px;border-radius:50%;background:#ef4444;flex-shrink:0;"></span>
+            <span><strong>Registrando agora:</strong> Execute qualquer teste ou diagnóstico no app — eles entrarão automaticamente neste laudo com resultado medido.</span>
+          </div>
+          <button type="button" id="btn-open-recorder-from-so" style="background:rgba(239,68,68,0.2); border:1px solid rgba(239,68,68,0.45); color:#fecaca; cursor:pointer; font-size:11px; font-weight:700; padding:4px 10px; border-radius:6px; font-family:inherit; display:inline-flex; align-items:center; gap:5px;">
+            <i data-lucide="disc" style="width:12px;height:12px"></i> Ver Painel
+          </button>
+        </div>
+      `
+      : `
+        <div id="so-recorder-banner" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; padding:9px 12px; border-radius:10px; background:rgba(99,102,241,0.1); border:1px solid rgba(99,102,241,0.28); font-size:11.5px; color:#c7d2fe;">
+          <span><strong>Dica para laudos precisos:</strong> Clique em <em>Começar a registrar</em> antes de rodar os testes para incluir resultados reais e auditados.</span>
+          <button type="button" id="btn-start-rec-from-so" style="background:rgba(239,68,68,0.16); border:1px solid rgba(239,68,68,0.42); color:#fca5a5; cursor:pointer; font-size:11px; font-weight:700; padding:4px 10px; border-radius:6px; font-family:inherit; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;">
+            <i data-lucide="circle-dot" style="width:12px;height:12px"></i> Começar a registrar
+          </button>
+        </div>
+      `);
+
   const overlay = document.createElement('div');
   overlay.id = 'tt-service-order-overlay';
   overlay.className = 'modal-overlay';
@@ -433,67 +519,63 @@ export function showServiceOrderModal(ctx = {}) {
             <div class="details-modal-title" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
               <span>Gerador de Ordem de Serviço & Laudo Técnico</span>
               <div style="display: flex; align-items: center; gap: 8px;">
-                <span class="details-count-pill" id="so-history-count-pill">${history.length} Ação(ões) na Sessão</span>
+                <span class="details-count-pill" id="so-history-count-pill" style="${usingRecorded ? 'background:rgba(16,185,129,0.16);color:#6ee7b7;border:1px solid rgba(16,185,129,0.38);' : ''}">${usingRecorded ? `Sessão Registrada: ${activeList.length} Teste(s)` : `${history.length} Ação(ões) na Sessão`}</span>
                 <button type="button" id="btn-reset-so-session" style="background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.38); color: #fca5a5; cursor: pointer; font-size: 11px; padding: 4px 10px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-family: inherit; transition: all 0.2s ease;" title="Zera os testes da sessão atual para iniciar um novo laudo sem interferência">
                   <i data-lucide="rotate-ccw" style="width:12px;height:12px"></i> Zerar Testes & Novo Laudo
                 </button>
               </div>
             </div>
-            <div class="details-modal-desc">Gera um documento oficial (PDF ou HTML) com resumo de hardware, serviços executados do Histórico e espaço recuperado.</div>
+            <div class="details-modal-desc">Gera um documento oficial (PDF ou HTML) com resumo de hardware, testes registrados com evidências e espaço recuperado.</div>
           </div>
         </div>
       </div>
 
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+      <div style="flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px;">
+      ${recorderBannerHtml}
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px;">
         <div>
           <label style="display:block; font-size:11.5px; color:#94a3b8; margin-bottom:5px; font-weight:600;">Cliente / Empresa:</label>
-          <input id="so-client-name" class="modal-input" style="margin-bottom:0; padding:10px 12px; font-size:13px;" type="text" placeholder="Ex: João Silva / Empresa LTDA" value="" />
+          <input id="so-client-name" class="modal-input" style="margin-bottom:0; padding:9px 12px; font-size:13px;" type="text" placeholder="Ex: João Silva / Empresa LTDA" value="" />
         </div>
         <div>
           <label style="display:block; font-size:11.5px; color:#94a3b8; margin-bottom:5px; font-weight:600;">Técnico Responsável:</label>
-          <input id="so-tech-name" class="modal-input" style="margin-bottom:0; padding:10px 12px; font-size:13px;" type="text" placeholder="Ex: Nome do Técnico / Responsável" value="" />
+          <input id="so-tech-name" class="modal-input" style="margin-bottom:0; padding:9px 12px; font-size:13px;" type="text" placeholder="Ex: Nome do Técnico / Responsável" value="" />
         </div>
       </div>
 
-      <div style="margin-bottom: 12px;">
+      <div style="margin-bottom: 10px;">
         <label style="display:block; font-size:11.5px; color:#94a3b8; margin-bottom:5px; font-weight:600;">Resultado de Armazenamento / Otimização:</label>
-        <input id="so-space-freed" class="modal-input" style="margin-bottom:0; padding:10px 12px; font-size:13px;" type="text" placeholder="Ex: 4.8 GB de temporários removidos + TRIM + Cache DNS limpo" value="Caches temporários limpos, rede otimizada e integridade verificada" />
+        <input id="so-space-freed" class="modal-input" style="margin-bottom:0; padding:9px 12px; font-size:13px;" type="text" placeholder="Ex: 4.8 GB de temporários removidos + TRIM + Cache DNS limpo" value="Caches temporários limpos, rede otimizada e integridade verificada" />
       </div>
 
-      <div style="margin-bottom: 12px;">
+      <div style="margin-bottom: 10px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
           <label style="font-size:11.5px; color:#94a3b8; font-weight:600;">
             Parecer Técnico / Observações da Manutenção:
-            <span style="font-size:10.5px; color:#38bdf8; font-weight:normal; margin-left:4px;">(Preenchido com os testes executados)</span>
+            <span style="font-size:10.5px; color:#38bdf8; font-weight:normal; margin-left:4px;">(${usingRecorded ? 'Preenchido com os testes registrados' : 'Preenchido com os testes executados'})</span>
           </label>
           <button type="button" id="btn-reload-so-notes" style="background:transparent; border:none; color:#a5b4fc; cursor:pointer; font-size:11px; display:flex; align-items:center; gap:4px; padding:0;" title="Restaurar parecer com base nos testes executados">
             <i data-lucide="refresh-cw" style="width:11px;height:11px"></i> Restaurar Testes
           </button>
         </div>
-        <textarea id="so-notes" class="modal-input" rows="5" style="margin-bottom:0; padding:10px 12px; font-size:12px; line-height:1.45; resize:vertical; min-height:105px;">${escapeHtml(initialNotes)}</textarea>
+        <textarea id="so-notes" class="modal-input" rows="4" style="margin-bottom:0; padding:9px 12px; font-size:12px; line-height:1.45; resize:vertical; min-height:82px;">${escapeHtml(initialNotes)}</textarea>
       </div>
 
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
         <label style="display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: #cbd5e1; cursor: pointer; user-select: none;">
           <input type="checkbox" id="so-include-history" checked style="accent-color: #6366f1; width: 14px; height: 14px; cursor: pointer;" />
-          <span>Vincular procedimentos e testes executados a este documento</span>
+          <span>${usingRecorded ? `Vincular os ${activeList.length} teste(s) registrados na sessão de bancada a este documento` : 'Vincular procedimentos e testes executados a este documento'}</span>
         </label>
-        <button type="button" id="btn-clear-only-tests" style="background: transparent; border: none; color: #f87171; font-size: 11px; cursor: pointer; text-decoration: underline; padding: 0;">Limpar histórico de testes</button>
+        <button type="button" id="btn-clear-only-tests" style="background: transparent; border: none; color: #f87171; font-size: 11px; cursor: pointer; text-decoration: underline; padding: 0;">Limpar testes da sessão</button>
       </div>
 
-      <div id="so-history-container" style="background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; max-height: 145px; overflow-y: auto;">
-        <div style="font-size: 11px; font-weight: 700; color: #a5b4fc; margin-bottom: 6px; text-transform: uppercase;">
-          Procedimentos Registrados no Histórico (${history.length}):
-        </div>
-        ${history.length ? history.slice(0, 20).map((h, i) => `
-          <div style="display:flex; justify-content:space-between; font-size:11.5px; padding:4px 0; border-bottom:1px solid rgba(255,255,255,0.04); color:#cbd5e1;">
-            <span><strong>#${i + 1}</strong> ${escapeHtml(h.title)}</span>
-            <span style="color:${h.success !== false ? '#34d399' : '#f87171'}; font-weight:600;">${h.success !== false ? '✔ Concluído' : '⚠ Alerta'}</span>
-          </div>
-        `).join('') : '<div style="font-size:11.5px; color:#64748b;">Nenhum comando no histórico ainda. As especificações de hardware ainda serão incluídas no laudo.</div>'}
+      <div id="so-history-container" style="background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; max-height: 155px; overflow-y: auto;">
+        ${renderProcedureListHtml(activeList, usingRecorded)}
       </div>
 
       <div id="so-status-box" style="display:none; margin-bottom:12px; padding:10px 12px; border-radius:8px; font-size:12px;"></div>
+      </div>
 
       <div class="details-modal-footer" style="padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
         <button type="button" class="modal-btn secondary" id="btn-export-so-html" style="padding: 9px 14px; font-size: 12px; display:flex; align-items:center; gap:6px;">
@@ -513,6 +595,27 @@ export function showServiceOrderModal(ctx = {}) {
   createLucideIcons(overlay);
   bindModalClose(overlay);
 
+  const btnStartRecFromSo = overlay.querySelector('#btn-start-rec-from-so');
+  if (btnStartRecFromSo) {
+    btnStartRecFromSo.addEventListener('click', () => {
+      if (recorder && typeof recorder.startRecording === 'function') {
+        recorder.startRecording({ reset: true });
+      }
+      overlay.remove();
+      toast('success', 'Registro de Testes Iniciado', 'Todos os testes executados a partir de agora serão gravados automaticamente para o laudo.');
+    });
+  }
+
+  const btnOpenRecFromSo = overlay.querySelector('#btn-open-recorder-from-so');
+  if (btnOpenRecFromSo) {
+    btnOpenRecFromSo.addEventListener('click', () => {
+      overlay.remove();
+      if (typeof window.showReportRecorderModal === 'function') {
+        window.showReportRecorderModal();
+      }
+    });
+  }
+
   try {
     const savedTechName = localStorage.getItem('thundertools_tech_name') || '';
     const techInput = overlay.querySelector('#so-tech-name');
@@ -531,12 +634,14 @@ export function showServiceOrderModal(ctx = {}) {
   const reloadNotesBtn = overlay.querySelector('#btn-reload-so-notes');
   if (reloadNotesBtn) {
     reloadNotesBtn.addEventListener('click', () => {
-      const currentHist = getHistoryItems();
-      const updatedNotes = buildDynamicServiceNotes(currentHist);
+      const recNow = getRecPatch();
+      const updatedNotes = recNow.hasRecordedTests && recorder && typeof recorder.buildRecordedSummaryNotes === 'function'
+        ? recorder.buildRecordedSummaryNotes(recNow.recordedTests, recNow.recordingMeta)
+        : buildDynamicServiceNotes(getHistoryItems());
       const notesEl = overlay.querySelector('#so-notes');
       if (notesEl) {
         notesEl.value = updatedNotes;
-        toast('info', 'Parecer Atualizado', 'Parecer preenchido com os testes executados.');
+        toast('info', 'Parecer Atualizado', recNow.hasRecordedTests ? 'Parecer preenchido com os testes registrados na sessão.' : 'Parecer preenchido com os testes executados.');
       }
     });
   }
@@ -544,11 +649,19 @@ export function showServiceOrderModal(ctx = {}) {
   const performResetSession = async (resetFields = true) => {
     localStorage.removeItem('thundertools_history');
     localStorage.removeItem('thundertools_pending_ai_notes');
+    if (recorder && typeof recorder.clearSession === 'function') {
+      recorder.clearSession();
+    }
     if (window.api && typeof window.api.resetSystemMaintenance === 'function') {
       try { await window.api.resetSystemMaintenance(); } catch (_) {}
     }
     const countPill = overlay.querySelector('#so-history-count-pill');
-    if (countPill) countPill.textContent = '0 Ações na Sessão';
+    if (countPill) {
+      countPill.textContent = '0 Ações na Sessão';
+      countPill.removeAttribute('style');
+    }
+    const recBanner = overlay.querySelector('#so-recorder-banner');
+    if (recBanner) recBanner.remove();
     const histBox = overlay.querySelector('#so-history-container');
     if (histBox) {
       histBox.innerHTML = '<div style="font-size:11.5px; color:#34d399; font-weight:600; padding:6px 0;"><i data-lucide="check" style="width:13px;height:13px;display:inline-block;vertical-align:-2px;"></i> Sessão limpa iniciada! Nenhum teste anterior afetará este laudo.</div>';
@@ -564,8 +677,8 @@ export function showServiceOrderModal(ctx = {}) {
       const spaceEl = overlay.querySelector('#so-space-freed');
       if (spaceEl) spaceEl.value = 'Verificado e Otimizado';
     }
-    setStatus('✔ <strong>Sessão Zerada:</strong> Os testes e laudos anteriores foram reiniciados com sucesso para este novo atendimento.', true);
-    toast('success', 'Laudo Reiniciado', 'Testes antigos foram limpos! Pronto para nova verificação independente.');
+    setStatus('✔ <strong>Sessão Zerada:</strong> Os testes registrados e o histórico anterior foram reiniciados com sucesso para este novo atendimento.', true);
+    toast('success', 'Laudo Reiniciado', 'Testes antigos e sessão gravada foram limpos! Pronto para nova verificação.');
   };
 
   const resetBtn = overlay.querySelector('#btn-reset-so-session');
@@ -587,12 +700,15 @@ export function showServiceOrderModal(ctx = {}) {
     try {
       if (techNameVal) localStorage.setItem('thundertools_tech_name', techNameVal);
     } catch (_) {}
+    const recNow = getRecPatch();
     const payload = {
       clientName: overlay.querySelector('#so-client-name').value.trim(),
       techName: techNameVal,
       spaceFreed: overlay.querySelector('#so-space-freed').value.trim(),
       serviceNotes: overlay.querySelector('#so-notes').value.trim(),
-      historyItems: shouldIncludeHist ? getHistoryItems() : []
+      historyItems: shouldIncludeHist ? (recNow.hasRecordedTests ? recNow.recordedTests : getHistoryItems()) : [],
+      recordedTests: shouldIncludeHist && recNow.hasRecordedTests ? recNow.recordedTests : [],
+      recordingMeta: shouldIncludeHist && recNow.hasRecordedTests ? recNow.recordingMeta : null
     };
 
     try {
@@ -635,14 +751,17 @@ export function showServiceOrderModal(ctx = {}) {
       const spaceFreed = overlay.querySelector('#so-space-freed').value.trim() || 'Verificado e Otimizado';
       const serviceNotes = overlay.querySelector('#so-notes').value.trim() || 'Manutenção preventiva profunda, limpeza de arquivos temporários, calibração de rede e auditoria de integridade concluídas com êxito.';
       const shouldIncludeHist = overlay.querySelector('#so-include-history')?.checked !== false;
-      const rawHist = shouldIncludeHist ? getHistoryItems() : [];
+      const recNow = getRecPatch();
+      const rawHist = shouldIncludeHist ? (recNow.hasRecordedTests ? recNow.recordedTests : getHistoryItems()) : [];
 
       const payload = {
         clientName,
         techName,
         spaceFreed,
         serviceNotes,
-        historyItems: rawHist
+        historyItems: rawHist,
+        recordedTests: shouldIncludeHist && recNow.hasRecordedTests ? recNow.recordedTests : [],
+        recordingMeta: shouldIncludeHist && recNow.hasRecordedTests ? recNow.recordingMeta : null
       };
 
       const genRes = await window.api.generateServiceOrderHtml(payload);
@@ -1191,7 +1310,12 @@ export function showSmartCareModal(ctx = {}) {
     runBtn.disabled = false;
     runBtn.innerHTML = '<i data-lucide="refresh-cw" style="width:14px;height:14px"></i> Executar Novamente';
     createLucideIcons(overlay);
-    addToHistory('Manutenção 1-Clique (Smart Care)', `${okCount} ok${warnCount > 0 ? `, ${warnCount} aviso(s)` : ''} • ${gainedDisk.toFixed(1)} MB disco`, warnCount === 0, 'sparkles');
+    const smartSummary = `${okCount} etapa(s) concluída(s)${warnCount > 0 ? `, ${warnCount} ponto(s) de atenção` : ''} • ${gainedDisk.toFixed(1)} MB liberados no disco`;
+    addToHistory('Manutenção 1-Clique (Smart Care)', `${okCount} ok${warnCount > 0 ? `, ${warnCount} aviso(s)` : ''} • ${gainedDisk.toFixed(1)} MB disco`, warnCount === 0, 'sparkles', {
+      category: 'Manutenção',
+      summary: smartSummary,
+      status: warnCount > 0 ? 'warn' : 'ok'
+    });
     toast(hasRemaining ? 'warning' : 'success', 'Smart Care Finalizado', hasRemaining ? `Rotina concluída (${okCount} ok, ${warnCount} atenção). Veja as ferramentas recomendadas.` : `Otimização concluída! ${gainedDisk.toFixed(1)} MB liberados.`);
   });
 }
@@ -1509,6 +1633,21 @@ export async function showPortsProcessAuditModal(ctx = {}) {
         } | Sort-Object State, ProcessName, LocalPort | ConvertTo-Json -Compress
     `;
     const items = await runPsJson(script, []);
+    if (window.ttReportRecorder && typeof window.ttReportRecorder.isRecording === 'function' && window.ttReportRecorder.isRecording()) {
+      const listenCount = items.filter(c => String(c.State) === 'Listen').length;
+      const estabCount = items.filter(c => String(c.State) === 'Established').length;
+      window.ttReportRecorder.recordTest({
+        title: 'Auditoria de Portas e Processos (TCP)',
+        cmd: 'Get-NetTCPConnection -State Listen,Established',
+        category: 'Rede',
+        status: 'ok',
+        success: true,
+        summary: items.length
+          ? `${items.length} conexão(ões) TCP auditada(s): ${listenCount} porta(s) em escuta (Listen) e ${estabCount} estabelecida(s).`
+          : 'Nenhuma porta TCP em escuta ou conexão estabelecida detectada.',
+        icon: 'radar'
+      });
+    }
     if (!items.length) {
       listEl.innerHTML = '<div class="startup-picker-empty">Nenhuma conexão ativa encontrada.</div>';
       return;
@@ -3318,7 +3457,16 @@ export async function showSmartHealthModal(ctx = {}) {
     `;
   }).join('');
 
-  addToHistory('Diagnóstico S.M.A.R.T.', `${disks.length} disco(s) analisado(s)`, true, 'heart-pulse');
+  const smartHasAlert = disks.some(d => {
+    const hTxt = String(d.health || '').toLowerCase();
+    return Number(d.healthPct) < 80 || (hTxt && !/healthy|saud|ok/.test(hTxt)) || Number(d.readErrors) > 0 || Number(d.writeErrors) > 0;
+  });
+  const smartSummary = disks.map(d => `${d.name} (${d.sizeGB} GB): saúde ${d.healthPct}%, temp ${d.temp || 'N/D'}, err L/E ${d.readErrors || 0}/${d.writeErrors || 0}`).join(' | ');
+  addToHistory('Diagnóstico S.M.A.R.T.', `${disks.length} disco(s) analisado(s)`, !smartHasAlert, 'heart-pulse', {
+    category: 'Disco',
+    summary: smartSummary,
+    status: smartHasAlert ? 'warn' : 'ok'
+  });
 }
 
 export async function showStorageScannerModal(ctx = {}) {
@@ -3370,6 +3518,17 @@ export async function showStorageScannerModal(ctx = {}) {
 
   if (!files.length) {
     listEl.innerHTML = '<div class="startup-picker-empty">Nenhum arquivo gigante (> 20 MB) encontrado nas pastas de Downloads, Desktop, Documentos ou Temp!</div>';
+    if (window.ttReportRecorder && typeof window.ttReportRecorder.isRecording === 'function' && window.ttReportRecorder.isRecording()) {
+      window.ttReportRecorder.recordTest({
+        title: 'Radar de Arquivos Gigantes',
+        cmd: 'Scan > 20 MB (Downloads, Desktop, Documents, Videos, Temp)',
+        category: 'Disco',
+        status: 'ok',
+        success: true,
+        summary: 'Nenhum arquivo acima de 20 MB encontrado nas pastas analisadas do perfil do usuário.',
+        icon: 'folder-search'
+      });
+    }
     return;
   }
 
@@ -3396,7 +3555,13 @@ export async function showStorageScannerModal(ctx = {}) {
     });
   });
 
-  addToHistory('Radar de Arquivos Gigantes', `${files.length} arquivos localizados`, true, 'folder-search');
+  const totalGiantsMB = files.reduce((acc, f) => acc + (Number(f.SizeMB) || 0), 0);
+  const topFile = files[0];
+  addToHistory('Radar de Arquivos Gigantes', `${files.length} arquivos localizados`, true, 'folder-search', {
+    category: 'Disco',
+    summary: `${files.length} arquivo(s) > 20 MB localizado(s) (~${totalGiantsMB.toFixed(0)} MB no total${topFile ? `; maior: ${topFile.Name} (${topFile.SizeMB} MB)` : ''}).`,
+    status: 'ok'
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -3546,6 +3711,7 @@ export async function showDnsBenchmarkModal(ctx = {}) {
   bindModalClose(overlay);
 
   async function runBenchmark() {
+    const measured = [];
     for (let i = 0; i < providers.length; i++) {
       const p = providers[i];
       if (p.primary === 'DHCP') continue;
@@ -3556,6 +3722,10 @@ export async function showDnsBenchmarkModal(ctx = {}) {
         if ($t -and $t.Average -ne $null) { Write-Output ([math]::Round($t.Average, 0)) } else { Write-Output 'N/D' }
       `);
       const ms = (res.output || '').trim();
+      const msNum = Number(ms);
+      if (ms && ms !== 'N/D' && Number.isFinite(msNum) && msNum > 0) {
+        measured.push({ name: p.name, ip: p.primary, ms: msNum });
+      }
       if (badge) {
         badge.textContent = ms && ms !== 'N/D' ? `${ms} ms` : 'Online';
         if (Number(ms) > 0 && Number(ms) <= 25) {
@@ -3563,6 +3733,21 @@ export async function showDnsBenchmarkModal(ctx = {}) {
           badge.style.borderColor = 'rgba(16,185,129,0.35)';
         }
       }
+    }
+    if (window.ttReportRecorder && typeof window.ttReportRecorder.isRecording === 'function' && window.ttReportRecorder.isRecording()) {
+      const sorted = [...measured].sort((a, b) => a.ms - b.ms);
+      const bestTxt = sorted.length
+        ? `Melhor resposta: ${sorted[0].name} (${sorted[0].ms} ms) • Comparativo: ${sorted.slice(0, 4).map(x => `${x.name} ${x.ms}ms`).join(', ')}`
+        : 'Servidores DNS públicos testados (latência ICMP indisponível ou filtrada na rede).';
+      window.ttReportRecorder.recordTest({
+        title: 'Benchmark de Latência DNS',
+        cmd: 'Test-Connection (Cloudflare / Google / Quad9 / AdGuard)',
+        category: 'Rede',
+        status: sorted.length ? 'ok' : 'warn',
+        success: true,
+        summary: bestTxt,
+        icon: 'gauge'
+      });
     }
   }
 
@@ -3578,7 +3763,13 @@ export async function showDnsBenchmarkModal(ctx = {}) {
       btn.disabled = false;
       btn.textContent = 'Aplicado ✔';
       toast('success', 'DNS Configurado', `${p.name} aplicado em todos os adaptadores ativos!`);
-      addToHistory(`Configurar DNS: ${p.name}`, p.primary === 'DHCP' ? 'DHCP Automático' : `${p.primary}, ${p.secondary}`, true, 'globe');
+      addToHistory(`Configurar DNS: ${p.name}`, p.primary === 'DHCP' ? 'DHCP Automático' : `${p.primary}, ${p.secondary}`, true, 'globe', {
+        category: 'Rede',
+        summary: p.primary === 'DHCP'
+          ? 'DNS restaurado para DHCP Automático + flush de cache DNS concluído.'
+          : `Servidores DNS definidos para ${p.name} (${p.primary} / ${p.secondary}) em adaptadores ativos + flushdns.`,
+        status: 'ok'
+      });
     });
   });
 
@@ -3651,6 +3842,21 @@ export async function showLanScannerModal(ctx = {}) {
       </div>
     `).join('');
     createLucideIcons(listEl);
+  }
+
+  if (window.ttReportRecorder && typeof window.ttReportRecorder.isRecording === 'function' && window.ttReportRecorder.isRecording()) {
+    const sampleIps = devices.slice(0, 5).map(d => d.IPAddress).join(', ');
+    window.ttReportRecorder.recordTest({
+      title: 'Scanner de Rede Local (LAN / ARP)',
+      cmd: 'Get-NetNeighbor -AddressFamily IPv4',
+      category: 'Rede',
+      status: 'ok',
+      success: true,
+      summary: devices.length
+        ? `${devices.length} dispositivo(s) descoberto(s) na tabela ARP local (${sampleIps}${devices.length > 5 ? '…' : ''}).`
+        : 'Nenhum equipamento vizinho identificado na tabela ARP no momento da varredura.',
+      icon: 'radar'
+    });
   }
 
   overlay.querySelector('#btn-fix-smb-sharing').addEventListener('click', async (e) => {
@@ -3795,6 +4001,20 @@ export async function showBatteryHealthModal(ctx = {}) {
     `;
   }
 
+  if (window.ttReportRecorder && typeof window.ttReportRecorder.isRecording === 'function' && window.ttReportRecorder.isRecording()) {
+    window.ttReportRecorder.recordTest({
+      title: 'Diagnóstico de Saúde da Bateria',
+      cmd: 'Get-CimInstance Win32_Battery',
+      category: 'Desempenho',
+      status: 'ok',
+      success: true,
+      summary: bat.found
+        ? `Bateria detectada (${bat.name || 'Principal'}): carga atual ${bat.charge}%, status ${bat.status || 'OK'}.`
+        : 'Equipamento em alimentação direta AC / Desktop (nenhuma bateria interna detectada).',
+      icon: 'battery-charging'
+    });
+  }
+
   overlay.querySelector('#btn-open-battery-html').addEventListener('click', async () => {
     const res = await runPs(`
       $out = "$env:USERPROFILE\\Desktop\\Relatorio-Bateria-ThunderTools.html"
@@ -3806,7 +4026,13 @@ export async function showBatteryHealthModal(ctx = {}) {
       window.api.openFilePath(file);
     }
     toast('success', 'Relatório de Bateria', 'Relatório salvo na Área de Trabalho e aberto no navegador!');
-    addToHistory('Relatório de Saúde da Bateria', 'Salvo na Área de Trabalho', true, 'battery-charging');
+    addToHistory('Relatório de Saúde da Bateria', 'powercfg /batteryreport', true, 'battery-charging', {
+      category: 'Desempenho',
+      summary: bat.found
+        ? `Laudo oficial powercfg /batteryreport exportado na Área de Trabalho (carga atual ${bat.charge}%, status ${bat.status || 'OK'}).`
+        : 'Laudo oficial powercfg /batteryreport exportado na Área de Trabalho.',
+      status: 'ok'
+    });
   });
 }
 
@@ -4376,7 +4602,14 @@ export async function showBsodAnalyzerModal(ctx = {}) {
 
     createLucideIcons(overlay);
     if (!isRescan) {
-      addToHistory('Analisador de Tela Azul (BSOD)', `${totalIssues} registro(s) analisado(s)`, true, 'alert-octagon');
+      const bsodSummary = totalIssues === 0
+        ? 'Sistema íntegro: 0 BugCheck 1001, 0 Kernel-Power 41/6008 e 0 despejos Minidump (.dmp) encontrados.'
+        : `${totalIssues} ocorrência(s) crítica(s) identificada(s): ${bugCheckCount} BugCheck 1001, ${kernelPowerCount} Kernel-Power 41/6008 e ${dumpsCount} despejo(s) Minidump.`;
+      addToHistory('Analisador de Tela Azul (BSOD)', `${totalIssues} registro(s) analisado(s)`, totalIssues === 0, 'alert-octagon', {
+        category: 'Sistema',
+        summary: bsodSummary,
+        status: totalIssues > 0 ? 'warn' : 'ok'
+      });
     }
   }
 
@@ -4575,7 +4808,11 @@ export async function showUltimatePerformanceModal(ctx = {}) {
     `;
 
     toast('success', 'Desempenho Máximo Ativado', 'O plano de latência zero foi validado e está oficialmente ativo no Windows!');
-    addToHistory('Ativar Desempenho Máximo (Ultimate)', `powercfg /setactive ${data.ActiveGuid}`, true, 'flame');
+    addToHistory('Ativar Desempenho Máximo (Ultimate)', `powercfg /setactive ${data.ActiveGuid}`, true, 'flame', {
+      category: 'Desempenho',
+      summary: `Plano Desempenho Máximo (Ultimate Performance) confirmado pelo kernel (GUID ${data.ActiveGuid}).`,
+      status: 'ok'
+    });
 
     const btnOpenCpl = bodyEl.querySelector('#up-btn-open-cpl');
     if (btnOpenCpl) {

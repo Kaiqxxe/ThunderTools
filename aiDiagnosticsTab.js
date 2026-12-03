@@ -836,7 +836,18 @@ export function initAiDiagnosticsTab(ctx = {}) {
       renderAiDashboard(res);
       const usedLabel = res.aiMeta ? `${res.aiMeta.usedModelName} (${formatDurationPt(res.aiMeta.elapsedMs)})` : 'Thunder IA';
       toast('success', 'Diagnóstico Concluído', `Gerado por ${usedLabel}.`);
-      addToHistory(`Thunder IA (${res.aiMeta?.usedModelName || 'Gemini'}): ${res.diagnosis.titulo || 'Auditoria de Logs'}`, 'Diagnóstico Neural Thunder IA', true, 'sparkles');
+      const diagSummaryParts = [
+        res.diagnosis?.severidade ? `Severidade: ${res.diagnosis.severidade}` : null,
+        res.diagnosis?.causaRaiz || res.diagnosis?.resumo || res.diagnosis?.explicacao || ''
+      ].filter(Boolean).join(' • ');
+      const diagSev = String(res.diagnosis?.severidade || '').toLowerCase();
+      const diagStatus = /cr[ií]t|alta|grave|erro/.test(diagSev) ? 'warn' : 'ok';
+      addToHistory(`Thunder IA (${res.aiMeta?.usedModelName || 'Gemini'}): ${res.diagnosis.titulo || 'Auditoria de Logs'}`, 'Diagnóstico Neural Thunder IA', true, 'sparkles', {
+        category: 'Thunder IA',
+        summary: diagSummaryParts || `Auditoria concluída por ${usedLabel}.`,
+        status: diagStatus,
+        durationMs: Number(res.aiMeta?.elapsedMs || 0) || null
+      });
     } catch (err) {
       isGeneratingNow = false;
       updateEngineCardIdle();
@@ -1712,7 +1723,12 @@ export function initAiDiagnosticsTab(ctx = {}) {
           }
 
           toast('success', 'Comando Executado', `Executado com êxito: ${cmd}`);
-          addToHistory(`Thunder IA: ${cmd.slice(0, 45)}`, cmd, true, 'terminal');
+          const lastOutLines = (runRes.output || '').trim().split(/[\r\n]+/).filter(Boolean).slice(-2).join(' | ');
+          addToHistory(`Thunder IA: ${cmd.slice(0, 45)}`, cmd, true, 'terminal', {
+            category: 'Thunder IA',
+            summary: lastOutLines || 'Comando corretivo recomendado pela Thunder IA concluído com êxito.',
+            status: 'ok'
+          });
           return { success: true, runRes };
         } else {
           if (statusContainer) {
@@ -1734,7 +1750,12 @@ export function initAiDiagnosticsTab(ctx = {}) {
           }
 
           toast('error', 'Falha no Comando', runRes?.output || 'Erro na execução.');
-          addToHistory(`Thunder IA (Falha): ${cmd.slice(0, 45)}`, cmd, false, 'terminal');
+          const errSnippet = (runRes?.output || 'Falha na execução do comando recomendado pela IA.').trim().split(/[\r\n]+/).filter(Boolean).slice(-2).join(' | ');
+          addToHistory(`Thunder IA (Falha): ${cmd.slice(0, 45)}`, cmd, false, 'terminal', {
+            category: 'Thunder IA',
+            summary: errSnippet,
+            status: 'fail'
+          });
           return { success: false, runRes };
         }
       } catch (err) {

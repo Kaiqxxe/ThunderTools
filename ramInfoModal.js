@@ -877,7 +877,17 @@ Get-CimInstance Win32_PhysicalMemory | Format-List BankLabel, DeviceLocator, Cap
       if (parsed) {
         currentData = parsed;
         renderUI();
-        addHistoryFn('Info de Memória RAM', 'Get-CimInstance Win32_PhysicalMemory', true, 'cpu');
+        const modCount = Array.isArray(parsed.modules) ? parsed.modules.length : 0;
+        const totGb = parsed.totalGB || parsed.TotalGB || '';
+        const freeGb = parsed.freeGB || parsed.FreeGB || '';
+        const ramSummary = totGb
+          ? `${totGb} GB instalados${freeGb ? ` (${freeGb} GB livres)` : ''}${modCount ? ` • ${modCount} módulo(s) DIMM mapeado(s)` : ''}`
+          : (modCount ? `${modCount} módulo(s) físico(s) de memória RAM mapeado(s) via CIM/WMI.` : 'Telemetria física de memória RAM coletada via CIM/WMI.');
+        addHistoryFn('Info de Memória RAM', 'Get-CimInstance Win32_PhysicalMemory', true, 'cpu', {
+          category: 'Memória RAM',
+          summary: ramSummary,
+          status: 'ok'
+        });
       } else {
         throw new Error('Falha ao decodificar telemetria de memória.');
       }
@@ -950,7 +960,14 @@ $freed = [math]::Max(0, $freeAfter - $freeBefore)
 
       const freedMsg = freedMB > 0 ? `+${freedMB} MB liberados instantaneamente!` : 'Cache e Working Sets liberados com sucesso!';
       toastFn('success', 'Memória RAM Otimizada', freedMsg);
-      addHistoryFn(`Otimização de RAM (+${freedMB} MB)`, 'EmptyWorkingSet + GC', true, 'cpu');
+      const optSummary = cleanInfo && cleanInfo.AfterMB
+        ? `${freedMB > 0 ? `+${freedMB} MB liberados` : 'Working Sets otimizados'} (RAM livre: ${cleanInfo.BeforeMB} MB → ${cleanInfo.AfterMB} MB).`
+        : freedMsg;
+      addHistoryFn(`Otimização de RAM (+${freedMB} MB)`, 'EmptyWorkingSet + GC', true, 'cpu', {
+        category: 'Memória RAM',
+        summary: optSummary,
+        status: 'ok'
+      });
 
       // Reload fresh data and trigger a visual flash highlight
       await loadData();

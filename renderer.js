@@ -1,5 +1,6 @@
 import { initDashboardController, updateDashboardMetrics } from './dashboardController.js';
 import { showRamInfoModal } from './ramInfoModal.js';
+import reportRecorder from './reportRecorder.js';
 import {
   initGlobalSearch,
   showServiceOrderModal,
@@ -77,17 +78,37 @@ function saveHistory(history) {
   localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 50))) // Máximo 50 itens
 }
 
-function addToHistory(title, cmd, success, icon = 'file-text') { // Adicionar 'icon' com um valor padrão
+function addToHistory(title, cmd, success, icon = 'file-text', extraMeta = null) {
   const history = getHistory()
+  const summary = extraMeta && typeof extraMeta === 'object' && extraMeta.summary
+    ? reportRecorder.cleanEvidenceText(extraMeta.summary, 240)
+    : ''
   history.unshift({
     title,
     cmd,
     success,
+    summary,
     timestamp: Date.now(),
-    icon // Salvar o ícone no histórico
+    icon
   })
   saveHistory(history)
   renderHistory()
+
+  // Se o modo "Começar a registrar" estiver ativo, grava o teste com evidências para o laudo
+  if (reportRecorder.isRecording()) {
+    const inferredStatus = (extraMeta && extraMeta.status)
+      || (success === 'cancelled' ? 'warn' : (success === false ? 'fail' : 'ok'));
+    reportRecorder.recordTest({
+      title,
+      cmd,
+      success,
+      icon,
+      summary: summary || (cmd && cmd !== title ? '' : ''),
+      category: (extraMeta && extraMeta.category) || '',
+      status: inferredStatus,
+      durationMs: (extraMeta && extraMeta.durationMs) || null
+    });
+  }
 }
 
 function getFavorites() {
@@ -4599,10 +4620,17 @@ public class MemClean {
 
         if (powRes && powRes.ok) {
           toast('success', title, `🟢 Plano Alto Desempenho ativado e confirmado! (${escapeHtml(powRes.guid)})`);
-          addToHistory(title, `powercfg /setactive ${powRes.guid}`, true, icon);
+          addToHistory(title, `powercfg /setactive ${powRes.guid}`, true, icon, {
+            category: 'Desempenho',
+            summary: `Plano Alto Desempenho ativado e confirmado (${powRes.guid})`
+          });
         } else {
           toast('warning', title, `⚠ Não foi possível ativar o plano clássico: ${escapeHtml(powRes?.reason || 'Restrição de hardware/Modern Standby.')}`);
-          addToHistory(title, 'Modo Alto Desempenho (Indisponível)', false, icon);
+          addToHistory(title, 'Modo Alto Desempenho (Indisponível)', false, icon, {
+            category: 'Desempenho',
+            status: 'warn',
+            summary: powRes?.reason || 'Restrição de hardware/Modern Standby'
+          });
         }
         return;
       }
@@ -4637,13 +4665,26 @@ public class MemClean {
             const scheduled = /pr[oó]xima vez|next time the system restarts|agendad|scheduled/i.test(out);
             if (res && res.success) {
               showDetailsModal(title, out || 'Verificação concluída sem erros.', 'Verificação CHKDSK concluída', chkCmd, icon);
-              addToHistory(title, chkCmd, true, icon);
+              addToHistory(title, chkCmd, true, icon, {
+                category: 'Disco',
+                summary: /nenhum problema|found no problems|sem erros/i.test(out)
+                  ? 'Nenhum problema encontrado no sistema de arquivos NTFS (online).'
+                  : 'Verificação CHKDSK concluída com sucesso.'
+              });
             } else if (scheduled) {
               toast('warning', title, `🟡 ${chkCmd} agendado com sucesso para a próxima reinicialização do Windows.`);
-              addToHistory(title, `${chkCmd} (Agendado no boot)`, true, icon);
+              addToHistory(title, `${chkCmd} (Agendado no boot)`, true, icon, {
+                category: 'Disco',
+                status: 'warn',
+                summary: `Agendado (${chkCmd}) para execução automática na próxima reinicialização do Windows.`
+              });
             } else {
               toast('error', title, `❌ Falha ao executar ${chkCmd}: ${escapeHtml(out.slice(0, 220) || 'Verifique privilégios de Administrador.')}`);
-              addToHistory(title, chkCmd, false, icon);
+              addToHistory(title, chkCmd, false, icon, {
+                category: 'Disco',
+                status: 'fail',
+                summary: out.slice(0, 180) || 'Falha ao executar CHKDSK (verifique privilégios).'
+              });
             }
           }
         );
@@ -4748,7 +4789,10 @@ public class MemClean {
         `, { removed: 0, skipped: 0, mb: 0 });
         dismiss(tTmp);
         toast('success', title, `🟢 Limpeza segura concluída! ${tmpRes.mb} MB liberados (${tmpRes.removed} arquivo(s) removido(s)${tmpRes.skipped > 0 ? ` • ${tmpRes.skipped} em uso ignorados` : ''}). Pasta Prefetch preservada.`);
-        addToHistory(title, `${tmpRes.mb} MB liberados (${tmpRes.removed} arq.)`, true, icon);
+        addToHistory(title, `${tmpRes.mb} MB liberados (${tmpRes.removed} arq.)`, true, icon, {
+          category: 'Disco',
+          summary: `${tmpRes.mb} MB liberados (${tmpRes.removed} arquivos temporários removidos; Prefetch preservado).`
+        });
         return;
       }
 
@@ -4864,7 +4908,9 @@ public class MemClean {
         })
         : null
 
+      const cmdStartedAt = Date.now()
       const result = longService ? await window.api.runTrackedCommand(cmd, trackingId) : await window.api.runCommand(cmd)
+      const cmdDurationMs = Date.now() - cmdStartedAt
       clearInterval(interval)
       if (msgInterval) clearInterval(msgInterval)
       if (removeProgressListener) removeProgressListener()
@@ -4902,7 +4948,12 @@ public class MemClean {
             toast(parsed.type, title, parsed.msg);
           }
         }
-        addToHistory(title, cmd, isActuallySuccess, icon);
+        const parsedSummaryText = reportRecorder.cleanEvidenceText(parsed.msg, 220);
+        addToHistory(title, cmd, isActuallySuccess, icon, {
+          summary: parsedSummaryText,
+          status: parsed.type === 'warning' ? 'warn' : (isActuallySuccess ? 'ok' : 'fail'),
+          durationMs: cmdDurationMs
+        });
         try {
           window.dispatchEvent(new CustomEvent('tt:command-completed', {
             detail: { cmd, title, success: isActuallySuccess, cancelled: false }
@@ -4916,7 +4967,11 @@ public class MemClean {
           } else {
             toast('warning', title, cancelMsg)
           }
-          addToHistory(title, cmd, 'cancelled', icon)
+          addToHistory(title, cmd, 'cancelled', icon, {
+            status: 'warn',
+            summary: 'Execução cancelada pelo técnico antes da conclusão.',
+            durationMs: cmdDurationMs
+          })
           try {
             window.dispatchEvent(new CustomEvent('tt:command-completed', {
               detail: { cmd, title, success: false, cancelled: true }
@@ -4969,7 +5024,11 @@ public class MemClean {
             toast(statusType, title, toastHtml);
           }
         }
-        addToHistory(title, cmd, isChkdskScheduled, icon);
+        addToHistory(title, cmd, isChkdskScheduled, icon, {
+          status: isChkdskScheduled ? 'warn' : 'fail',
+          summary: reportRecorder.cleanEvidenceText(statusMsg, 220),
+          durationMs: cmdDurationMs
+        });
         try {
           window.dispatchEvent(new CustomEvent('tt:command-completed', {
             detail: { cmd, title, success: isChkdskScheduled, cancelled: false }
@@ -5334,12 +5393,293 @@ function initAppUpdateController() {
   }, 6000);
 }
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// GRAVADOR DE SESSÃO DE TESTES PARA LAUDO ("Começar a registrar")
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function showReportRecorderModal() {
+  const existing = document.getElementById('tt-report-recorder-overlay');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'tt-report-recorder-overlay';
+  overlay.className = 'modal-overlay';
+
+  let tickTimer = null;
+  let unsubscribe = null;
+
+  const close = () => {
+    if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+    if (typeof unsubscribe === 'function') { unsubscribe(); unsubscribe = null; }
+    document.removeEventListener('keydown', onKeyDown);
+    overlay.remove();
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') close();
+  };
+
+  const renderModal = () => {
+    const s = reportRecorder.getSession();
+    const isRec = s.active;
+    const count = s.tests.length;
+    const durLabel = s.startedAt ? reportRecorder.formatDurationCompact(reportRecorder.getSessionDurationMs()) : '00:00';
+    const okCount = s.tests.filter(t => t.status === 'ok').length;
+    const warnCount = s.tests.filter(t => t.status === 'warn').length;
+    const failCount = s.tests.filter(t => t.status === 'fail').length;
+
+    const statusBadge = (st) => {
+      if (st === 'fail') return '<span style="font-size:10.5px;font-weight:700;color:#f87171;">✖ Falha</span>';
+      if (st === 'warn') return '<span style="font-size:10.5px;font-weight:700;color:#fbbf24;">⚠ Alerta</span>';
+      return '<span style="font-size:10.5px;font-weight:700;color:#34d399;">✔ Aprovado</span>';
+    };
+
+    const listHtml = count > 0
+      ? s.tests.map((t, idx) => {
+          const hhmmss = t.timestamp ? new Date(t.timestamp).toLocaleTimeString('pt-BR') : '';
+          return `
+            <div class="rec-test-row">
+              <div style="flex:1; min-width:0;">
+                <div class="rec-test-meta">
+                  <span style="font-family:'Consolas',monospace;font-size:10.5px;color:#64748b;font-weight:700;">#${String(idx + 1).padStart(2, '0')}</span>
+                  <span class="rec-cat-tag">${escapeHtml(t.category || 'Diagnóstico')}</span>
+                  ${statusBadge(t.status)}
+                  <span class="rec-test-time">${escapeHtml(hhmmss)}</span>
+                </div>
+                <div class="rec-test-title">${escapeHtml(t.title)}</div>
+                ${t.summary ? `<div class="rec-test-summary">${escapeHtml(t.summary)}</div>` : ''}
+              </div>
+              <button type="button" class="rec-remove-btn" data-remove-id="${escapeHtml(t.id)}" title="Remover teste do laudo">
+                <i data-lucide="x" style="width:13px;height:13px;"></i>
+              </button>
+            </div>
+          `;
+        }).join('')
+      : `<div style="text-align:center; padding:22px 14px; color:#64748b; font-size:12px; line-height:1.55;">
+          ${isRec
+            ? '<strong>Gravando!</strong> Execute qualquer diagnóstico, limpeza, teste de rede, SMART, RAM, BSOD ou consulta na Thunder IA — tudo será capturado automaticamente aqui para o laudo.'
+            : 'Nenhum teste registrado nesta sessão ainda. Clique em <strong>Começar a registrar</strong> e execute os diagnósticos desejados.'}
+        </div>`;
+
+    overlay.innerHTML = `
+      <div class="modal details-modal" role="dialog" aria-modal="true" style="width: min(690px, 95vw); max-width: 690px;">
+        <button type="button" class="modal-close-icon-btn" id="rec-close-x" title="Fechar (Esc)">
+          <i data-lucide="x" style="width:16px;height:16px"></i>
+        </button>
+
+        <div class="details-modal-header" style="margin-bottom: 12px;">
+          <div class="details-header-lead">
+            <div class="details-header-icon-box" style="background:${isRec ? 'rgba(239, 68, 68, 0.16)' : 'rgba(99, 102, 241, 0.16)'}; border-color:${isRec ? 'rgba(248, 113, 113, 0.45)' : 'rgba(129, 140, 248, 0.4)'}; color:${isRec ? '#f87171' : '#818cf8'};">
+              <i data-lucide="${isRec ? 'radio' : 'clipboard-list'}" style="width:22px;height:22px"></i>
+            </div>
+            <div class="details-header-text">
+              <div class="details-modal-title">
+                <span>Registro de Testes para o Laudo</span>
+                <span class="details-count-pill">${count} teste(s)</span>
+              </div>
+              <div class="details-modal-desc">
+                Todos os testes e diagnósticos executados enquanto o registro estiver ativo são anexados com evidências reais nos laudos PDF e HTML.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rec-session-banner ${isRec ? 'is-active' : ''}">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="rec-dot" style="${isRec ? '' : 'animation:none;'} background:${isRec ? '#ef4444' : (count > 0 ? '#10b981' : '#64748b')};"></span>
+            <div>
+              <div style="font-size:12.5px; font-weight:700; color:${isRec ? '#fca5a5' : 'var(--text-primary, #f8fafc)'};">
+                ${isRec ? 'Registrando testes em andamento' : (count > 0 ? 'Registro pausado — testes prontos para o laudo' : 'Registro inativo')}
+              </div>
+              <div style="font-size:11px; color:#94a3b8; font-variant-numeric:tabular-nums;">
+                ${s.sessionId ? `Sessão ${escapeHtml(s.sessionId)} • ` : ''}Tempo: <strong id="rec-elapsed-clock">${escapeHtml(durLabel)}</strong> • ${okCount} aprovado(s)${warnCount ? ` • ${warnCount} alerta(s)` : ''}${failCount ? ` • ${failCount} falha(s)` : ''}
+              </div>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            ${isRec
+              ? `<button type="button" class="modal-btn secondary" id="rec-btn-stop" style="padding:7px 13px; font-size:11.5px; border-color:rgba(248,113,113,0.4); color:#fca5a5;">
+                  <i data-lucide="square" style="width:12px;height:12px;"></i> Parar registro
+                </button>`
+              : `<button type="button" class="modal-btn primary" id="rec-btn-start" style="padding:7px 14px; font-size:11.5px; background:linear-gradient(135deg,#dc2626,#b91c1c); border:none;">
+                  <i data-lucide="circle-dot" style="width:13px;height:13px;"></i> ${count > 0 ? 'Continuar registrando' : 'Começar a registrar'}
+                </button>`}
+          </div>
+        </div>
+
+        <div class="rec-session-list" id="rec-session-list">
+          ${listHtml}
+        </div>
+
+        <div class="rec-manual-box">
+          <div style="font-size:11px; font-weight:700; color:#818cf8; margin-bottom:7px; display:flex; align-items:center; gap:6px;">
+            <i data-lucide="plus-circle" style="width:13px;height:13px;"></i>
+            <span>Adicionar verificação física / observação manual à sessão</span>
+          </div>
+          <div style="display:grid; grid-template-columns: 1.2fr 1.3fr auto auto; gap:8px; align-items:center;">
+            <input type="text" id="rec-manual-title" class="modal-input" style="margin:0; padding:7px 10px; font-size:12px;" placeholder="Ex: Troca de pasta térmica / Limpeza física" />
+            <input type="text" id="rec-manual-summary" class="modal-input" style="margin:0; padding:7px 10px; font-size:12px;" placeholder="Resultado (Ex: CPU caiu de 86°C para 54°C)" />
+            <select id="rec-manual-status" class="modal-input" style="margin:0; padding:7px 8px; font-size:11.5px; width:auto;">
+              <option value="ok">Aprovado</option>
+              <option value="warn">Alerta</option>
+              <option value="fail">Falha</option>
+            </select>
+            <button type="button" class="modal-btn secondary" id="rec-btn-add-manual" style="padding:7px 12px; font-size:11.5px; white-space:nowrap;">Adicionar</button>
+          </div>
+        </div>
+
+        <div class="details-modal-footer" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding-top:10px; border-top:1px solid rgba(148,163,184,0.14);">
+          <button type="button" class="modal-btn secondary" id="rec-btn-clear" style="padding:8px 13px; font-size:11.5px; color:#fca5a5;" ${count === 0 && !isRec ? 'disabled' : ''}>
+            <i data-lucide="trash-2" style="width:13px;height:13px;"></i> Limpar sessão
+          </button>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <button type="button" class="modal-btn secondary" id="rec-btn-close" style="padding:8px 15px; font-size:12px;">Fechar</button>
+            <button type="button" class="modal-btn primary" id="rec-btn-open-report" style="padding:8px 16px; font-size:12px; background:linear-gradient(135deg,#059669,#10b981); border:none;">
+              <i data-lucide="clipboard-check" style="width:14px;height:14px;"></i> Gerar Laudo / O.S.${count > 0 ? ` (${count})` : ''}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    createLucideIcons(overlay);
+
+    overlay.querySelector('#rec-close-x')?.addEventListener('click', close);
+    overlay.querySelector('#rec-btn-close')?.addEventListener('click', close);
+
+    overlay.querySelector('#rec-btn-start')?.addEventListener('click', () => {
+      reportRecorder.startRecording({ reset: false });
+      toast('info', 'Registro para Laudo Ativo', 'Todos os testes executados a partir de agora serão registrados automaticamente no laudo.');
+    });
+
+    overlay.querySelector('#rec-btn-stop')?.addEventListener('click', () => {
+      const updated = reportRecorder.stopRecording();
+      toast('success', 'Registro Pausado', `${updated.tests.length} teste(s) salvos e prontos para inclusão no laudo.`);
+    });
+
+    overlay.querySelector('#rec-btn-clear')?.addEventListener('click', () => {
+      reportRecorder.clearSession();
+      toast('info', 'Sessão Limpa', 'Os testes registrados foram zerados para um novo atendimento.');
+    });
+
+    overlay.querySelector('#rec-btn-add-manual')?.addEventListener('click', () => {
+      const titleEl = overlay.querySelector('#rec-manual-title');
+      const sumEl = overlay.querySelector('#rec-manual-summary');
+      const stEl = overlay.querySelector('#rec-manual-status');
+      const tVal = titleEl ? titleEl.value.trim() : '';
+      if (!tVal) {
+        if (titleEl) titleEl.focus();
+        return;
+      }
+      reportRecorder.addManualTest({
+        title: tVal,
+        summary: sumEl ? sumEl.value.trim() : '',
+        status: stEl ? stEl.value : 'ok',
+        category: 'Bancada'
+      });
+      toast('success', 'Observação Registrada', `"${escapeHtml(tVal)}" adicionada à sessão do laudo.`);
+    });
+
+    overlay.querySelectorAll('[data-remove-id]').forEach((rmBtn) => {
+      rmBtn.addEventListener('click', () => {
+        reportRecorder.removeTest(rmBtn.getAttribute('data-remove-id'));
+      });
+    });
+
+    overlay.querySelector('#rec-btn-open-report')?.addEventListener('click', () => {
+      close();
+      showServiceOrderModal({ toast, addToHistory });
+    });
+  };
+
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) close();
+  });
+  document.addEventListener('keydown', onKeyDown);
+
+  document.body.appendChild(overlay);
+  renderModal();
+  unsubscribe = reportRecorder.subscribe(() => {
+    if (document.body.contains(overlay)) renderModal();
+  });
+  tickTimer = setInterval(() => {
+    const clockEl = overlay.querySelector('#rec-elapsed-clock');
+    if (clockEl && reportRecorder.isRecording()) {
+      clockEl.textContent = reportRecorder.formatDurationCompact(reportRecorder.getSessionDurationMs());
+    }
+  }, 1000);
+}
+window.showReportRecorderModal = showReportRecorderModal;
+
+function initReportRecorderUI() {
+  const headerBtn = document.getElementById('report-recorder-btn');
+  const headerLabel = document.getElementById('report-recorder-label');
+  const headerCount = document.getElementById('report-recorder-count');
+
+  const dashBtn = document.getElementById('dashboard-record-btn');
+  const dashLabel = document.getElementById('dashboard-record-label');
+  const dashCount = document.getElementById('dashboard-record-count');
+
+  const syncButtons = (session) => {
+    const s = session || reportRecorder.getSession();
+    const isRec = Boolean(s.active);
+    const count = Array.isArray(s.tests) ? s.tests.length : 0;
+
+    const applyTo = (btn, labelEl, countEl) => {
+      if (!btn) return;
+      btn.classList.toggle('is-recording', isRec);
+      btn.classList.toggle('has-tests', !isRec && count > 0);
+      if (labelEl) {
+        if (isRec) labelEl.textContent = 'Registrando';
+        else if (count > 0) labelEl.textContent = 'Testes p/ laudo';
+        else labelEl.textContent = 'Começar a registrar';
+      }
+      if (countEl) {
+        if (isRec || count > 0) {
+          countEl.textContent = String(count);
+          countEl.style.display = 'inline-block';
+        } else {
+          countEl.style.display = 'none';
+        }
+      }
+      btn.title = isRec
+        ? `Registrando testes para o laudo (${count} capturado(s)) — clique para gerenciar ou encerrar`
+        : (count > 0
+          ? `${count} teste(s) gravados prontos para o laudo — clique para revisar ou continuar`
+          : 'Clique para começar a registrar todos os testes executados no laudo');
+    };
+
+    applyTo(headerBtn, headerLabel, headerCount);
+    applyTo(dashBtn, dashLabel, dashCount);
+  };
+
+  const handleRecordClick = () => {
+    const s = reportRecorder.getSession();
+    if (!s.active && s.tests.length === 0) {
+      reportRecorder.startRecording({ reset: true });
+      toast(
+        'info',
+        'Registro para Laudo Iniciado',
+        'A partir de agora, todos os testes, diagnósticos e reparos executados serão registrados automaticamente no laudo. Clique em "Registrando" no topo para revisar ou parar.'
+      );
+      return;
+    }
+    showReportRecorderModal();
+  };
+
+  headerBtn?.addEventListener('click', handleRecordClick);
+  dashBtn?.addEventListener('click', handleRecordClick);
+  reportRecorder.subscribe(syncButtons);
+  syncButtons(reportRecorder.getSession());
+}
+
 // Inicializa a regex de usuários internos e, em seguida, o estado do botão de cancelar
 async function initializeApp() {
   await initializeInternalWindowsUsersRegex();
   updateGlobalCancelButtonState();
   initAdminStatusButton();
   initAppUpdateController();
+  initReportRecorderUI();
 }
 initializeApp();
 

@@ -10396,9 +10396,16 @@ body[data-theme="light"] .header-admin-pill.is-admin {
   color: #fecaca !important;
 }
 
-.modal.details-modal > * {
+.modal.details-modal > :not(.modal-close-icon-btn) {
   position: relative;
   z-index: 1;
+}
+
+.modal.details-modal > .modal-close-icon-btn {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 20;
 }
 
 .modal.details-modal .details-modal-header {
@@ -10719,3 +10726,293 @@ body[data-theme="light"] .ai-oos-text {
 
 
 
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   GRAVADOR DE SESSÃO DE TESTES PARA LAUDO ("Começar a registrar")
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+@keyframes recDotPulse {
+  0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+  50%      { opacity: 0.75; transform: scale(1.12); box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+}
+
+.header-record-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 7px;
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(129, 140, 248, 0.34);
+  color: #e0e7ff;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.header-record-btn:hover {
+  background: rgba(99, 102, 241, 0.24);
+  border-color: rgba(129, 140, 248, 0.58);
+}
+
+.header-record-btn.has-tests:not(.is-recording),
+.tt-dash-record-btn.has-tests:not(.is-recording) {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #a7f3d0;
+}
+
+.header-record-btn.is-recording,
+.tt-dash-record-btn.is-recording {
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.24), rgba(153, 27, 27, 0.28));
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.22);
+}
+
+.tt-dash-record-btn {
+  background: rgba(99, 102, 241, 0.14);
+  border-color: rgba(129, 140, 248, 0.4);
+  color: #e0e7ff;
+}
+
+.tt-dash-record-btn:hover {
+  background: rgba(99, 102, 241, 0.24);
+  border-color: rgba(129, 140, 248, 0.62);
+}
+
+.rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f87171;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.is-recording .rec-dot {
+  background: #ef4444;
+  animation: recDotPulse 1.35s ease-in-out infinite;
+}
+
+.has-tests:not(.is-recording) .rec-dot {
+  background: #34d399;
+}
+
+.rec-count-pill {
+  font-family: 'Consolas', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  min-width: 20px;
+  text-align: center;
+}
+
+/* Light theme para botão gravador */
+body[data-theme="light"] .header-record-btn,
+body[data-theme="light"] .tt-dash-record-btn {
+  background: #eef2ff;
+  border-color: #c7d2fe;
+  color: #3730a3;
+}
+
+body[data-theme="light"] .header-record-btn:hover,
+body[data-theme="light"] .tt-dash-record-btn:hover {
+  background: #e0e7ff;
+  border-color: #818cf8;
+}
+
+body[data-theme="light"] .header-record-btn.has-tests:not(.is-recording),
+body[data-theme="light"] .tt-dash-record-btn.has-tests:not(.is-recording) {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+
+body[data-theme="light"] .header-record-btn.is-recording,
+body[data-theme="light"] .tt-dash-record-btn.is-recording {
+  background: #fef2f2;
+  border-color: #f87171;
+  color: #b91c1c;
+  box-shadow: 0 2px 12px rgba(239, 68, 68, 0.16);
+}
+
+body[data-theme="light"] .rec-count-pill {
+  background: rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: inherit;
+}
+
+/* Modal de Gerenciamento da Sessão de Registro */
+.rec-session-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.rec-session-banner.is-active {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.14), rgba(15, 23, 42, 0.72));
+}
+
+.rec-session-list {
+  max-height: 250px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-right: 4px;
+}
+
+.rec-test-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.5);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.rec-test-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+
+.rec-cat-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(99, 102, 241, 0.16);
+  border: 1px solid rgba(129, 140, 248, 0.3);
+  color: #c7d2fe;
+}
+
+.rec-test-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.rec-test-summary {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  line-height: 1.45;
+  margin-top: 2px;
+}
+
+.rec-test-time {
+  font-family: 'Consolas', monospace;
+  font-size: 10.5px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.rec-remove-btn {
+  background: transparent;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #94a3b8;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.rec-remove-btn:hover {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.rec-manual-box {
+  background: rgba(15, 23, 42, 0.42);
+  border: 1px dashed rgba(129, 140, 248, 0.3);
+  border-radius: 10px;
+  padding: 11px 12px;
+  margin-bottom: 14px;
+}
+
+body[data-theme="light"] .rec-session-banner,
+body[data-theme="light"] .rec-test-row,
+body[data-theme="light"] .rec-manual-box {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+body[data-theme="light"] .rec-session-banner.is-active {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+body[data-theme="light"] .rec-test-title {
+  color: #0f172a;
+}
+
+body[data-theme="light"] .rec-test-summary {
+  color: #475569;
+}
+
+body[data-theme="light"] .rec-cat-tag {
+  background: #eef2ff;
+  border-color: #c7d2fe;
+  color: #3730a3;
+}
+
+body[data-theme="light"] .rec-session-banner.is-active,
+body[data-theme="light"] .rec-session-banner.is-active div {
+  color: #991b1b !important;
+}
+
+body[data-theme="light"] .rec-session-banner #rec-btn-stop {
+  color: #b91c1c !important;
+  border-color: #fca5a5 !important;
+  background: #ffffff !important;
+}
+
+body[data-theme="light"] #so-recorder-banner,
+body[data-theme="light"] #rf-recorded-strip {
+  background: #ecfdf5 !important;
+  border-color: #6ee7b7 !important;
+  color: #065f46 !important;
+}
+
+body[data-theme="light"] #so-recorder-banner label,
+body[data-theme="light"] #rf-recorded-strip label,
+body[data-theme="light"] #so-recorder-banner span,
+body[data-theme="light"] #rf-recorded-strip span {
+  color: #065f46 !important;
+}
+
+body[data-theme="light"] #so-recorder-banner button,
+body[data-theme="light"] #rf-recorded-strip button {
+  background: #ffffff !important;
+  border-color: #34d399 !important;
+  color: #047857 !important;
+}

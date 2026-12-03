@@ -829,6 +829,75 @@ function getEditorialReportCss() {
       white-space: nowrap;
     }
 
+    .proc-title-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .proc-cat-tag {
+      display: inline-block;
+      font-size: 7.3px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--brand-700);
+      background: var(--brand-50);
+      border: 1px solid #cbd5e1;
+      padding: 0.5px 5px;
+      border-radius: 3px;
+      white-space: nowrap;
+    }
+
+    .proc-cat-tag.manual {
+      color: #0f766e;
+      background: #f0fdfa;
+      border-color: #99f6e4;
+    }
+
+    .proc-evidence {
+      font-size: 8.6px;
+      color: var(--ink-700);
+      margin-top: 2px;
+      line-height: 1.38;
+    }
+
+    .proc-evidence strong {
+      color: var(--ink-900);
+      font-weight: 600;
+    }
+
+    .proc-dur {
+      display: block;
+      font-size: 7.4px;
+      color: var(--ink-400);
+      margin-top: 2px;
+    }
+
+    .rec-session-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 6px 10px;
+      margin-bottom: 7px;
+      border: 1px solid var(--line-200);
+      border-left: 3px solid var(--brand-700);
+      border-radius: 5px;
+      background: var(--surface-50);
+      font-size: 8.4px;
+      color: var(--ink-700);
+    }
+
+    .rec-session-stats {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
     /* ── ALERTAS IA & COMANDOS RECOMENDADOS ── */
     .cmd-grid {
       display: grid;
@@ -1042,6 +1111,125 @@ function getProcedureScopeDescription(title = '', cmd = '') {
   return 'Execução de procedimento de manutenção técnica, calibração e integridade do subsistema Windows.';
 }
 
+function normalizeRecordedStatus(item = {}) {
+  const st = String(item.status || '').toLowerCase();
+  if (st === 'fail' || st === 'error') return 'fail';
+  if (st === 'warn' || st === 'warning') return 'warn';
+  if (st === 'ok' || st === 'pass' || st === 'success') return 'ok';
+  if (item.success === false) return 'fail';
+  return 'ok';
+}
+
+function formatShortDurationMs(ms) {
+  const val = Number(ms);
+  if (!Number.isFinite(val) || val <= 0) return '';
+  if (val < 1000) return `${Math.round(val)} ms`;
+  if (val < 60000) return `${(val / 1000).toFixed(1)}s`;
+  const m = Math.floor(val / 60000);
+  const s = Math.round((val % 60000) / 1000);
+  return `${m}m ${String(s).padStart(2, '0')}s`;
+}
+
+function buildProcedureRowsHtml(items = [], now = new Date(), { isRecordedSession = false } = {}) {
+  return items.map((item, idx) => {
+    const itemDate = item.timestamp ? new Date(item.timestamp) : now;
+    const timeFormatted = itemDate.toLocaleTimeString('pt-BR');
+    const st = normalizeRecordedStatus(item);
+    const stTagCls = st === 'fail' ? 'fail' : (st === 'warn' ? 'warn' : 'ok');
+    const stLabel = st === 'fail'
+      ? 'Falha'
+      : (st === 'warn' ? (isRecordedSession ? 'Alerta' : 'Ressalva') : (isRecordedSession ? 'Aprovado' : 'Concluído'));
+
+    const summaryText = String(item.summary || '').trim();
+    const descHtml = summaryText
+      ? `<div class="proc-evidence"><strong>Evidência:</strong> ${escapeHtml(summaryText)}</div>`
+      : `<div class="proc-desc">${escapeHtml(getProcedureScopeDescription(item.title, item.cmd))}</div>`;
+
+    const catTagHtml = item.category
+      ? `<span class="proc-cat-tag${item.manual ? ' manual' : ''}">${escapeHtml(item.category)}</span>`
+      : '';
+    const durStr = formatShortDurationMs(item.durationMs);
+    const cmdText = String(item.cmd || 'Rotina interna ThunderTools Engine').slice(0, 110);
+
+    return `
+      <tr>
+        <td class="proc-seq">${String(idx + 1).padStart(2, '0')}</td>
+        <td>
+          <div class="proc-title-row">
+            ${catTagHtml}
+            <span class="proc-title">${escapeHtml(item.title || 'Procedimento Técnico')}</span>
+          </div>
+          ${descHtml}
+          <span class="proc-cmd">${escapeHtml(cmdText)}</span>
+        </td>
+        <td class="proc-time">${escapeHtml(timeFormatted)}${durStr ? `<span class="proc-dur">${escapeHtml(durStr)}</span>` : ''}</td>
+        <td class="proc-st"><span class="st-tag ${stTagCls}"><span class="dot"></span>${escapeHtml(stLabel)}</span></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function buildRecordedSessionBarHtml(recordedTests = [], recordingMeta = null, now = new Date()) {
+  if (!recordedTests.length) return '';
+  const okCount = recordedTests.filter(t => normalizeRecordedStatus(t) === 'ok').length;
+  const warnCount = recordedTests.filter(t => normalizeRecordedStatus(t) === 'warn').length;
+  const failCount = recordedTests.filter(t => normalizeRecordedStatus(t) === 'fail').length;
+  const sessionId = recordingMeta?.sessionId ? String(recordingMeta.sessionId) : 'SESSÃO-BANCADA';
+  const startStr = recordingMeta?.startedAt
+    ? new Date(recordingMeta.startedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : (recordedTests[0]?.timestamp ? new Date(recordedTests[0].timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+  const endStr = recordingMeta?.endedAt
+    ? new Date(recordingMeta.endedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const durPart = recordingMeta?.durationLabel ? ` • Duração: <strong>${escapeHtml(recordingMeta.durationLabel)}</strong>` : '';
+
+  return `
+    <div class="rec-session-bar">
+      <div>
+        <strong>Sessão Registrada:</strong> <span class="mono">${escapeHtml(sessionId)}</span>
+        &nbsp;•&nbsp; Janela: <span class="mono">${escapeHtml(startStr)} → ${escapeHtml(endStr)}</span>${durPart}
+      </div>
+      <div class="rec-session-stats">
+        <span class="st-tag ok"><span class="dot"></span>${okCount} Aprovado(s)</span>
+        ${warnCount > 0 ? `<span class="st-tag warn"><span class="dot"></span>${warnCount} Alerta(s)</span>` : ''}
+        ${failCount > 0 ? `<span class="st-tag fail"><span class="dot"></span>${failCount} Falha(s)</span>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function buildRecordedSessionSectionHtml(recordedTests = [], recordingMeta = null, sectionNumber = 3, headingTitle = 'Testes &amp; Verificações Registradas na Bancada', now = new Date()) {
+  if (!Array.isArray(recordedTests) || recordedTests.length === 0) return '';
+  const rowsHtml = buildProcedureRowsHtml(recordedTests, now, { isRecordedSession: true });
+  const barHtml = buildRecordedSessionBarHtml(recordedTests, recordingMeta, now);
+  const metaSuffix = recordingMeta?.durationLabel ? ` • Duração ${escapeHtml(recordingMeta.durationLabel)}` : '';
+
+  return `
+    <section class="section-block">
+      <div class="section-head">
+        <h2 class="section-title"><span class="sec-num">${sectionNumber}</span> ${headingTitle}</h2>
+        <span class="section-meta">Sessão Auditada (${recordedTests.length} teste(s) reais${metaSuffix})</span>
+      </div>
+      ${barHtml}
+      <div class="audit-table-wrap">
+        <table class="proc-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Categoria, Teste Executado &amp; Evidência Medida</th>
+              <th style="text-align: center;">Horário</th>
+              <th style="text-align: right;">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `;
+}
+
 /**
  * 1. ORDEM DE SERVIÇO & LAUDO TÉCNICO (PDF e HTML)
  */
@@ -1064,6 +1252,10 @@ function buildServiceOrderHtmlReport(hwData = {}, diagData = {}, extraData = {})
   const spaceFreed = String(extraData.spaceFreed || 'Caches temporários limpos e integridade validada').trim();
   const customNotes = String(extraData.serviceNotes || '').trim();
 
+  const recordedTests = Array.isArray(extraData.recordedTests) ? extraData.recordedTests.filter(Boolean) : [];
+  const hasRecordedSession = recordedTests.length > 0;
+  const recordingMeta = hasRecordedSession ? (extraData.recordingMeta || null) : null;
+
   const rawHistoryItems = Array.isArray(extraData.historyItems) ? extraData.historyItems : [];
   const defaultAuditProcedures = [
     { title: 'Inspeção de Hardware e Inventário Físico do Equipamento', cmd: 'Get-CimInstance Win32_ComputerSystem, Win32_Processor, Win32_DiskDrive', timestamp: now.getTime() - 1800000, success: true },
@@ -1075,9 +1267,12 @@ function buildServiceOrderHtmlReport(hwData = {}, diagData = {}, extraData = {})
     { title: 'Otimização de Memória Física e Ajuste de Latência de Processos', cmd: 'ThunderTools Engine - Memory Working Sets & Process Balancer', timestamp: now.getTime() - 120000, success: true }
   ];
 
-  const effectiveHistory = rawHistoryItems.length >= 4
-    ? rawHistoryItems
-    : [...rawHistoryItems, ...defaultAuditProcedures.slice(rawHistoryItems.length)];
+  // Quando o técnico usou "Começar a registrar", exibimos EXCLUSIVAMENTE os testes reais gravados (sem preenchimento genérico).
+  const effectiveHistory = hasRecordedSession
+    ? recordedTests
+    : (rawHistoryItems.length >= 4
+      ? rawHistoryItems
+      : [...rawHistoryItems, ...defaultAuditProcedures.slice(rawHistoryItems.length)]);
 
   const isCbsOk = !diagData.hasCbsCorruption;
   const isDirtyBitOk = !diagData.isVolumeDirty;
@@ -1214,11 +1409,14 @@ function buildServiceOrderHtmlReport(hwData = {}, diagData = {}, extraData = {})
     ? Math.round((approvedChecklistItems / totalChecklistItems) * 100)
     : 100;
   const totalProcedures = effectiveHistory.length;
-  const proceduresOk = effectiveHistory.filter(h => h.success !== false).length;
-  const proceduresWarn = effectiveHistory.filter(h => h.success === false).length;
+  const proceduresOk = effectiveHistory.filter(h => normalizeRecordedStatus(h) === 'ok').length;
+  const proceduresWarn = effectiveHistory.filter(h => normalizeRecordedStatus(h) === 'warn').length;
+  const proceduresFail = effectiveHistory.filter(h => normalizeRecordedStatus(h) === 'fail').length;
+  const totalAlertsKpi = warningChecklistItems + (hasRecordedSession ? proceduresWarn : 0);
+  const totalFailsKpi = failedChecklistItems + (hasRecordedSession ? proceduresFail : 0);
 
-  const isPending = failedChecklistItems > 0 || proceduresWarn > 1;
-  const isWarning = !isPending && (warningChecklistItems > 0 || proceduresWarn > 0 || !isDiskSpaceOk || !isCbsOk);
+  const isPending = totalFailsKpi > 0 || (!hasRecordedSession && (proceduresWarn + proceduresFail) > 1);
+  const isWarning = !isPending && (totalAlertsKpi > 0 || proceduresWarn > 0 || !isDiskSpaceOk || !isCbsOk);
   const overallState = isPending ? 'fail' : (isWarning ? 'warn' : 'ok');
 
   const headerStatusLabel = isPending
@@ -1235,7 +1433,7 @@ function buildServiceOrderHtmlReport(hwData = {}, diagData = {}, extraData = {})
     isPending
       ? `A estação foi submetida à auditoria completa de hardware, integridade do sistema de arquivos NTFS, repositório de componentes Windows (CBS/WinSxS) e pilha de rede TCP/IP. Das ${totalProcedures} rotinas técnicas executadas, ${proceduresOk} foram concluídas sem falhas e foram registrados apontamentos que exigem correção técnica complementar antes da liberação definitiva.`
       : (isWarning
-        ? `A estação foi submetida à auditoria completa de hardware, integridade do sistema de arquivos NTFS, repositório de componentes Windows (CBS/WinSxS) e pilha de rede TCP/IP. ${proceduresOk} de ${totalProcedures} rotinas técnicas foram concluídas com sucesso, restando ${warningChecklistItems} ponto(s) de atenção preventiva descritos no checklist abaixo para acompanhamento.`
+        ? `A estação foi submetida à auditoria completa de hardware, integridade do sistema de arquivos NTFS, repositório de componentes Windows (CBS/WinSxS) e pilha de rede TCP/IP. ${proceduresOk} de ${totalProcedures} rotinas técnicas foram concluídas com sucesso, restando ${totalAlertsKpi} ponto(s) de atenção preventiva descritos abaixo para acompanhamento.`
         : `A estação foi submetida à auditoria completa de hardware, integridade do sistema de arquivos NTFS, repositório de componentes Windows (CBS/WinSxS) e pilha de rede TCP/IP. Todas as ${totalProcedures} rotinas técnicas foram concluídas em conformidade, com estabilidade operacional validada e equipamento apto para retorno imediato à produção.`)
   );
 
@@ -1251,26 +1449,8 @@ function buildServiceOrderHtmlReport(hwData = {}, diagData = {}, extraData = {})
     `).join('')}
   `).join('');
 
-  const procedureRowsHtml = effectiveHistory.map((item, idx) => {
-    const itemDate = item.timestamp ? new Date(item.timestamp) : now;
-    const timeFormatted = itemDate.toLocaleTimeString('pt-BR');
-    const isOk = item.success !== false;
-    const scopeDesc = getProcedureScopeDescription(item.title, item.cmd);
-    const cmdText = String(item.cmd || 'Rotina interna ThunderTools Engine').slice(0, 95);
-
-    return `
-      <tr>
-        <td class="proc-seq">${String(idx + 1).padStart(2, '0')}</td>
-        <td>
-          <div class="proc-title">${escapeHtml(item.title || 'Procedimento Técnico')}</div>
-          <div class="proc-desc">${escapeHtml(scopeDesc)}</div>
-          <span class="proc-cmd">${escapeHtml(cmdText)}</span>
-        </td>
-        <td class="proc-time">${escapeHtml(timeFormatted)}</td>
-        <td class="proc-st"><span class="st-tag ${isOk ? 'ok' : 'warn'}"><span class="dot"></span>${isOk ? 'Concluído' : 'Ressalva'}</span></td>
-      </tr>
-    `;
-  }).join('');
+  const procedureRowsHtml = buildProcedureRowsHtml(effectiveHistory, now, { isRecordedSession: hasRecordedSession });
+  const recordedBarHtml = hasRecordedSession ? buildRecordedSessionBarHtml(recordedTests, recordingMeta, now) : '';
 
   const diskBarCls = hw.diskPct >= 90 ? 'fail' : (hw.diskPct >= 80 ? 'warn' : 'ok');
   const ramBarCls = hw.ramPct >= 90 ? 'fail' : (hw.ramPct >= 80 ? 'warn' : '');
@@ -1335,19 +1515,19 @@ function buildServiceOrderHtmlReport(hwData = {}, diagData = {}, extraData = {})
           <span class="kpi-sub">${approvedChecklistItems} de ${totalChecklistItems} itens aprovados</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Procedimentos</span>
+          <span class="kpi-label">${hasRecordedSession ? 'Testes Gravados' : 'Procedimentos'}</span>
           <span class="kpi-num">${proceduresOk} / ${totalProcedures}</span>
-          <span class="kpi-sub">Rotinas auditadas</span>
+          <span class="kpi-sub">${hasRecordedSession ? 'Sessão auditada em bancada' : 'Rotinas auditadas'}</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Alertas Lógicos</span>
-          <span class="kpi-num ${warningChecklistItems > 0 ? 'warn' : ''}">${warningChecklistItems}</span>
-          <span class="kpi-sub">${warningChecklistItems > 0 ? 'Ponto(s) de atenção' : 'Nenhuma ressalva'}</span>
+          <span class="kpi-num ${totalAlertsKpi > 0 ? 'warn' : ''}">${totalAlertsKpi}</span>
+          <span class="kpi-sub">${totalAlertsKpi > 0 ? 'Ponto(s) de atenção' : 'Nenhuma ressalva'}</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Falhas Críticas</span>
-          <span class="kpi-num ${failedChecklistItems > 0 ? 'fail' : 'ok'}">${failedChecklistItems}</span>
-          <span class="kpi-sub">${failedChecklistItems > 0 ? 'Requer correção' : 'Hardware e SO íntegros'}</span>
+          <span class="kpi-num ${totalFailsKpi > 0 ? 'fail' : 'ok'}">${totalFailsKpi}</span>
+          <span class="kpi-sub">${totalFailsKpi > 0 ? 'Requer correção' : 'Hardware e SO íntegros'}</span>
         </div>
       </div>
     </section>
@@ -1448,15 +1628,16 @@ function buildServiceOrderHtmlReport(hwData = {}, diagData = {}, extraData = {})
     <!-- 6. PROCEDIMENTOS TÉCNICOS EXECUTADOS -->
     <section class="section-block">
       <div class="section-head">
-        <h2 class="section-title"><span class="sec-num">3</span> Procedimentos &amp; Otimizações Executadas</h2>
-        <span class="section-meta">Registro cronológico auditado (${totalProcedures} ações)</span>
+        <h2 class="section-title"><span class="sec-num">3</span> ${hasRecordedSession ? 'Testes &amp; Procedimentos Registrados na Sessão' : 'Procedimentos &amp; Otimizações Executadas'}</h2>
+        <span class="section-meta">${hasRecordedSession ? `Sessão Registrada em Bancada (${totalProcedures} teste(s) reais${recordingMeta?.durationLabel ? ` • Duração ${escapeHtml(recordingMeta.durationLabel)}` : ''})` : `Registro cronológico auditado (${totalProcedures} ações)`}</span>
       </div>
+      ${recordedBarHtml}
       <div class="audit-table-wrap">
         <table class="proc-table">
           <thead>
             <tr>
               <th>#</th>
-              <th>Procedimento, Escopo Técnico &amp; Referência</th>
+              <th>${hasRecordedSession ? 'Categoria, Teste Executado &amp; Evidência Medida' : 'Procedimento, Escopo Técnico &amp; Referência'}</th>
               <th style="text-align: center;">Horário</th>
               <th style="text-align: right;">Status</th>
             </tr>
@@ -1528,6 +1709,14 @@ function buildSimplifiedHealthHtmlReport(hwData = {}, diagData = {}, extraData =
 
   const aiCorruptions = Array.isArray(diagData?.aiCorruptions) ? diagData.aiCorruptions : [];
   const pendingIssues = Array.isArray(diagData?.pendingIssues) ? diagData.pendingIssues : [];
+  const recordedTests = Array.isArray(extraData.recordedTests) ? extraData.recordedTests.filter(Boolean) : [];
+  const recordedSectionHtml = buildRecordedSessionSectionHtml(
+    recordedTests,
+    extraData.recordingMeta || null,
+    3,
+    'Testes &amp; Verificações Registradas na Bancada',
+    now
+  );
   const spoolerOk = !diagData?.spoolerStopped;
   const dirtyBitOk = !diagData?.isVolumeDirty;
   const cbsOk = !diagData?.hasCbsCorruption;
@@ -1651,7 +1840,7 @@ function buildSimplifiedHealthHtmlReport(hwData = {}, diagData = {}, extraData =
           </div>
           <div class="verdict-headline">${escapeHtml(verdictHeadline)}</div>
         </div>
-        <p class="verdict-body">O equipamento passou pela bateria de verificação do ThunderTools. As métricas de processador, placa-mãe, memória física, armazenamento e serviços essenciais foram auditadas. ${isHealthy ? 'O sistema encontra-se estável, íntegro e pronto para uso contínuo com bom desempenho.' : 'Recomendamos manter ao menos 15% livres no Disco C: e aplicar as correções preventivas indicadas abaixo.'}</p>
+        <p class="verdict-body">O equipamento passou pela bateria de verificação do ThunderTools. As métricas de processador, placa-mãe, memória física, armazenamento e serviços essenciais foram auditadas.${recordedTests.length > 0 ? ` Durante a sessão de bancada foram registrados <strong>${recordedTests.length} teste(s) reais</strong> com evidências detalhadas na Seção 3.` : ''} ${isHealthy ? 'O sistema encontra-se estável, íntegro e pronto para uso contínuo com bom desempenho.' : 'Recomendamos manter ao menos 15% livres no Disco C: e aplicar as correções preventivas indicadas abaixo.'}</p>
       </div>
 
       <div class="kpi-grid">
@@ -1779,6 +1968,8 @@ function buildSimplifiedHealthHtmlReport(hwData = {}, diagData = {}, extraData =
       </div>
     </section>
 
+    ${recordedSectionHtml}
+
     <section class="closing-grid">
       <div class="info-panel">
         <div class="info-panel-title">Boas Práticas de Conservação</div>
@@ -1836,6 +2027,14 @@ function buildTechnicalDossierHtmlReport(hwData = {}, diagData = {}, extraData =
   const aiCorruptions = Array.isArray(diagData?.aiCorruptions) ? diagData.aiCorruptions : [];
   const aiRecommendedCommands = Array.isArray(diagData?.aiRecommendedCommands) ? diagData.aiRecommendedCommands : [];
   const pendingIssues = Array.isArray(diagData?.pendingIssues) ? diagData.pendingIssues : [];
+  const recordedTests = Array.isArray(extraData.recordedTests) ? extraData.recordedTests.filter(Boolean) : [];
+  const recordedSectionHtml = buildRecordedSessionSectionHtml(
+    recordedTests,
+    extraData.recordingMeta || null,
+    6,
+    'Log Auditado de Testes Registrados na Sessão',
+    now
+  );
   const spoolerOk = !diagData?.spoolerStopped;
   const dirtyBitOk = !diagData?.isVolumeDirty;
   const cbsOk = !diagData?.hasCbsCorruption;
@@ -2190,6 +2389,8 @@ function buildTechnicalDossierHtmlReport(hwData = {}, diagData = {}, extraData =
       </div>
       ${recommendedCmdsHtml}
     </section>
+
+    ${recordedSectionHtml}
 
     ${techName ? `
     <section class="signatures">

@@ -594,7 +594,21 @@ export function showPingModal(ctx = {}) {
         toastFn(`Falha de comunicação com ${target}.`, 'warning');
       }
 
-      addHistoryFn('Ping em IP/Host', pingCmd, success, 'activity');
+      const totalSent = sentCount || (receivedCount + lostCount);
+      const lossPct = totalSent > 0 ? Math.round(((totalSent - receivedCount) / totalSent) * 100) : (success ? 0 : 100);
+      const avgMs = latencies.length > 0 ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : null;
+      const minMs = latencies.length > 0 ? Math.min(...latencies) : null;
+      const maxMs = latencies.length > 0 ? Math.max(...latencies) : null;
+      const pingSummary = receivedCount > 0
+        ? `Destino ${target}: ${receivedCount}/${totalSent} pacotes recebidos (${lossPct}% perda)${avgMs !== null ? ` • Latência média ${avgMs} ms (mín ${minMs} / máx ${maxMs} ms)` : ''}`
+        : `Destino ${target}: sem resposta (${totalSent || 4} pacotes enviados, 100% perda).`;
+      const pingStatus = !success || lossPct === 100 ? 'fail' : (lossPct > 0 || (avgMs !== null && avgMs > 150) ? 'warn' : 'ok');
+
+      addHistoryFn(`Ping em ${target}`, pingCmd, success, 'activity', {
+        category: 'Rede',
+        summary: pingSummary,
+        status: pingStatus
+      });
     } catch (err) {
       stopPing(false);
       toastFn(`Erro ao executar ping: ${err.message}`, 'error');

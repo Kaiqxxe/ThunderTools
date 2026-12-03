@@ -1380,6 +1380,11 @@
           <span class="stat-value" id="cpu-temp">—</span>
         </div>
       </div>
+      <button type="button" id="report-recorder-btn" class="header-record-btn" title="Começar a registrar testes e diagnósticos para incluir no laudo">
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span id="report-recorder-label">Começar a registrar</span>
+        <span id="report-recorder-count" class="rec-count-pill" style="display:none;">0</span>
+      </button>
       <button type="button" id="admin-status-btn" class="header-admin-pill" style="display:none;" title="Status de privilégios">
         <i data-lucide="shield-alert" style="width:13px;height:13px;"></i>
         <span id="admin-status-label">Executar como Admin</span>
@@ -1696,6 +1701,11 @@
             <span style="font-size:12px; color:#94a3b8">ThunderTools v2.1.2 (Windows Enterprise 64-bit)</span>
           </div>
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="tt-export-pdf-btn tt-dash-record-btn" id="dashboard-record-btn" title="Começar a registrar todos os testes executados a partir de agora no laudo">
+              <span class="rec-dot" aria-hidden="true"></span>
+              <span id="dashboard-record-label">Começar a registrar</span>
+              <span id="dashboard-record-count" class="rec-count-pill" style="display:none;">0</span>
+            </button>
             <button type="button" class="tt-export-pdf-btn" id="btn-open-service-order" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(5, 150, 105, 0.25)); border-color: rgba(16, 185, 129, 0.45); color: #a7f3d0;" title="Gerar Ordem de Serviço / Laudo para o Cliente">
               <i data-lucide="clipboard-check" style="width:16px;height:16px"></i>
               <span>Ordem de Serviço / Laudo</span>

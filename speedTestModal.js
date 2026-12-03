@@ -671,7 +671,12 @@ export function showSpeedTestModal(ctx = {}) {
     btnRepeat.style.display = 'inline-flex';
     btnExport.style.display = 'inline-flex';
 
-    addHistoryFn('Testar Conexão', `Speed Test: ${report.downloadMbps} Mbps Down / ${report.uploadMbps} Mbps Up (${report.internetLatency}ms)`, true, 'gauge');
+    const speedSummary = `Download ${report.downloadMbps} Mbps • Upload ${report.uploadMbps} Mbps • Latência ${report.internetLatency} ms${report.gatewayLatency ? ` (Gateway ${report.gatewayLatency} ms)` : ''}${report.jitter ? ` • Jitter ${report.jitter} ms` : ''}`;
+    addHistoryFn('Testar Conexão (Speed Test)', `Speed Test: ${report.downloadMbps} Mbps Down / ${report.uploadMbps} Mbps Up (${report.internetLatency}ms)`, true, 'gauge', {
+      category: 'Rede',
+      summary: speedSummary,
+      status: Number(report.downloadMbps) < 5 ? 'warn' : 'ok'
+    });
   }
 
   btnRepeat.onclick = () => {

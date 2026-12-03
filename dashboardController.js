@@ -333,6 +333,40 @@ export function initDashboardController(options = {}) {
     const existing = document.getElementById('report-format-modal-overlay');
     if (existing) existing.remove();
 
+    const recorder = window.ttReportRecorder || null;
+    const recPatch = recorder && typeof recorder.getReportPayloadPatch === 'function'
+      ? recorder.getReportPayloadPatch()
+      : { hasRecordedTests: false, recordedTests: [], recordingMeta: null };
+    const isRecordingNow = Boolean(recorder && typeof recorder.isRecording === 'function' && recorder.isRecording());
+
+    const recordedStripHtml = recPatch.hasRecordedTests
+      ? `
+        <div id="rf-recorded-strip" style="margin-bottom: 14px; padding: 10px 13px; border-radius: 10px; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #d1fae5; cursor: pointer; user-select: none; flex: 1; min-width: 240px;">
+            <input type="checkbox" id="rf-include-recorded" checked style="accent-color: #10b981; width: 15px; height: 15px; cursor: pointer; flex-shrink: 0;" />
+            <span>Incluir <strong>${recPatch.recordedTests.length} teste(s) registrados</strong> na sessão de bancada${recPatch.recordingMeta?.durationLabel ? ` (${recPatch.recordingMeta.durationLabel})` : ''} dentro deste laudo</span>
+          </label>
+          <button type="button" id="rf-btn-view-recorded" style="background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(16, 185, 129, 0.45); color: #a7f3d0; cursor: pointer; font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 6px; font-family: inherit; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;">
+            <i data-lucide="list-checks" style="width:12px;height:12px"></i> Ver testes
+          </button>
+        </div>
+      `
+      : (isRecordingNow
+        ? `
+          <div id="rf-recorded-strip" style="margin-bottom: 14px; padding: 10px 13px; border-radius: 10px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; color: #fecaca;">
+            <span><strong>Sessão gravando (0 testes):</strong> Execute diagnósticos no app e eles entrarão automaticamente nos relatórios PDF.</span>
+            <button type="button" id="rf-btn-view-recorded" style="background: rgba(239, 68, 68, 0.2); border: 1px solid rgba(239, 68, 68, 0.45); color: #fecaca; cursor: pointer; font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 6px; font-family: inherit;">Abrir Painel</button>
+          </div>
+        `
+        : `
+          <div id="rf-recorded-strip" style="margin-bottom: 14px; padding: 9px 13px; border-radius: 10px; background: rgba(99, 102, 241, 0.1); border: 1px solid rgba(99, 102, 241, 0.28); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: #c7d2fe;">
+            <span><strong>Quer anexar testes reais de bancada ao laudo?</strong> Ative o gravador antes de rodar diagnósticos.</span>
+            <button type="button" id="rf-btn-start-recording" style="background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.42); color: #fca5a5; cursor: pointer; font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 6px; font-family: inherit; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;">
+              <i data-lucide="circle-dot" style="width:12px;height:12px"></i> Começar a registrar
+            </button>
+          </div>
+        `);
+
     const overlay = document.createElement('div');
     overlay.id = 'report-format-modal-overlay';
     overlay.className = 'modal-overlay';
@@ -360,6 +394,8 @@ export function initDashboardController(options = {}) {
 
         <div id="rf-selection-view">
           <div id="rf-status-banner" style="display: none; margin-bottom: 14px; padding: 11px 14px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; align-items: center; gap: 10px;"></div>
+
+          ${recordedStripHtml}
 
           <div style="margin-bottom: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
             <label for="rf-tech-name" style="font-size: 12px; font-weight: 600; color: #94a3b8; white-space: nowrap;">
@@ -549,6 +585,29 @@ export function initDashboardController(options = {}) {
       });
     }
 
+    const btnViewRecorded = overlay.querySelector('#rf-btn-view-recorded');
+    if (btnViewRecorded) {
+      btnViewRecorded.addEventListener('click', () => {
+        close();
+        if (typeof window.showReportRecorderModal === 'function') {
+          window.showReportRecorderModal();
+        }
+      });
+    }
+
+    const btnStartRec = overlay.querySelector('#rf-btn-start-recording');
+    if (btnStartRec) {
+      btnStartRec.addEventListener('click', () => {
+        if (recorder && typeof recorder.startRecording === 'function') {
+          recorder.startRecording({ reset: true });
+        }
+        close();
+        if (typeof window.toast === 'function') {
+          window.toast('success', 'Registro de Testes Iniciado', 'Execute os testes desejados e depois gere o relatório PDF com evidências reais.');
+        }
+      });
+    }
+
     async function handleGenerate(reportType, clickedBtn) {
       if (isGenerating) return;
       isGenerating = true;
@@ -566,7 +625,16 @@ export function initDashboardController(options = {}) {
           if (techName) localStorage.setItem('thundertools_tech_name', techName);
           else localStorage.removeItem('thundertools_tech_name');
         } catch (_) {}
-        const res = await onSelect(reportType, { techName });
+        const includeRecorded = overlay.querySelector('#rf-include-recorded')?.checked !== false;
+        const freshRecPatch = recorder && typeof recorder.getReportPayloadPatch === 'function'
+          ? recorder.getReportPayloadPatch()
+          : { hasRecordedTests: false, recordedTests: [], recordingMeta: null };
+        const extraPayload = {
+          techName,
+          recordedTests: includeRecorded && freshRecPatch.hasRecordedTests ? freshRecPatch.recordedTests : [],
+          recordingMeta: includeRecorded && freshRecPatch.hasRecordedTests ? freshRecPatch.recordingMeta : null
+        };
+        const res = await onSelect(reportType, extraPayload);
         if (res && res.success) {
           isGenerating = false;
           lastSavedPath = res.filePath || '';
@@ -708,6 +776,24 @@ export function initDashboardController(options = {}) {
         const diag = await window.api.getSystemDiagnostics(options);
         lastDiagnosticData = diag;
         updateDiagnosticBanner(diag);
+        if (options.userTriggered && diag && window.ttReportRecorder && typeof window.ttReportRecorder.isRecording === 'function' && window.ttReportRecorder.isRecording()) {
+          const score = Number(diag.healthScore ?? 0);
+          const freeGb = diag.freeGB !== undefined ? `${Number(diag.freeGB).toFixed(1)} GB livres em C:` : 'Disco C: verificado';
+          const pendCount = Array.isArray(diag.pendingIssues) ? diag.pendingIssues.length : 0;
+          const cbsTxt = diag.hasCbsCorruption ? 'CBS Alerta' : 'CBS OK';
+          const ntfsTxt = diag.isVolumeDirty ? 'NTFS Dirty Bit' : 'NTFS Limpo';
+          const spoolerTxt = diag.spoolerStopped ? 'Spooler Parado' : 'Spooler Ativo';
+          const hasWarn = score < 75 || diag.hasCbsCorruption || diag.isVolumeDirty || diag.spoolerStopped || pendCount > 0;
+          window.ttReportRecorder.recordTest({
+            title: 'Auditoria de Saúde do Sistema',
+            cmd: 'Auditoria de Subsistemas (CBS, NTFS, Spooler, Disco e Event Viewer)',
+            category: 'Diagnóstico',
+            status: diag.isVolumeDirty || score < 50 ? 'fail' : (hasWarn ? 'warn' : 'ok'),
+            success: !(diag.isVolumeDirty || score < 50),
+            summary: `Saúde ${score}/100 • ${freeGb} • ${pendCount} alerta(s) 48h • ${cbsTxt} • ${ntfsTxt} • ${spoolerTxt}`,
+            icon: 'activity'
+          });
+        }
       }
     } catch (err) {
       console.warn('Erro ao obter diagnóstico:', err);
@@ -731,7 +817,7 @@ export function initDashboardController(options = {}) {
         <span>Verificando...</span>
       `;
       try {
-        await runDiagnosticsCheck({ force: true });
+        await runDiagnosticsCheck({ force: true, userTriggered: true });
         if (typeof window.toast === 'function') {
           window.toast('info', 'Auditoria Concluída', 'Métricas de integridade e serviços verificadas com sucesso.');
         }
@@ -1853,6 +1939,24 @@ export function initDashboardController(options = {}) {
           ramFreedMB > 0 ? `RAM liberada: <strong>+${ramFreedMB} MB</strong>` : null,
           res.hasAdmin === false ? `<span style="color:#f59e0b;">(Sem Administrador — alguns reparos foram limitados)</span>` : null
         ].filter(Boolean).join(' &nbsp;•&nbsp; ');
+
+        if (window.ttReportRecorder && typeof window.ttReportRecorder.isRecording === 'function' && window.ttReportRecorder.isRecording()) {
+          const repairBits = [
+            `Saúde ${healthScoreBefore}/100 → ${scoreAfter}/100`,
+            `Disco liberado: ${freedMB} MB (${freeGBNow} GB livres)`,
+            ramFreedMB > 0 ? `RAM liberada: +${ramFreedMB} MB` : null,
+            `${summary.completed} tarefa(s) concluída(s)${summary.warning ? `, ${summary.warning} atenção` : ''}${summary.error ? `, ${summary.error} falha(s)` : ''}`
+          ].filter(Boolean).join(' • ');
+          window.ttReportRecorder.recordTest({
+            title: 'Reparo Preventivo Automático',
+            cmd: `repair-system-issues (${issueType})`,
+            category: 'Manutenção',
+            status: summary.error > 0 ? 'fail' : (hasRemainingIssues ? 'warn' : 'ok'),
+            success: summary.error === 0,
+            summary: repairBits,
+            icon: 'wrench'
+          });
+        }
 
         // Exibe banner de resultado HONESTAMENTE baseado na re-auditoria real
         resultBanner.style.display = 'block';
