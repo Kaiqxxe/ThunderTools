@@ -56,8 +56,40 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
   <style>
+    /* Fallback de métricas casadas para evitar layout shift no swap de fontes (Slow 4G) */
+    @font-face {
+      font-family: 'Inter Fallback';
+      src: local('Arial');
+      font-weight: 100 500;
+      font-style: normal;
+      size-adjust: 106.97%;
+      ascent-override: 90.68%;
+      descent-override: 22.44%;
+      line-gap-override: 0%;
+    }
+    @font-face {
+      font-family: 'Inter Fallback';
+      src: local('Arial Bold'), local('Arial-BoldMT'), local('Arial');
+      font-weight: 600 900;
+      font-style: normal;
+      size-adjust: 103.25%;
+      ascent-override: 93.95%;
+      descent-override: 23.24%;
+      line-gap-override: 0%;
+    }
+    @font-face {
+      font-family: 'JetBrains Mono Fallback';
+      src: local('Consolas'), local('Courier New');
+      font-weight: 400 700;
+      font-style: normal;
+      size-adjust: 109.13%;
+      ascent-override: 93.47%;
+      descent-override: 27.49%;
+      line-gap-override: 0%;
+    }
+
     /* ═══════════════════════════════════════════════════════════
        RESET & BASE REFINADO (HIGH CONTRAST DARK MODE)
        ═══════════════════════════════════════════════════════════ */
@@ -87,15 +119,17 @@
       --radius-sm:     10px;
     }
 
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; scrollbar-gutter: stable; }
 
     body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: 'Inter', 'Inter Fallback', -apple-system, BlinkMacSystemFont, sans-serif;
       background: var(--bg-primary);
       color: var(--text-primary);
-      overflow-x: hidden;
+      overflow-x: clip;
       line-height: 1.6;
     }
+
+    section[id] { scroll-margin-top: 84px; }
 
     /* ═══════════════════════════════════════════════════════════
        ANIMATED BACKGROUNDS & LIGHTING (REFINADO: OPACIDADE 0.02)
@@ -132,10 +166,11 @@
       max-width: 1240px; margin: 0 auto;
       display: flex; align-items: center; justify-content: space-between;
       padding: 14px 32px;
+      min-height: 70px;
       position: relative;
     }
     .nav-brand { display: flex; align-items: center; text-decoration: none; flex-shrink: 0; }
-    .nav-brand img { height: 34px; width: auto; display: block; transition: transform 0.2s ease; }
+    .nav-brand img { height: 34px; width: auto; aspect-ratio: 892 / 256; display: block; transition: transform 0.2s ease; }
     .nav-brand img:hover { transform: scale(1.02); }
 
     /* ── Glide Pill Tabs (Barra Superior de Opções) ── */
@@ -274,7 +309,7 @@
       text-align: center; padding: 130px 24px 70px; overflow: hidden;
     }
     .hero-content {
-      max-width: 980px; margin: 0 auto;
+      width: 100%; max-width: 980px; margin: 0 auto;
       display: flex; flex-direction: column; align-items: center;
       position: relative; z-index: 2;
     }
@@ -439,7 +474,7 @@
       border-color: rgba(168, 85, 247, 0.65);
     }
     .hero-showcase-img-wrap { width: 100%; overflow: hidden; background: #06060e; line-height: 0; }
-    .hero-showcase-img { width: 100%; height: auto; display: block; object-fit: cover; }
+    .hero-showcase-img { width: 100%; height: auto; aspect-ratio: 1024 / 540; display: block; object-fit: cover; }
 
     /* ═══════════════════════════════════════════════════════════
        STATS BAR
@@ -577,7 +612,7 @@
     }
     .ai-mock-cmd-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.76rem; color: #94a3b8; font-weight: 600; }
     .ai-mock-code {
-      font-family: 'JetBrains Mono', monospace; background: #020617; color: #38bdf8;
+      font-family: 'JetBrains Mono', 'JetBrains Mono Fallback', monospace; background: #020617; color: #38bdf8;
       padding: 10px 14px; border-radius: 6px; font-size: 0.82rem;
       display: flex; justify-content: space-between; align-items: center;
       border: 1px solid rgba(56,189,248,0.25);
@@ -646,7 +681,7 @@
       overflow: hidden;
       max-height: 465px;
       padding-top: 6px;
-      transition: max-height 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: max-height 0.36s cubic-bezier(0.16, 1, 0.3, 1);
       -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 54%, rgba(0, 0, 0, 0.34) 78%, transparent 100%);
       mask-image: linear-gradient(to bottom, #000 0%, #000 54%, rgba(0, 0, 0, 0.34) 78%, transparent 100%);
     }
@@ -709,6 +744,23 @@
     .features-toggle-btn[aria-expanded="true"] .features-toggle-chevron {
       transform: rotate(180deg);
     }
+    .toggle-btn-labels {
+      display: inline-grid;
+      align-items: center;
+      justify-items: center;
+    }
+    .toggle-btn-state {
+      grid-area: 1 / 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      white-space: nowrap;
+    }
+    .features-toggle-btn[aria-expanded="false"] .toggle-btn-state--expanded,
+    .features-toggle-btn[aria-expanded="true"] .toggle-btn-state--collapsed {
+      visibility: hidden;
+    }
     @media (max-width: 720px) {
       .features-collapsible {
         max-height: 580px;
@@ -749,7 +801,7 @@
       margin: 0 auto;
       overflow: hidden;
       max-height: 365px;
-      transition: max-height 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: max-height 0.36s cubic-bezier(0.16, 1, 0.3, 1);
       -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 54%, rgba(0, 0, 0, 0.34) 78%, transparent 100%);
       mask-image: linear-gradient(to bottom, #000 0%, #000 54%, rgba(0, 0, 0, 0.34) 78%, transparent 100%);
     }
@@ -862,7 +914,14 @@
       background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08);
       font-size: 0.76rem; color: #cbd5e1; font-weight: 600;
     }
-    .dl-meta-chip strong { color: #f8fafc; }
+    .dl-meta-chip strong { color: #f8fafc; font-variant-numeric: tabular-nums; }
+    .dl-count-num {
+      font-variant-numeric: tabular-nums;
+      display: inline-block;
+      min-width: 4.5ch;
+      text-align: center;
+    }
+    #dl-live-version, .js-dl-ver, .stat-num { font-variant-numeric: tabular-nums; }
 
     .dl-benefits { list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: 0.86rem; color: #cbd5e1; }
     .dl-benefits li { display: flex; align-items: center; gap: 8px; }
@@ -888,7 +947,7 @@
     .dl-hash-copy:hover { background: rgba(99, 102, 241, 0.32); color: #ffffff; }
     .dl-hash-copy.copied { background: rgba(16, 185, 129, 0.22); border-color: rgba(16, 185, 129, 0.5); color: #6ee7b7; }
     .dl-hash-val {
-      display: block; font-family: 'JetBrains Mono', monospace; font-size: 0.7rem;
+      display: block; font-family: 'JetBrains Mono', 'JetBrains Mono Fallback', monospace; font-size: 0.7rem;
       color: #7dd3fc; word-break: break-all; line-height: 1.4;
     }
     .dl-verify-note {
@@ -897,7 +956,7 @@
       border-radius: 12px; padding: 12px 16px; max-width: 780px; margin: 0 auto 18px;
     }
     .dl-verify-note code {
-      font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; color: #c4b5fd;
+      font-family: 'JetBrains Mono', 'JetBrains Mono Fallback', monospace; font-size: 0.76rem; color: #c4b5fd;
       background: rgba(99, 102, 241, 0.14); padding: 2px 6px; border-radius: 5px;
     }
 
@@ -1010,7 +1069,7 @@
   <nav>
     <div class="nav-inner">
       <a href="#" class="nav-brand" aria-label="ThunderTools">
-        <img src="assets/logo.png" alt="ThunderTools Logo">
+        <img src="assets/logo.png" alt="ThunderTools Logo" width="892" height="256">
       </a>
       <div class="nav-links glide-pill-tabs" id="nav-menu-links" role="tablist" aria-label="Navegação principal">
         <span class="glide-pill-tabs__glide" id="nav-pill-glide" aria-hidden="true"></span>
@@ -1253,7 +1312,7 @@
                     <span style="width:6px;height:6px;border-radius:50%;background:#38bdf8;box-shadow:0 0 8px #38bdf8;"></span>
                     Restaurando integridade dos pacotes do Windows...
                   </span>
-                  <span style="color:#38bdf8;font-weight:700;font-family:'JetBrains Mono',monospace;">68%</span>
+                  <span style="color:#38bdf8;font-weight:700;font-family:'JetBrains Mono','JetBrains Mono Fallback',monospace;">68%</span>
                 </div>
                 <div style="width:100%;height:5px;background:rgba(255,255,255,0.08);border-radius:999px;overflow:hidden;">
                   <div style="width:68%;height:100%;border-radius:999px;background:linear-gradient(90deg,#6366f1,#38bdf8,#a855f7);"></div>
@@ -1280,7 +1339,7 @@
                     <span style="width:6px;height:6px;border-radius:50%;background:#64748b;"></span>
                     Pronto para execução (Aguardando #1)
                   </span>
-                  <span style="color:#64748b;font-weight:700;font-family:'JetBrains Mono',monospace;">0%</span>
+                  <span style="color:#64748b;font-weight:700;font-family:'JetBrains Mono','JetBrains Mono Fallback',monospace;">0%</span>
                 </div>
                 <div style="width:100%;height:4px;background:rgba(255,255,255,0.06);border-radius:999px;overflow:hidden;margin-top:4px;">
                   <div style="width:0%;height:100%;border-radius:999px;background:linear-gradient(90deg,#6366f1,#a855f7);"></div>
@@ -1475,9 +1534,14 @@
 
     <div class="features-toggle-bar" id="features-toggle-bar">
       <button type="button" class="features-toggle-btn" id="btn-toggle-features" aria-expanded="false" aria-controls="features-collapsible">
-        <span id="features-toggle-text">Ler mais recursos</span>
-        <span class="features-toggle-count" id="features-toggle-count">+9 recursos</span>
-        <svg class="features-toggle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <span class="toggle-btn-labels">
+          <span class="toggle-btn-state toggle-btn-state--collapsed">
+            <span id="features-toggle-text">Ler mais recursos</span>
+            <span class="features-toggle-count" id="features-toggle-count">+9 recursos</span>
+          </span>
+          <span class="toggle-btn-state toggle-btn-state--expanded" aria-hidden="true">Mostrar menos</span>
+        </span>
+        <svg class="features-toggle-chevron" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="6 9 12 15 18 9"></polyline>
         </svg>
       </button>
@@ -1539,7 +1603,7 @@
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
             <div style="background:rgba(15,23,42,0.7); border:1px solid rgba(255,255,255,0.06); border-radius:10px; padding:12px;">
               <div style="font-size:0.72rem; color:#94a3b8; font-weight:700; margin-bottom:4px;">PLANO DE AÇÃO SUGERIDO</div>
-              <div style="font-family:'JetBrains Mono', monospace; font-size:0.75rem; color:#38bdf8; background:#020617; padding:6px 10px; border-radius:6px; margin-bottom:6px;">
+              <div style="font-family:'JetBrains Mono', 'JetBrains Mono Fallback', monospace; font-size:0.75rem; color:#38bdf8; background:#020617; padding:6px 10px; border-radius:6px; margin-bottom:6px;">
                 dism /online /cleanup-image /restorehealth
               </div>
               <div style="font-size:0.7rem; color:#34d399; font-weight:600; display:flex; align-items:center; gap:5px;"><svg style="width:12px;height:12px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Pronto para execução direta com 1 clique</div>
@@ -1640,9 +1704,14 @@
 
     <div class="features-toggle-bar" id="changelog-toggle-bar">
       <button type="button" class="features-toggle-btn" id="btn-toggle-changelog" aria-expanded="false" aria-controls="changelog-collapsible">
-        <span id="changelog-toggle-text">Ver histórico completo</span>
-        <span class="features-toggle-count" id="changelog-toggle-count">+6 versões</span>
-        <svg class="features-toggle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <span class="toggle-btn-labels">
+          <span class="toggle-btn-state toggle-btn-state--collapsed">
+            <span id="changelog-toggle-text">Ver histórico completo</span>
+            <span class="features-toggle-count" id="changelog-toggle-count">+6 versões</span>
+          </span>
+          <span class="toggle-btn-state toggle-btn-state--expanded" aria-hidden="true">Mostrar menos</span>
+        </span>
+        <svg class="features-toggle-chevron" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="6 9 12 15 18 9"></polyline>
         </svg>
       </button>
@@ -1712,7 +1781,7 @@
         </span>
         <span class="dl-live-sep">•</span>
         <span class="dl-live-pill">
-          <span>Downloads registrados: <strong id="dl-total-count" style="color:#c4b5fd;">—</strong></span>
+          <span>Downloads registrados: <strong id="dl-total-count" class="dl-count-num" style="color:#c4b5fd;">—</strong></span>
         </span>
         <span class="dl-live-sep">•</span>
         <span class="dl-live-pill">
@@ -1737,7 +1806,7 @@
               <span class="dl-meta-chip">Versão: <strong class="js-dl-ver">v2.1.2</strong></span>
               <span class="dl-meta-chip">Tamanho: <strong id="dl-setup-size">108,4 MB</strong></span>
               <span class="dl-meta-chip">Arquitetura: <strong>x64</strong></span>
-              <span class="dl-meta-chip">Downloads: <strong id="dl-setup-count">—</strong></span>
+              <span class="dl-meta-chip">Downloads: <strong id="dl-setup-count" class="dl-count-num">—</strong></span>
             </div>
 
             <ul class="dl-benefits">
@@ -1770,7 +1839,7 @@
               <span class="dl-meta-chip">Versão: <strong class="js-dl-ver">v2.1.2</strong></span>
               <span class="dl-meta-chip">Tamanho: <strong id="dl-portable-size">71,3 MB</strong></span>
               <span class="dl-meta-chip">Arquitetura: <strong>x64</strong></span>
-              <span class="dl-meta-chip">Downloads: <strong id="dl-portable-count">—</strong></span>
+              <span class="dl-meta-chip">Downloads: <strong id="dl-portable-count" class="dl-count-num">—</strong></span>
             </div>
 
             <ul class="dl-benefits">
@@ -1802,7 +1871,7 @@
   <footer>
     <div class="footer-content">
       <div style="display:flex; align-items:center; gap:10px;">
-        <img src="assets/logo.png" alt="ThunderTools" style="height:28px;">
+        <img src="assets/logo.png" alt="ThunderTools" width="892" height="256" style="height:28px; width:auto; aspect-ratio:892/256;">
         <strong style="color:#f8fafc; font-size:1rem;">ThunderTools</strong>
       </div>
       <p>© 2026 ThunderTools (<a href="https://thundertools.app.br/">thundertools.app.br</a>). Desenvolvido e mantido com excelência técnica por <strong>Thunder</strong>.</p>
@@ -2083,13 +2152,15 @@
     });
 
     // Expansão / recolhimento suave para seções recolhíveis com degradê (Recursos e Changelog)
-    function initCollapsibleSection({ wrapId, barId, btnId, labelId, badgeId, sectionId, itemSelector, collapsedLabel, expandedLabel = 'Mostrar menos', autoCountSuffix = null, visibleBaseCount = 1 }) {
+    function initCollapsibleSection({ wrapId, barId, btnId, badgeId, sectionId, itemSelector, autoCountSuffix = null, visibleBaseCount = 1 }) {
       const wrap = document.getElementById(wrapId);
       const bar = document.getElementById(barId);
       const btn = document.getElementById(btnId);
-      const label = document.getElementById(labelId);
       const badge = document.getElementById(badgeId);
       if (!wrap || !btn) return;
+
+      const collapsedStateEl = btn.querySelector('.toggle-btn-state--collapsed');
+      const expandedStateEl = btn.querySelector('.toggle-btn-state--expanded');
 
       if (badge && autoCountSuffix) {
         const total = wrap.querySelectorAll(itemSelector).length;
@@ -2106,14 +2177,14 @@
           wrap.style.maxHeight = `${wrap.scrollHeight + 24}px`;
           if (bar) bar.classList.add('is-expanded');
           btn.setAttribute('aria-expanded', 'true');
-          if (label) label.textContent = expandedLabel;
-          if (badge) badge.style.display = 'none';
+          if (collapsedStateEl) collapsedStateEl.setAttribute('aria-hidden', 'true');
+          if (expandedStateEl) expandedStateEl.setAttribute('aria-hidden', 'false');
           setTimeout(() => {
             if (wrap.classList.contains('is-expanded')) {
               wrap.style.maxHeight = 'none';
               wrap.style.overflow = 'visible';
             }
-          }, 560);
+          }, 380);
         } else {
           wrap.style.overflow = 'hidden';
           wrap.style.maxHeight = `${wrap.scrollHeight}px`;
@@ -2122,8 +2193,8 @@
           wrap.style.maxHeight = '';
           if (bar) bar.classList.remove('is-expanded');
           btn.setAttribute('aria-expanded', 'false');
-          if (label) label.textContent = collapsedLabel;
-          if (badge) badge.style.display = '';
+          if (collapsedStateEl) collapsedStateEl.setAttribute('aria-hidden', 'false');
+          if (expandedStateEl) expandedStateEl.setAttribute('aria-hidden', 'true');
           const section = document.getElementById(sectionId);
           if (section) {
             const rect = section.getBoundingClientRect();
@@ -2139,22 +2210,18 @@
       wrapId: 'features-collapsible',
       barId: 'features-toggle-bar',
       btnId: 'btn-toggle-features',
-      labelId: 'features-toggle-text',
       badgeId: 'features-toggle-count',
       sectionId: 'features',
-      itemSelector: '.feature-card',
-      collapsedLabel: 'Ler mais recursos'
+      itemSelector: '.feature-card'
     });
 
     initCollapsibleSection({
       wrapId: 'changelog-collapsible',
       barId: 'changelog-toggle-bar',
       btnId: 'btn-toggle-changelog',
-      labelId: 'changelog-toggle-text',
       badgeId: 'changelog-toggle-count',
       sectionId: 'changelog',
       itemSelector: '.changelog-item',
-      collapsedLabel: 'Ver histórico completo',
       autoCountSuffix: 'versões',
       visibleBaseCount: 1
     });
