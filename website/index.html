@@ -742,7 +742,30 @@
     /* ═══════════════════════════════════════════════════════════
        CHANGELOG & REQUISITOS
        ═══════════════════════════════════════════════════════════ */
-    .changelog-list { max-width: 820px; margin: 0 auto; }
+    .changelog-list { max-width: 820px; margin: 0 auto; padding-left: 12px; }
+    .changelog-collapsible {
+      position: relative;
+      max-width: 844px;
+      margin: 0 auto;
+      overflow: hidden;
+      max-height: 365px;
+      transition: max-height 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+      -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 54%, rgba(0, 0, 0, 0.34) 78%, transparent 100%);
+      mask-image: linear-gradient(to bottom, #000 0%, #000 54%, rgba(0, 0, 0, 0.34) 78%, transparent 100%);
+    }
+    .changelog-collapsible.is-expanded {
+      max-height: 4800px;
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+    @media (max-width: 720px) {
+      .changelog-collapsible {
+        max-height: 460px;
+      }
+      .changelog-collapsible.is-expanded {
+        max-height: 6800px;
+      }
+    }
     .changelog-item { position: relative; padding: 28px 0 28px 36px; border-left: 2px solid rgba(99,102,241,0.25); }
     .changelog-item::before { content: ''; position: absolute; left: -7px; top: 32px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg-primary); }
     .changelog-item:first-child::before { background: #a855f7; box-shadow: 0 0 12px #a855f7; }
@@ -1541,7 +1564,8 @@
     <h2 class="section-title">Changelog &amp; Notas de Versão</h2>
     <p class="section-desc">Acompanhe as melhorias e novidades implementadas no ThunderTools.</p>
 
-    <div class="changelog-list">
+    <div class="changelog-collapsible" id="changelog-collapsible">
+      <div class="changelog-list">
       <div class="changelog-item reveal">
         <div class="changelog-ver">v2.1.2 — Auto-Updater Blindado &amp; Escopo Estrito da Thunder IA (Mais Recente)</div>
         <h3>Correção Definitiva do Motor de Patch ASAR + Thunder IA Focada em Manutenção</h3>
@@ -1611,6 +1635,17 @@
           <li>Sistema de notificações flutuantes (toasts) e monitoramento inicial de CPU, RAM e clock em tempo real.</li>
         </ul>
       </div>
+      </div>
+    </div>
+
+    <div class="features-toggle-bar" id="changelog-toggle-bar">
+      <button type="button" class="features-toggle-btn" id="btn-toggle-changelog" aria-expanded="false" aria-controls="changelog-collapsible">
+        <span id="changelog-toggle-text">Ver histórico completo</span>
+        <span class="features-toggle-count" id="changelog-toggle-count">+6 versões</span>
+        <svg class="features-toggle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
     </div>
   </section>
 
@@ -2047,32 +2082,38 @@
       });
     });
 
-    // Expansão / recolhimento suave da seção Recursos (Ler mais / Mostrar menos)
-    (function initFeaturesCollapsible() {
-      const wrap = document.getElementById('features-collapsible');
-      const bar = document.getElementById('features-toggle-bar');
-      const btn = document.getElementById('btn-toggle-features');
-      const label = document.getElementById('features-toggle-text');
-      const badge = document.getElementById('features-toggle-count');
+    // Expansão / recolhimento suave para seções recolhíveis com degradê (Recursos e Changelog)
+    function initCollapsibleSection({ wrapId, barId, btnId, labelId, badgeId, sectionId, itemSelector, collapsedLabel, expandedLabel = 'Mostrar menos', autoCountSuffix = null, visibleBaseCount = 1 }) {
+      const wrap = document.getElementById(wrapId);
+      const bar = document.getElementById(barId);
+      const btn = document.getElementById(btnId);
+      const label = document.getElementById(labelId);
+      const badge = document.getElementById(badgeId);
       if (!wrap || !btn) return;
+
+      if (badge && autoCountSuffix) {
+        const total = wrap.querySelectorAll(itemSelector).length;
+        const hiddenCount = Math.max(1, total - visibleBaseCount);
+        badge.textContent = `+${hiddenCount} ${autoCountSuffix}`;
+      }
 
       btn.addEventListener('click', () => {
         const willExpand = !wrap.classList.contains('is-expanded');
 
         if (willExpand) {
-          wrap.querySelectorAll('.feature-card.reveal').forEach(card => card.classList.add('visible'));
+          wrap.querySelectorAll(`${itemSelector}.reveal`).forEach(el => el.classList.add('visible'));
           wrap.classList.add('is-expanded');
           wrap.style.maxHeight = `${wrap.scrollHeight + 24}px`;
           if (bar) bar.classList.add('is-expanded');
           btn.setAttribute('aria-expanded', 'true');
-          if (label) label.textContent = 'Mostrar menos';
+          if (label) label.textContent = expandedLabel;
           if (badge) badge.style.display = 'none';
           setTimeout(() => {
             if (wrap.classList.contains('is-expanded')) {
               wrap.style.maxHeight = 'none';
               wrap.style.overflow = 'visible';
             }
-          }, 520);
+          }, 560);
         } else {
           wrap.style.overflow = 'hidden';
           wrap.style.maxHeight = `${wrap.scrollHeight}px`;
@@ -2081,9 +2122,9 @@
           wrap.style.maxHeight = '';
           if (bar) bar.classList.remove('is-expanded');
           btn.setAttribute('aria-expanded', 'false');
-          if (label) label.textContent = 'Ler mais recursos';
+          if (label) label.textContent = collapsedLabel;
           if (badge) badge.style.display = '';
-          const section = document.getElementById('features');
+          const section = document.getElementById(sectionId);
           if (section) {
             const rect = section.getBoundingClientRect();
             if (rect.top < 0) {
@@ -2092,7 +2133,31 @@
           }
         }
       });
-    })();
+    }
+
+    initCollapsibleSection({
+      wrapId: 'features-collapsible',
+      barId: 'features-toggle-bar',
+      btnId: 'btn-toggle-features',
+      labelId: 'features-toggle-text',
+      badgeId: 'features-toggle-count',
+      sectionId: 'features',
+      itemSelector: '.feature-card',
+      collapsedLabel: 'Ler mais recursos'
+    });
+
+    initCollapsibleSection({
+      wrapId: 'changelog-collapsible',
+      barId: 'changelog-toggle-bar',
+      btnId: 'btn-toggle-changelog',
+      labelId: 'changelog-toggle-text',
+      badgeId: 'changelog-toggle-count',
+      sectionId: 'changelog',
+      itemSelector: '.changelog-item',
+      collapsedLabel: 'Ver histórico completo',
+      autoCountSuffix: 'versões',
+      visibleBaseCount: 1
+    });
   </script>
 </body>
 </html>

@@ -1,5 +1,13 @@
 # ThunderTools — Changelog
 
+## v2.1.2 — Auto-Updater Blindado & Escopo Estrito da Thunder IA
+
+- **Correção Definitiva do Erro `Invalid package` no Auto-Updater:** Uso de `original-fs` nativo sem hook virtual ASAR, gravação de staging como `app.asar.staged`, espera ativa por processos filhos do executável e cópia prévia no mesmo volume (`.new`) antes da troca atômica com backup e rollback automático.
+- **Compatibilidade Inteligente na API de Update:** Clientes em `v2.1.0` são direcionados automaticamente para o instalador completo da `v2.1.2`, enquanto clientes `>= v2.1.2` aplicam patches incrementais leves (`~1,15 MB`) direto pelo app.
+- **Thunder IA Estrita & Card Limpo de Recusa:** Mantém todas as blindagens anti-jailbreak e resposta focada exclusivamente em Windows, hardware e manutenções.
+
+---
+
 ## v2.1.1 — Blindagem de Escopo da Thunder IA (Patch Leve)
 
 - **Escopo Estrito de Sistema e Manutenção:** Treinamento reforçado da Thunder IA com proteção anti-jailbreak e pré-filtro determinístico local para responder exclusivamente sobre o sistema Windows, hardware e manutenções do computador.
