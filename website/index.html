@@ -227,15 +227,25 @@
     .nav-brand {
       display: inline-flex;
       align-items: center;
+      gap: 10px;
       text-decoration: none;
       flex-shrink: 0;
     }
 
     .nav-brand img {
       height: 30px;
-      width: auto;
-      aspect-ratio: 892 / 256;
+      width: 30px;
+      border-radius: 7px;
       display: block;
+      box-shadow: 0 2px 10px rgba(59, 130, 246, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.14);
+    }
+
+    .nav-brand-name {
+      font-family: var(--font-display);
+      font-size: 1.06rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
     }
 
     .nav-links {
@@ -1596,9 +1606,10 @@
 
     .footer-brand img {
       height: 24px;
-      width: auto;
-      aspect-ratio: 892 / 256;
+      width: 24px;
+      border-radius: 6px;
       display: block;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
     }
 
     .footer-nav {
@@ -1745,7 +1756,8 @@
   <header class="site-header">
     <nav class="nav-bar" aria-label="Navegação principal">
       <a href="#topo" class="nav-brand" aria-label="ThunderTools — início">
-        <img src="assets/logo.png" alt="ThunderTools" width="892" height="256">
+        <img src="assets/app-icon-256.png" alt="Logo ThunderTools" width="30" height="30">
+        <span class="nav-brand-name">ThunderTools</span>
       </a>
 
       <ul class="nav-links" id="desktop-nav">
@@ -2410,7 +2422,7 @@
     <div class="container">
       <div class="footer-inner">
         <div class="footer-brand">
-          <img src="assets/logo.png" alt="ThunderTools" width="892" height="256">
+          <img src="assets/app-icon-256.png" alt="ThunderTools" width="24" height="24">
           <span>© 2026 ThunderTools (<a href="https://thundertools.app.br/" style="text-decoration:none;color:var(--ink-secondary);">thundertools.app.br</a>)</span>
         </div>
         <div class="footer-nav">

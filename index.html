@@ -102,14 +102,32 @@
     }
     .header-left {
       display: flex;
+      flex-direction: row;
+      align-items: center;
+      gap: 11px;
+      flex-shrink: 0;
+    }
+    .header-brand-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      display: block;
+      flex-shrink: 0;
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.14);
+    }
+    body[data-theme="light"] .header-brand-logo {
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.10);
+    }
+    .header-brand-text {
+      display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 3px;
     }
     header h1 { 
       font-size: 20px; 
       color: #818cf8; 
-      letter-spacing: 1px; 
-      font-weight: 600;
+      letter-spacing: 0.6px; 
+      font-weight: 700;
       line-height: 1;
     }
     .header-subtitle { 
@@ -117,7 +135,8 @@
       color: #6b7280; 
       font-family: 'Raleway', sans-serif; 
       font-weight: 500;
-      padding-left: 26px;
+      padding-left: 0;
+      white-space: nowrap;
     }
     .header-right {
       display: flex;
@@ -1330,8 +1349,11 @@
 <body>
   <header>
     <div class="header-left">
-      <h1><i data-lucide="zap" style="width:20px;height:20px;display:inline-block;vertical-align:middle;margin-right:6px"></i>ThunderTools</h1>
-      <span class="header-subtitle">Ferramentas de Manutenção Windows</span>
+      <img src="assets/app-icon-256.png" alt="Logo oficial do ThunderTools" class="header-brand-logo" width="34" height="34" draggable="false" />
+      <div class="header-brand-text">
+        <h1>ThunderTools</h1>
+        <span class="header-subtitle">Ferramentas de Manutenção Windows</span>
+      </div>
     </div>
     <div class="header-right" style="-webkit-app-region: no-drag;">
       <button type="button" id="global-search-trigger" class="tt-global-search-btn" title="Busca Global de Ferramentas (Ctrl + K)">
