@@ -1,5 +1,14 @@
 # ThunderTools — Changelog
 
+## v2.1.3 — Modo "Começar a registrar" para Laudos & Nova Logo Oficial (Patch Leve)
+
+- **Gravação de Sessão de Diagnóstico ("Começar a registrar"):** Botão dedicado no topo do aplicativo e na aba Início que grava automaticamente todos os testes, diagnósticos, reparos e análises da Thunder IA executados a partir daquele momento — com categoria, duração, status exato e evidência real medida.
+- **Painel de Bancada & Verificações Manuais:** Novo modal de gerenciamento da sessão para revisar os testes gravados em tempo real, remover itens indesejados e registrar verificações físicas manuais (ex.: troca de pasta térmica, limpeza interna).
+- **Laudos Auditados sem Preenchimento Genérico:** Integração direta nos 3 formatos oficiais — **Ordem de Serviço (PDF/HTML)** exibe exclusivamente os testes reais da sessão gravada, enquanto o **Laudo Simplificado** e o **Dossiê Técnico** ganham seções dedicadas com as evidências medidas na bancada.
+- **Identidade Oficial & Polish de Modais:** Nova logo oficial do ThunderTools no cabeçalho do aplicativo e correção no posicionamento do botão fechar (`X`) nos modais de detalhes.
+
+---
+
 ## v2.1.2 — Auto-Updater Blindado & Escopo Estrito da Thunder IA
 
 - **Correção Definitiva do Erro `Invalid package` no Auto-Updater:** Uso de `original-fs` nativo sem hook virtual ASAR, gravação de staging como `app.asar.staged`, espera ativa por processos filhos do executável e cópia prévia no mesmo volume (`.new`) antes da troca atômica com backup e rollback automático.

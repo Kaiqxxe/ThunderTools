@@ -42,7 +42,7 @@
     "name": "ThunderTools",
     "operatingSystem": "Windows 10, Windows 11 (64-bit)",
     "applicationCategory": "UtilitiesApplication",
-    "softwareVersion": "2.1.2",
+    "softwareVersion": "2.1.3",
     "url": "https://thundertools.app.br/",
     "downloadUrl": "https://thundertools.app.br/download.php?type=setup",
     "image": "https://thundertools.app.br/assets/og-logo.jpg?v=2",
@@ -1775,7 +1775,7 @@
         </a>
         <a href="download.php?type=setup" class="nav-cta js-track-dl" data-dl-type="setup" rel="noopener">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Baixar <span class="js-dl-ver">v2.1.2</span></span>
+          <span>Baixar <span class="js-dl-ver">v2.1.3</span></span>
         </a>
       </div>
 
@@ -1794,7 +1794,7 @@
       </div>
       <div class="mobile-drawer-actions">
         <a href="https://github.com/Kaiqxxe/ThunderTools" target="_blank" rel="noopener" class="nav-github" style="justify-content:center;">GitHub</a>
-        <a href="download.php?type=setup" class="nav-cta js-track-dl" data-dl-type="setup" rel="noopener" style="justify-content:center;">Baixar <span class="js-dl-ver">v2.1.2</span></a>
+        <a href="download.php?type=setup" class="nav-cta js-track-dl" data-dl-type="setup" rel="noopener" style="justify-content:center;">Baixar <span class="js-dl-ver">v2.1.3</span></a>
       </div>
     </div>
   </header>
@@ -1806,7 +1806,7 @@
         <div class="hero-head">
           <div class="hero-meta-line">
             <span class="status-dot" aria-hidden="true"></span>
-            <span>ThunderTools <strong class="js-dl-ver" style="color:var(--ink-primary);font-weight:600;">v2.1.2</strong> para Windows 10 e 11 (64-bit)</span>
+            <span>ThunderTools <strong class="js-dl-ver" style="color:var(--ink-primary);font-weight:600;">v2.1.3</strong> para Windows 10 e 11 (64-bit)</span>
           </div>
 
           <h1 class="hero-title">Diagnóstico e manutenção Windows em uma bancada só.</h1>
@@ -2192,8 +2192,20 @@
           <div class="changelog-list">
             <article class="changelog-item">
               <div class="changelog-meta">
-                <span class="changelog-ver">v2.1.2</span>
+                <span class="changelog-ver">v2.1.3</span>
                 <span class="changelog-current">Versão atual</span>
+              </div>
+              <h3>Modo "Começar a registrar" para laudos auditados e logo oficial</h3>
+              <ul>
+                <li><strong>Gravação de sessão de bancada:</strong> botão <strong>Começar a registrar</strong> no topo e no painel inicial captura automaticamente cada diagnóstico (S.M.A.R.T., Ping, Speed Test, BSOD, RAM, Smart Care e Thunder IA) com evidências reais medidas, além de verificações físicas manuais.</li>
+                <li><strong>Laudos com evidências reais:</strong> Ordem de Serviço (PDF/HTML), Laudo Simplificado e Dossiê Técnico passam a listar exclusivamente os testes gravados na sessão, sem preenchimento genérico.</li>
+                <li><strong>Identidade visual &amp; patch leve (1,17 MB):</strong> nova logo oficial no cabeçalho do app e atualização automática em segundos sobre a <code>v2.1.2</code>.</li>
+              </ul>
+            </article>
+
+            <article class="changelog-item">
+              <div class="changelog-meta">
+                <span class="changelog-ver">v2.1.2</span>
               </div>
               <h3>Motor de patch corrigido e escopo estrito na Thunder IA</h3>
               <ul>
@@ -2275,7 +2287,7 @@
               <span class="toggle-btn-labels">
                 <span class="toggle-btn-state toggle-btn-state--collapsed">
                   <span>Ver histórico completo</span>
-                  <span class="toggle-count-pill" id="changelog-toggle-count">+6 versões</span>
+                  <span class="toggle-count-pill" id="changelog-toggle-count">+7 versões</span>
                 </span>
                 <span class="toggle-btn-state toggle-btn-state--expanded" aria-hidden="true">Mostrar menos</span>
               </span>
@@ -2300,7 +2312,7 @@
           <div class="dl-live-bar" aria-live="polite">
             <span class="dl-live-pill">
               <span class="status-dot" aria-hidden="true"></span>
-              <span>Versão atual: <strong id="dl-live-version">v2.1.2</strong></span>
+              <span>Versão atual: <strong id="dl-live-version">v2.1.3</strong></span>
             </span>
             <span class="dl-live-pill">
               <span>Downloads registrados: <strong id="dl-total-count" class="dl-count-num">—</strong></span>
@@ -2614,7 +2626,7 @@
         const data = await res.json();
         if (!data || !data.ok) return;
 
-        const verText = data.version ? `v${data.version}` : 'v2.1.2';
+        const verText = data.version ? `v${data.version}` : 'v2.1.3';
         const verEl = document.getElementById('dl-live-version');
         if (verEl) verEl.textContent = verText;
         document.querySelectorAll('.js-dl-ver').forEach(el => { el.textContent = verText; });
