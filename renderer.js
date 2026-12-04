@@ -4509,8 +4509,9 @@ public class MemClean {
             const tFix = toast('loading', title, choice === 'apply' ? 'Aplicando correção RPC e reiniciando Spooler...' : 'Revertendo para padrão seguro e reiniciando Spooler...');
             const res = await runPs(`
               $ErrorActionPreference = 'Stop'
-              New-Item -Path 'HKLM:\\System\\CurrentControlSet\\Control\\Print' -Force | Out-Null
-              Set-ItemProperty -Path 'HKLM:\\System\\CurrentControlSet\\Control\\Print' -Name 'RpcAuthnLevelPrivacyEnabled' -Value ${val} -Type DWord -Force
+              $printKey = 'HKLM:\\System\\CurrentControlSet\\Control\\Print'
+              if (-not (Test-Path $printKey)) { New-Item -Path $printKey -Force | Out-Null }
+              Set-ItemProperty -Path $printKey -Name 'RpcAuthnLevelPrivacyEnabled' -Value ${val} -Type DWord -Force
               Restart-Service -Name Spooler -Force -ErrorAction Stop
               Write-Output "OK"
             `);
