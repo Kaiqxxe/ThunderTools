@@ -1,10 +1,13 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage } = require('electron')
+const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, session, Menu, Notification, screen } = require('electron')
 const path = require('path')
+const { pathToFileURL } = require('url')
 const { exec, execFile, spawn } = require('child_process')
 const os = require('os')
 const fs = require('fs')
 const https = require('https')
 const { createTelemetry } = require('./telemetry')
+const { PrinterMaintenanceService } = require('./printerMaintenanceService')
+const { SpoolerMonitorAgent } = require('./monitor-agent')
 
 // Carregamento sob demanda (lazy) de módulos pesados que não são necessários no boot
 let _serviceOrderReport = null
@@ -23,14 +26,30 @@ function getAutoUpdater() {
   return _autoUpdater
 }
 let lastVerifiedUpdateCheck = null
+let lastNativeUpdateNotifiedVersion = null
+let updatePromptWindow = null
+let updateWindowData = null
+let autoPromptedUpdateVersion = null
+let appUpdateCheckInterval = null
+let appUpdateBootTimer = null
+let currentUiTheme = 'dark'
+let isUpdateInstallInProgress = false
 
-app.commandLine.appendSwitch('no-sandbox')
+if (typeof app.setAppUserModelId === 'function') {
+  app.setAppUserModelId('com.thundertools.app')
+}
 
 const activeCommandProcesses = new Set()
 let mainWindow = null
 let splashWindow = null
 let splashShownAt = 0
 let activeTelemetry = null
+let printerMaintenanceService = null
+let spoolerMonitorAgent = null
+let spoolerAgentState = { status: 'normal', simple: '', detailed: '', action: null }
+let isQuittingApp = false
+let pendingInitialTab = null
+const isAutostartBoot = process.argv.includes('--autostart')
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
 
 // BLOCKED_LOCAL_USERS agora contém apenas contas que não devem ser listadas de forma alguma
@@ -142,7 +161,7 @@ function decodeTerminalOutput(bufferOrString) {
   }
 }
 
-function runPowerShellScript(script, timeoutMs = 30000) {
+function runPowerShellScript(script, timeoutMs = 30000, extraEnv = null) {
   return new Promise((resolve) => {
     const normalizedScript = `
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -150,10 +169,14 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 ${script}
 `
     const encoded = Buffer.from(normalizedScript, 'utf16le').toString('base64')
+    const execOpts = { encoding: 'buffer', windowsHide: true, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }
+    if (extraEnv && typeof extraEnv === 'object') {
+      execOpts.env = { ...process.env, ...extraEnv }
+    }
     const child = execFile(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
-      { encoding: 'buffer', windowsHide: true, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
+      execOpts,
       (error, stdoutBuf, stderrBuf) => {
         const outText = decodeTerminalOutput(stdoutBuf);
         const errText = decodeTerminalOutput(stderrBuf);
@@ -171,7 +194,137 @@ ${script}
 
 
 function escapePowerShellSingleQuoted(value) {
-  return String(value).replace(/'/g, "''")
+  return String(value).replace(/\0/g, '').replace(/['\u2018\u2019\u201A\u201B]/g, ch => ch + ch)
+}
+
+const ALLOWED_EXTERNAL_HTTPS_HOSTS = new Set([
+  'thundertools.app.br',
+  'www.thundertools.app.br',
+  'auronsistemas.com.br',
+  'www.auronsistemas.com.br',
+  'instagram.com',
+  'www.instagram.com',
+  'github.com',
+  'aistudio.google.com'
+])
+
+function isSafeExternalHttpsUrl(urlStr) {
+  try {
+    const parsed = new URL(String(urlStr || '').trim())
+    return parsed.protocol === 'https:' && ALLOWED_EXTERNAL_HTTPS_HOSTS.has(parsed.hostname.toLowerCase())
+  } catch (_) {
+    return false
+  }
+}
+
+function isLocalAppFileUrl(urlStr) {
+  try {
+    const parsed = new URL(String(urlStr || ''))
+    if (parsed.protocol !== 'file:') return false
+    const filePath = path.resolve(decodeURIComponent(parsed.pathname.replace(/^\/([A-Za-z]:)/, '$1'))).toLowerCase()
+    const appDir = path.resolve(__dirname).toLowerCase()
+    return filePath === appDir || filePath.startsWith(appDir + path.sep)
+  } catch (_) {
+    return false
+  }
+}
+
+function isTrustedAppSender(event) {
+  try {
+    if (!event || !event.senderFrame) return false
+    return isLocalAppFileUrl(event.senderFrame.url || event.sender.getURL())
+  } catch (_) {
+    return false
+  }
+}
+
+function assertMainWindowSender(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || !event || event.sender !== mainWindow.webContents) {
+    return false
+  }
+  return isTrustedAppSender(event)
+}
+
+function assertUpdateWindowSender(event) {
+  if (!updatePromptWindow || updatePromptWindow.isDestroyed() || !event || event.sender !== updatePromptWindow.webContents) {
+    return false
+  }
+  return isTrustedAppSender(event)
+}
+
+function assertMainOrUpdateSender(event) {
+  return assertMainWindowSender(event) || assertUpdateWindowSender(event)
+}
+
+let _securityGuardsInstalled = false
+function installSecurityGuards() {
+  if (_securityGuardsInstalled) return
+  _securityGuardsInstalled = true
+
+  if (app.isPackaged) {
+    Menu.setApplicationMenu(null)
+  }
+
+  try {
+    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
+    session.defaultSession.setPermissionCheckHandler(() => false)
+    session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      const url = String(details.url || '')
+      if (!url.startsWith('file://') && !url.startsWith('data:text/html')) {
+        callback({ responseHeaders: details.responseHeaders })
+        return
+      }
+      const csp = [
+        "default-src 'self' data:",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "frame-ancestors 'none'"
+      ].join('; ')
+      callback({
+        responseHeaders: {
+          ...details.responseHeaders,
+          'Content-Security-Policy': [csp]
+        }
+      })
+    })
+  } catch (err) {
+    writeAppLog(`[Security] Falha ao configurar sessão: ${err.message}`)
+  }
+
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('will-navigate', (navEvent, navUrl) => {
+      if (navUrl.startsWith('data:text/html') || isLocalAppFileUrl(navUrl)) {
+        return
+      }
+      navEvent.preventDefault()
+      writeAppLog(`[Security] Navegação externa bloqueada: ${navUrl}`)
+    })
+
+    contents.setWindowOpenHandler(({ url }) => {
+      if (isSafeExternalHttpsUrl(url)) {
+        shell.openExternal(url).catch(() => {})
+      } else if (url && url !== 'about:blank') {
+        writeAppLog(`[Security] Popup/WindowOpen bloqueado: ${url}`)
+      }
+      return { action: 'deny' }
+    })
+
+    if (app.isPackaged) {
+      contents.on('before-input-event', (inputEvent, input) => {
+        const key = String(input.key || '').toUpperCase()
+        const isDevToolsKey = key === 'F12' || (input.control && input.shift && (key === 'I' || key === 'J' || key === 'C'))
+        const isReloadKey = key === 'F5' || (input.control && key === 'R')
+        if (isDevToolsKey || isReloadKey) {
+          inputEvent.preventDefault()
+        }
+      })
+    }
+  })
 }
 
 let _logFilePath = null
@@ -204,6 +357,7 @@ function showStartupError(title, details) {
     '"': '&quot;'
   }[char]))
 
+  const appEntryHref = pathToFileURL(path.join(__dirname, 'index.html')).href
   mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
     <!doctype html>
     <html lang="pt-BR">
@@ -248,6 +402,17 @@ function showStartupError(title, details) {
             padding: 14px;
             color: #f3f4f6;
           }
+          .retry-link {
+            display: inline-block;
+            margin-top: 16px;
+            padding: 9px 16px;
+            border-radius: 8px;
+            background: #4f46e5;
+            color: #ffffff;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 600;
+          }
         </style>
       </head>
       <body>
@@ -255,6 +420,7 @@ function showStartupError(title, details) {
           <h1>${safeTitle}</h1>
           <p>O ThunderTools não conseguiu carregar a interface. O detalhe abaixo também foi salvo no log do aplicativo.</p>
           <code>${safeDetails}</code>
+          <a class="retry-link" href="${appEntryHref}">Tentar Recarregar Interface</a>
         </main>
       </body>
     </html>
@@ -310,7 +476,12 @@ function createSplashWindow() {
     backgroundColor: '#00000000',
     webPreferences: {
       contextIsolation: true,
-      nodeIntegration: false
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      experimentalFeatures: false,
+      devTools: !app.isPackaged
     }
   })
 
@@ -337,9 +508,205 @@ function createSplashWindow() {
   })
 }
 
-function createWindow() {
-  writeAppLog('Creating main window')
-  createSplashWindow()
+function getCenteredUpdateBounds(winW = 686, winH = 596) {
+  let targetDisplay = null
+  try {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      targetDisplay = screen.getDisplayMatching(mainWindow.getBounds())
+    }
+  } catch (_) {}
+  if (!targetDisplay) {
+    targetDisplay = screen.getPrimaryDisplay()
+  }
+  const wa = targetDisplay.workArea || targetDisplay.bounds || { x: 0, y: 0, width: 1280, height: 720 }
+  const width = Math.min(winW, Math.max(460, wa.width - 24))
+  const height = Math.min(winH, Math.max(420, wa.height - 24))
+  return {
+    x: Math.round(wa.x + (wa.width - width) / 2),
+    y: Math.round(wa.y + (wa.height - height) / 2),
+    width,
+    height
+  }
+}
+
+function toPublicUpdateInfo(res) {
+  if (!res || typeof res !== 'object') return null
+  const { manifest, ...publicInfo } = res
+  return publicInfo
+}
+
+function syncAppUpdateStatus(publicInfo) {
+  if (!publicInfo || !publicInfo.success) return
+  if (printerMaintenanceService && typeof printerMaintenanceService.setAvailableUpdateVersion === 'function') {
+    printerMaintenanceService.setAvailableUpdateVersion(publicInfo.hasUpdate ? publicInfo.latestVersion : null)
+  }
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
+    try {
+      mainWindow.webContents.send('app:update-status-sync', publicInfo)
+    } catch (_) {}
+  }
+}
+
+function openUpdatePromptWindow(info = null) {
+  if (info && typeof info === 'object') {
+    updateWindowData = toPublicUpdateInfo(info) || info
+    if (updateWindowData.latestVersion) {
+      autoPromptedUpdateVersion = String(updateWindowData.latestVersion).trim()
+    }
+  }
+
+  const bounds = getCenteredUpdateBounds()
+
+  if (updatePromptWindow && !updatePromptWindow.isDestroyed()) {
+    try {
+      updatePromptWindow.setBounds(bounds)
+      if (updatePromptWindow.isMinimized()) updatePromptWindow.restore()
+      if (updateWindowData && updatePromptWindow.webContents && !updatePromptWindow.webContents.isDestroyed()) {
+        updatePromptWindow.webContents.send('app-update-modal:set-data', {
+          info: updateWindowData,
+          theme: currentUiTheme
+        })
+      }
+      updatePromptWindow.show()
+      updatePromptWindow.moveTop()
+      updatePromptWindow.setAlwaysOnTop(true, 'pop-up-menu')
+      setTimeout(() => {
+        try {
+          if (updatePromptWindow && !updatePromptWindow.isDestroyed()) updatePromptWindow.setAlwaysOnTop(false)
+        } catch (_) {}
+      }, 180)
+      updatePromptWindow.focus()
+    } catch (_) {}
+    return
+  }
+
+  updatePromptWindow = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: true,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: false,
+    hasShadow: false,
+    show: false,
+    title: 'Atualização do ThunderTools',
+    icon: path.join(__dirname, 'icon.ico'),
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'updateModalPreload.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      experimentalFeatures: false,
+      devTools: !app.isPackaged
+    }
+  })
+
+  updatePromptWindow.setMenuBarVisibility(false)
+
+  updatePromptWindow.once('ready-to-show', () => {
+    if (!updatePromptWindow || updatePromptWindow.isDestroyed()) return
+    const freshBounds = getCenteredUpdateBounds()
+    updatePromptWindow.setBounds(freshBounds)
+    updatePromptWindow.show()
+    updatePromptWindow.moveTop()
+    // Eleva brevemente na abertura para aparecer no centro da tela mesmo com janela principal na bandeja
+    updatePromptWindow.setAlwaysOnTop(true, 'pop-up-menu')
+    setTimeout(() => {
+      try {
+        if (updatePromptWindow && !updatePromptWindow.isDestroyed()) updatePromptWindow.setAlwaysOnTop(false)
+      } catch (_) {}
+    }, 180)
+    updatePromptWindow.focus()
+  })
+
+  updatePromptWindow.on('close', (e) => {
+    if (isUpdateInstallInProgress && !isQuittingApp) {
+      e.preventDefault()
+    }
+  })
+
+  updatePromptWindow.on('closed', () => {
+    updatePromptWindow = null
+  })
+
+  updatePromptWindow.loadFile(path.join(__dirname, 'updateModal.html')).catch((err) => {
+    writeAppLog(`[AutoUpdater] Falha ao abrir janela de atualização: ${err.message}`)
+  })
+}
+
+async function runAutoUpdateCheck({ automatic = false, force = false } = {}) {
+  try {
+    const updater = getAutoUpdater()
+    const res = await updater.checkForAppUpdate({ force: Boolean(force) })
+    if (res && res.success) {
+      lastVerifiedUpdateCheck = res
+    }
+    const publicInfo = toPublicUpdateInfo(res) || { success: false, error: 'Falha ao verificar atualizações.' }
+    syncAppUpdateStatus(publicInfo)
+
+    if (automatic && publicInfo.success && publicInfo.hasUpdate && publicInfo.latestVersion) {
+      const latVer = String(publicInfo.latestVersion).trim()
+      const allowAutoPopup = publicInfo.strategy !== 'dev-only' || process.env.THUNDERTOOLS_FORCE_UPDATE_WINDOW === '1'
+      if (allowAutoPopup && autoPromptedUpdateVersion !== latVer) {
+        openUpdatePromptWindow(publicInfo)
+      }
+    }
+    return publicInfo
+  } catch (err) {
+    writeAppLog(`[AutoUpdater] Erro na verificação: ${err.message}`)
+    return { success: false, error: err.message }
+  }
+}
+
+function openAndFocusMainWindow(targetTab = null) {
+  if (targetTab) {
+    pendingInitialTab = targetTab
+  }
+
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow({ hiddenAutostart: false })
+    return
+  }
+
+  mainWindow._suppressAutostartReveal = false
+
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore()
+  }
+  if (!mainWindow.isVisible()) {
+    mainWindow.maximize()
+    mainWindow.show()
+  }
+  mainWindow.focus()
+
+  if (pendingInitialTab && mainWindow.webContents && !mainWindow.webContents.isDestroyed() && !mainWindow.webContents.isLoading()) {
+    const tabToOpen = pendingInitialTab
+    pendingInitialTab = null
+    try {
+      mainWindow.webContents.send('app:navigate-tab', tabToOpen)
+    } catch (_) {}
+  }
+}
+
+function requestFullAppQuit() {
+  isQuittingApp = true
+  app.quit()
+}
+
+function createWindow(options = {}) {
+  const hiddenAutostart = Boolean(options.hiddenAutostart)
+  writeAppLog(`Creating main window (hiddenAutostart=${hiddenAutostart})`)
+  if (!hiddenAutostart) {
+    createSplashWindow()
+  }
 
   // 1. Configuração inicial da janela
   mainWindow = new BrowserWindow({
@@ -349,51 +716,57 @@ function createWindow() {
     show: false, 
     title: 'ThunderTools',
     icon: path.join(__dirname, 'icon.ico'),
-    backgroundColor: '#0a0a0a', 
-    
+    backgroundColor: '#0c0d10',
+
     // === AQUI ESTÁ O SEGREDO QUE FALTAVA ===
     titleBarStyle: 'hidden', // Diz ao Electron para esconder a barra cinza padrão do Windows
-    
+
     titleBarOverlay: {
-      color: '#1a1a2e',         // Mesma cor usada no topo do seu CSS (--header-bg)
-      symbolColor: '#747d8c',   // Cor dos botões (X, Minimizar, Maximizar)
-      height: 34                // Altura ideal para alinhar com seus botões
+      color: '#111318',         // Mesma cor sólida do header dark (--hdr-bg)
+      symbolColor: '#a1a1aa',   // Cor neutra dos botões (Minimizar, Maximizar, Fechar)
+      height: 51                // Alinha verticalmente no header de 52px acima da borda de 1px
     },
     // ======================================
     
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      experimentalFeatures: false,
+      devTools: !app.isPackaged
     }
   })
 
+  mainWindow._suppressAutostartReveal = hiddenAutostart
   mainWindow.setMenuBarVisibility(false)
 
   let mainRevealScheduled = false
-  const splashSafetyTimer = setTimeout(() => {
+  const splashSafetyTimer = hiddenAutostart ? null : setTimeout(() => {
     if (splashWindow && !splashWindow.isDestroyed()) {
       closeSplashWindow()
     }
-    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow._suppressAutostartReveal && !mainWindow.isVisible()) {
       mainWindow.maximize()
       mainWindow.show()
     }
   }, 12000)
 
   const revealMainWindow = () => {
-    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isVisible() || mainRevealScheduled) return
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow._suppressAutostartReveal || mainWindow.isVisible() || mainRevealScheduled) return
     mainRevealScheduled = true
     updateSplashStatus('Interface pronta! Abrindo painel...', 100)
     const elapsed = splashShownAt > 0 ? (Date.now() - splashShownAt) : 650
     const delayMs = splashShownAt > 0 ? Math.max(120, 650 - elapsed) : 0
     setTimeout(() => {
-      clearTimeout(splashSafetyTimer)
+      if (splashSafetyTimer) clearTimeout(splashSafetyTimer)
       if (!mainWindow || mainWindow.isDestroyed()) {
         closeSplashWindow()
         return
       }
-      if (!mainWindow.isVisible()) {
+      if (!mainWindow._suppressAutostartReveal && !mainWindow.isVisible()) {
         mainWindow.maximize()
         mainWindow.show()
       }
@@ -407,14 +780,34 @@ function createWindow() {
   })
   
   
-  mainWindow.on('close', () => {
+  mainWindow.on('close', (event) => {
     writeAppLog('Main window close requested')
+    if (!isQuittingApp && printerMaintenanceService && printerMaintenanceService.shouldKeepBackgroundAlive()) {
+      event.preventDefault()
+      closeSplashWindow()
+      mainWindow.hide()
+      writeAppLog('Main window hidden to System Tray (background service/widget active)')
+    }
   })
+  // ── Telemetria 100% Real de Hardware com Inicialização Rápida e Baixo Custo de CPU ──
+  const telemetry = createTelemetry({
+    getWindow: () => mainWindow,
+    log: writeAppLog
+  });
+  activeTelemetry = telemetry;
+
   mainWindow.on('closed', () => {
     writeAppLog('Main window closed')
-    clearTimeout(splashSafetyTimer)
+    if (splashSafetyTimer) clearTimeout(splashSafetyTimer)
     closeSplashWindow()
+    activeTelemetry = null
+    if (telemetry) {
+      telemetry.stop()
+    }
     mainWindow = null
+  })
+  mainWindow.on('unresponsive', () => {
+    writeAppLog('Main window unresponsive')
   })
   mainWindow.webContents.on('render-process-gone', (_, details) => {
     writeAppLog(`Renderer process gone: ${JSON.stringify(details)}`)
@@ -436,28 +829,25 @@ function createWindow() {
       showStartupError('Falha ao carregar a interface', `${errorCode} ${errorDescription}`)
     }
   })
-  // ── Telemetria 100% Real de Hardware com Inicialização Rápida e Baixo Custo de CPU ──
-  const telemetry = createTelemetry({
-    getWindow: () => mainWindow,
-    log: writeAppLog
-  });
-  activeTelemetry = telemetry;
 
   mainWindow.webContents.on('did-finish-load', () => {
     writeAppLog('Renderer finished loading index.html')
     revealMainWindow()
     telemetry.onRendererReady();
+    if (lastVerifiedUpdateCheck && lastVerifiedUpdateCheck.success) {
+      syncAppUpdateStatus(toPublicUpdateInfo(lastVerifiedUpdateCheck))
+    }
+    if (pendingInitialTab && mainWindow && !mainWindow.isDestroyed()) {
+      const tabToOpen = pendingInitialTab
+      pendingInitialTab = null
+      try {
+        mainWindow.webContents.send('app:navigate-tab', tabToOpen)
+      } catch (_) {}
+    }
   })
   mainWindow.loadFile(path.join(__dirname, 'index.html')).catch((error) => {
     writeAppLog(`loadFile failed: ${error.stack || error.message}`)
   })
-
-  mainWindow.once('closed', () => {
-    activeTelemetry = null;
-    if (telemetry) {
-      telemetry.stop();
-    }
-  });
 }
 
 ipcMain.handle('install-thermal-driver', async () => {
@@ -609,6 +999,7 @@ async function relaunchAsAdministrator() {
     ps.on('close', (code) => {
       if (code === 0) {
         writeAppLog('Elevated ThunderTools instance launched successfully; closing current non-elevated instance')
+        isQuittingApp = true
         if (activeTelemetry) {
           try { activeTelemetry.stop() } catch (_) {}
           activeTelemetry = null
@@ -645,24 +1036,253 @@ ipcMain.handle('get-admin-status', async () => {
   return { isAdmin, platform: process.platform }
 })
 
-ipcMain.handle('relaunch-as-admin', async () => {
+ipcMain.handle('relaunch-as-admin', async (event) => {
+  if (!assertMainOrUpdateSender(event)) return { success: false, error: 'Origem IPC não autorizada.' }
   return await relaunchAsAdministrator()
+})
+
+function publishSpoolerAgentState(state) {
+  spoolerAgentState = state
+  if (printerMaintenanceService && typeof printerMaintenanceService.syncAgentAlertState === 'function') {
+    printerMaintenanceService.syncAgentAlertState(state)
+  }
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) continue
+    const isWidget = win.webContents.getURL().toLowerCase().includes('widget.html')
+    if (!isWidget && win !== mainWindow) continue
+    win.webContents.send('spooler-agent:update', state)
+  }
+}
+
+ipcMain.handle('spooler-agent:get-state', () => spoolerAgentState)
+ipcMain.handle('relaunch-app', (event) => {
+  if (!assertMainWindowSender(event)) return { success: false, error: 'Origem não autorizada.' }
+  try {
+    isQuittingApp = true
+    app.relaunch()
+    setTimeout(() => app.exit(0), 150)
+    return { success: true }
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) }
+  }
+})
+
+ipcMain.on('telemetry:set-dashboard-active', (event, active) => {
+  if (!assertMainWindowSender(event)) return
+  if (activeTelemetry && typeof activeTelemetry.setDashboardActive === 'function') {
+    activeTelemetry.setDashboardActive(Boolean(active))
+  }
+})
+
+ipcMain.handle('spooler-agent:open-settings', async () => {
+  try {
+    openAndFocusMainWindow()
+    if (!mainWindow || mainWindow.isDestroyed()) throw new Error('A janela principal do ThunderTools nao esta disponivel.')
+    if (mainWindow.webContents.isLoading()) {
+      await new Promise((resolve) => {
+        let done = false
+        const finish = () => { if (!done) { done = true; clearTimeout(timer); resolve() } }
+        const timer = setTimeout(finish, 5000)
+        mainWindow.webContents.once('did-finish-load', finish)
+        mainWindow.webContents.once('did-fail-load', finish)
+        mainWindow.once('closed', finish)
+      })
+    }
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send('spooler-agent:show-settings')
+    }
+    return { success: true }
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) }
+  }
+})
+
+ipcMain.handle('spooler-agent:settings:get', async () => {
+  if (!spoolerMonitorAgent || !printerMaintenanceService) return { success: false, error: 'Agente indisponível.' }
+  const result = await printerMaintenanceService.listWindowsPrinters()
+  return { success: true, settings: spoolerMonitorAgent.getSettings(), printers: result.printers || [] }
+})
+ipcMain.handle('spooler-agent:settings:save', async (_, settings) => {
+  if (!spoolerMonitorAgent) return { success: false, error: 'Agente indisponível.' }
+  try {
+    const saved = await spoolerMonitorAgent.updateSettings(settings || {})
+    if (printerMaintenanceService && settings && typeof settings.errorAlertsEnabled === 'boolean') {
+      await printerMaintenanceService.applySettingsUpdate({
+        errorAlertsEnabled: settings.errorAlertsEnabled,
+        _fromAgentSync: true
+      }).catch(() => {})
+    }
+    return { success: true, settings: saved }
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) }
+  }
+})
+ipcMain.handle('spooler-agent:check', async () => {
+  if (!spoolerMonitorAgent) return { success: false, error: 'Agente de impressao indisponivel.' }
+  try { return { success: true, state: await spoolerMonitorAgent.check(true) } }
+  catch (err) { return { success: false, error: err instanceof Error ? err.message : String(err), state: spoolerAgentState } }
+})
+ipcMain.handle('spooler-agent:restart-service', async () => {
+  if (!spoolerMonitorAgent) return { success: false, message: 'Agente de impressao indisponivel.' }
+  try {
+    const result = await spoolerMonitorAgent.restartService()
+    if (printerMaintenanceService && printerMaintenanceService._diskCache) printerMaintenanceService._diskCache.updatedAt = 0
+    return result
+  } catch (err) {
+    return { success: false, message: err instanceof Error ? err.message : String(err) }
+  }
+})
+ipcMain.handle('spooler-agent:repair', async (_, action) => {
+  if (!spoolerMonitorAgent) return { success: false, message: 'Agente de impressão indisponível.' }
+  try {
+    const res = await spoolerMonitorAgent.repair(action, () => printerMaintenanceService ? printerMaintenanceService.repairSpoolerEnvironment() : null)
+    if (printerMaintenanceService && printerMaintenanceService._diskCache) {
+      printerMaintenanceService._diskCache.updatedAt = 0
+      printerMaintenanceService.broadcastState({ refreshPrinterHealth: true }).catch(() => {})
+    }
+    return res
+  } catch (err) {
+    return { success: false, message: err instanceof Error ? err.message : String(err) }
+  }
+})
+ipcMain.handle('spooler-agent:cancel-job', async (_, jobId) => {
+  if (!spoolerMonitorAgent) return { success: false, error: 'Agente de impressão indisponível.' }
+  try {
+    const res = await spoolerMonitorAgent.cancelJob(jobId)
+    if (printerMaintenanceService && printerMaintenanceService._diskCache) {
+      printerMaintenanceService._diskCache.updatedAt = 0
+      printerMaintenanceService.broadcastState({ refreshPrinterHealth: true }).catch(() => {})
+    }
+    return res
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) }
+  }
+})
+ipcMain.handle('spooler-agent:test-connection', async (_, printerName = '', options = {}) => {
+  if (!spoolerMonitorAgent) return { success: false, summary: 'Agente de impressão indisponível.' }
+  try {
+    const selected = printerName || (printerMaintenanceService && printerMaintenanceService._store
+      ? printerMaintenanceService._store.getPrinterMaintenance().selectedPrinter
+      : '')
+    return await spoolerMonitorAgent.testPrinterConnection(selected, options || {})
+  } catch (err) {
+    return { success: false, summary: err instanceof Error ? err.message : String(err) }
+  }
+})
+ipcMain.handle('widget:select-printer', async (_, printerName = '') => {
+  const chosen = typeof printerName === 'string' ? printerName.trim() : ''
+  if (!chosen) return { success: false, error: 'Nome da impressora inválido.' }
+  try {
+    let pmState = null
+    if (printerMaintenanceService) {
+      pmState = await printerMaintenanceService.applySettingsUpdate({
+        selectedPrinter: chosen,
+        verificationEnabled: true
+      })
+    }
+    if (spoolerMonitorAgent) {
+      spoolerMonitorAgent.setPrinter(chosen)
+    }
+    return {
+      success: true,
+      state: pmState,
+      agentState: spoolerMonitorAgent ? spoolerMonitorAgent.getState() : spoolerAgentState
+    }
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) }
+  }
+})
+ipcMain.handle('spooler-agent:thunder-ia-diagnose', async (_, printerName = '') => {
+  if (!spoolerMonitorAgent) return { ok: false, summary: 'Agente de impressão indisponível.' }
+  try {
+    const selected = printerName || (printerMaintenanceService && printerMaintenanceService._store
+      ? printerMaintenanceService._store.getPrinterMaintenance().selectedPrinter
+      : '')
+    return await spoolerMonitorAgent.diagnoseWithThunderIa(selected)
+  } catch (err) {
+    return { ok: false, summary: err instanceof Error ? err.message : String(err) }
+  }
+})
+ipcMain.handle('spooler-agent:thunder-ia-fix', async (_, fixAction = '', printerName = '') => {
+  if (!spoolerMonitorAgent) return { success: false, message: 'Agente de impressão indisponível.' }
+  try {
+    const selected = printerName || (printerMaintenanceService && printerMaintenanceService._store
+      ? printerMaintenanceService._store.getPrinterMaintenance().selectedPrinter
+      : '')
+    const res = await spoolerMonitorAgent.applyThunderIaFix(
+      fixAction,
+      selected,
+      () => printerMaintenanceService ? printerMaintenanceService.repairSpoolerEnvironment() : null
+    )
+    if (printerMaintenanceService && printerMaintenanceService._diskCache) {
+      printerMaintenanceService._diskCache.updatedAt = 0
+      printerMaintenanceService._printerHealthCache.updatedAt = 0
+      await printerMaintenanceService.broadcastState({ refreshPrinterHealth: true }).catch(() => {})
+    }
+    return res
+  } catch (err) {
+    return { success: false, message: err instanceof Error ? err.message : String(err) }
+  }
 })
 
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
+    openAndFocusMainWindow()
   })
 
   app.whenReady().then(() => {
-    writeAppLog(`App ready. Packaged: ${app.isPackaged}. App path: ${app.getAppPath()}`)
-    // Cria a janela IMEDIATAMENTE sem aguardar subprocesso síncrono de privilégios
-    createWindow()
+    installSecurityGuards()
+    writeAppLog(`App ready. Packaged: ${app.isPackaged}. Autostart: ${isAutostartBoot}. App path: ${app.getAppPath()}`)
+
+    setTimeout(() => {
+      getStaticHardwareInventory().catch(() => {})
+      if (!lastDiagnosticsCache.data) {
+        collectSystemDiagnosticsData().catch(() => {})
+      }
+    }, 1500)
+
+    // Inicializa serviço de Manutenção Preventiva de Impressão + System Tray + Widget Desktop
+    printerMaintenanceService = new PrinterMaintenanceService({
+      appRoot: __dirname,
+      runPowerShell: runPowerShellScript,
+      getMainWindow: () => mainWindow,
+      openAndFocusMainWindow,
+      requestAppQuit: requestFullAppQuit,
+      onPrinterSelected: (printerName) => {
+        if (spoolerMonitorAgent && printerName) {
+          spoolerMonitorAgent.setPrinter(printerName)
+        }
+      },
+      onErrorAlertsChanged: (enabled) => {
+        if (spoolerMonitorAgent) {
+          spoolerMonitorAgent.settings.errorAlertsEnabled = Boolean(enabled)
+          spoolerMonitorAgent._saveSettings()
+        }
+      },
+      getAgentErrorAlertsEnabled: () => (spoolerMonitorAgent ? spoolerMonitorAgent.getSettings().errorAlertsEnabled !== false : true),
+      getSpoolerAgentState: () => (spoolerMonitorAgent && typeof spoolerMonitorAgent.getState === 'function' ? spoolerMonitorAgent.getState() : spoolerAgentState),
+      onCheckAppUpdate: async () => {
+        const info = await runAutoUpdateCheck({ automatic: false, force: true })
+        openUpdatePromptWindow(info)
+      },
+      log: writeAppLog
+    })
+    printerMaintenanceService.initialize({ isAutostart: isAutostartBoot })
+
+    spoolerMonitorAgent = new SpoolerMonitorAgent(
+      publishSpoolerAgentState,
+      writeAppLog,
+      path.join(app.getPath('userData'), 'spooler-agent-settings.json')
+    )
+    const getSelectedPrinter = () => printerMaintenanceService && printerMaintenanceService._store
+      ? printerMaintenanceService._store.getPrinterMaintenance().selectedPrinter
+      : ''
+    spoolerMonitorAgent.start(getSelectedPrinter() || '').catch(err => writeAppLog(`[SpoolerAgent] ${err.message}`))
+
+    // Se iniciado com --autostart, mantém a janela principal oculta (show: false)
+    createWindow({ hiddenAutostart: isAutostartBoot })
     checkAdminPrivilegesAsync().then((hasAdmin) => {
       if (!hasAdmin) {
         writeAppLog('App running without administrator privileges')
@@ -703,16 +1323,49 @@ if (!gotSingleInstanceLock) {
     setTimeout(() => {
       try { getAutoUpdater().cleanupPostUpdateBackup(writeAppLog) } catch (_) {}
     }, 10000)
+
+    // Verificação automática em segundo plano (boot + a cada 20 min) com abertura da janela central
+    appUpdateBootTimer = setTimeout(() => {
+      runAutoUpdateCheck({ automatic: true, force: false }).catch(() => {})
+    }, 4000)
+    appUpdateCheckInterval = setInterval(() => {
+      runAutoUpdateCheck({ automatic: true, force: true }).catch(() => {})
+    }, 20 * 60 * 1000)
   }).catch((error) => {
     writeAppLog(`App startup failed: ${error.stack || error.message}`)
   })
 }
 app.on('window-all-closed', () => {
+  if (!isQuittingApp && printerMaintenanceService && printerMaintenanceService.shouldKeepBackgroundAlive()) {
+    writeAppLog('All visible windows closed, keeping background service & Tray active')
+    return
+  }
   writeAppLog('All windows closed, quitting app')
   app.quit()
 })
 app.on('before-quit', () => {
   writeAppLog('App before-quit')
+  isQuittingApp = true
+  if (appUpdateBootTimer) {
+    clearTimeout(appUpdateBootTimer)
+    appUpdateBootTimer = null
+  }
+  if (appUpdateCheckInterval) {
+    clearInterval(appUpdateCheckInterval)
+    appUpdateCheckInterval = null
+  }
+  if (updatePromptWindow && !updatePromptWindow.isDestroyed()) {
+    try { updatePromptWindow.destroy() } catch (_) {}
+    updatePromptWindow = null
+  }
+  if (spoolerMonitorAgent) {
+    try { spoolerMonitorAgent.stop() } catch (_) {}
+    spoolerMonitorAgent = null
+  }
+  if (printerMaintenanceService) {
+    try { printerMaintenanceService.dispose() } catch (_) {}
+    printerMaintenanceService = null
+  }
   if (activeTelemetry) {
     try { activeTelemetry.stop() } catch (_) {}
     activeTelemetry = null
@@ -805,8 +1458,12 @@ function unwrapPowerShellInvocation(cmd) {
     return { mode: 'script', script: trimmed, decodedText: trimmed }
   }
 
-  // Caso 1: -EncodedCommand / -ec / -e <base64>
-  const encMatch = trimmed.match(/^powershell(?:\.exe)?\b[\s\S]*?\s-(?:EncodedCommand|ec|e)\s+([A-Za-z0-9+/=]+)\s*$/i)
+  // Flags permitidas antes de -EncodedCommand ou -Command
+  const psHeaderPrefix = /^powershell(?:\.exe)?\b(?:(?:\s+(?:-NoProfile|-NonInteractive|-NoLogo|-NoExit|-Sta|-Mta|-WindowStyle\s+\S+|-ExecutionPolicy\s+\S+|-InputFormat\s+\S+|-OutputFormat\s+\S+|-Version\s+\S+)))*/i
+
+  // Caso 1: -EncodedCommand / -Encoded / -Enc / -Ec / -E <base64>
+  const encRe = new RegExp(`${psHeaderPrefix.source}\\s+-(?:EncodedCommand|EncodedComman|EncodedComma|EncodedComm|EncodedCom|EncodedCo|EncodedC|Encoded|Encode|Encod|Enco|Enc|Ec|E)\\s+([A-Za-z0-9+/=]+)\\s*$`, 'i')
+  const encMatch = trimmed.match(encRe)
   if (encMatch) {
     const b64 = encMatch[1]
     let decodedText = ''
@@ -817,7 +1474,8 @@ function unwrapPowerShellInvocation(cmd) {
   }
 
   // Caso 2: -Command / -c <script>
-  const cmdFlagMatch = trimmed.match(/^powershell(?:\.exe)?\b(?:(?:\s+-(?:NoProfile|NonInteractive|NoLogo|WindowStyle\s+\w+|ExecutionPolicy\s+\w+))*)\s+-(?:Command|c)\s+([\s\S]+)$/i)
+  const cmdRe = new RegExp(`${psHeaderPrefix.source}\\s+-(?:Command|Comman|Comma|Comm|Com|Co|c)\\s+([\\s\\S]+)$`, 'i')
+  const cmdFlagMatch = trimmed.match(cmdRe)
   if (cmdFlagMatch) {
     let inner = cmdFlagMatch[1].trim()
     if (inner.startsWith('"') && inner.endsWith('"') && inner.length >= 2) {
@@ -833,9 +1491,22 @@ function unwrapPowerShellInvocation(cmd) {
 
 // Barreira defensiva de backend contra comandos catastróficos para o SO (especialmente vindos da IA)
 function validateCommandSafety(cmdText, options = {}) {
-  const text = String(cmdText || '').trim()
-  if (!text) return { safe: false, reason: 'Comando vazio.' }
+  const rawText = String(cmdText || '').replace(/\0/g, '').trim()
+  if (!rawText) return { safe: false, reason: 'Comando vazio.' }
 
+  // Desembrulha invocacoes powershell -Enc / -Command caso receba o comando bruto
+  const unwrapped = /^powershell(\.exe)?\b/i.test(rawText) ? unwrapPowerShellInvocation(rawText) : null
+  const sampleSet = new Set([rawText])
+  // Normaliza ofuscação por crases do PowerShell em palavras-chave bloqueadas (ex: i`ex)
+  sampleSet.add(rawText.replace(/`(?=[a-zA-Z0-9])/g, ''))
+  if (unwrapped && unwrapped.decodedText) {
+    const inner = String(unwrapped.decodedText).replace(/\0/g, '').trim()
+    if (inner) {
+      sampleSet.add(inner)
+      sampleSet.add(inner.replace(/`(?=[a-zA-Z0-9])/g, ''))
+    }
+  }
+  const samples = Array.from(sampleSet)
   const isAi = options && options.source === 'ai'
 
   // Bloqueios absolutos (destruição de disco, boot, registro crítico, ACLs do sistema ou download-e-execução)
@@ -848,7 +1519,7 @@ function validateCommandSafety(cmdText, options = {}) {
     { re: /\b(takeown(\.exe)?|icacls(\.exe)?)\b[^\r\n]*(?:C:\\Windows|System32|SysWOW64|%SystemRoot%|%windir%)/i, reason: 'Alteração de permissões/proprietário de diretórios do Windows bloqueada.' },
     { re: /\breg(\.exe)?\s+delete\b[^\r\n]*\b(HKLM|HKEY_LOCAL_MACHINE)\\(SYSTEM|SAM|SECURITY|SOFTWARE\\Microsoft\\Windows NT)\b/i, reason: 'Exclusão de chaves críticas do Registro do Windows bloqueada.' },
     { re: /\bRemove-Item\b[^\r\n]*\b(HKLM:|HKEY_LOCAL_MACHINE)[\\\/](SYSTEM|SAM|SECURITY|SOFTWARE[\\\/]Microsoft[\\\/]Windows NT)\b/i, reason: 'Exclusão de chaves críticas do Registro do Windows bloqueada.' },
-    { re: /\b(Invoke-Expression|\biex\b)\b/i, reason: 'Execução dinâmica de script (Invoke-Expression/iex) bloqueada por segurança.' },
+    { re: /(?:\b(?:Invoke-Expression|iex)\b|\[scriptblock\]::create\b)/i, reason: 'Execução dinâmica de script (Invoke-Expression/ScriptBlock) bloqueada por segurança.' },
     { re: /\b(Invoke-WebRequest|irm|curl|wget)\b[^\r\n]*\|\s*(iex|Invoke-Expression|powershell|cmd)/i, reason: 'Download e execução remota via pipe bloqueada por segurança.' },
     { re: /\b(certutil(\.exe)?\s+.*-urlcache|mshta(\.exe)?\s+http|bitsadmin(\.exe)?\s+\/transfer)\b/i, reason: 'Download/execução remota suspeita bloqueada.' },
     { re: /\b(taskkill(\.exe)?|Stop-Process)\b[^\r\n]*\b(csrss|lsass|smss|wininit|winlogon|services|lsaiso|svchost|ntoskrnl|System)\b/i, reason: 'Encerramento de processo crítico do Windows bloqueado para evitar BSOD.' },
@@ -857,24 +1528,25 @@ function validateCommandSafety(cmdText, options = {}) {
     { re: /\b(rd|rmdir|del|erase|Remove-Item)\b[^\r\n]*(?:["']?[a-z]:\\(?:["'\s\*]|$)|(?:C:|%SystemRoot%|%windir%|\$env:SystemRoot)\\(?:Windows(?:\\\*|\\?["'\s]|$)|(?:Windows\\)?(?:System32|SysWOW64|WinSxS|Users|Program Files)(?:\\\*|\\?["'\s]|$))|(?:%SystemRoot%|%windir%|\$env:SystemRoot)(?:\\\*|\\?["'\s]|$))/i, reason: 'Exclusão em diretório raiz ou crítico do sistema operacional bloqueada.' }
   ]
 
-  for (const rule of hardBlockedRules) {
-    if (rule.re.test(text)) {
-      return { safe: false, reason: rule.reason }
-    }
-  }
-
-  // Regras adicionais estritas para comandos originados pela Thunder IA
-  if (isAi) {
-    const aiBlockedRules = [
-      { re: /\b(shutdown(\.exe)?\s+\/[srp]|Restart-Computer|Stop-Computer)\b/i, reason: 'Reinicialização/desligamento automático pela IA bloqueado (use os controles manuais do app).' },
-      { re: /\b(net\s+user\b[^\r\n]*\/delete|Remove-LocalUser|Disable-LocalUser)\b/i, reason: 'Remoção/desativação de contas de usuário pela IA bloqueada.' },
-      { re: /\b(Set-MpPreference[^\r\n]*-Disable\w*|netsh(\.exe)?\s+advfirewall\s+set\b[^\r\n]*state\s+off\b)/i, reason: 'Desativação do Defender ou Firewall pela IA bloqueada.' },
-      { re: /(?:^|\s)-(e|ec|enc|encodedcommand)\b/i, reason: 'Execução de script ofuscado em Base64 pela IA bloqueada.' },
-      { re: /\bDISM(\.exe)?\b[^\r\n]*\/ResetBase\b/i, reason: 'DISM /ResetBase (irreversível) bloqueado na execução automática da IA.' }
-    ]
-    for (const rule of aiBlockedRules) {
+  for (const text of samples) {
+    for (const rule of hardBlockedRules) {
       if (rule.re.test(text)) {
         return { safe: false, reason: rule.reason }
+      }
+    }
+
+    if (isAi) {
+      const aiBlockedRules = [
+        { re: /\b(shutdown(\.exe)?\s+\/[srp]|Restart-Computer|Stop-Computer)\b/i, reason: 'Reinicialização/desligamento automático pela IA bloqueado (use os controles manuais do app).' },
+        { re: /\b(net\s+user\b[^\r\n]*\/delete|Remove-LocalUser|Disable-LocalUser)\b/i, reason: 'Remoção/desativação de contas de usuário pela IA bloqueada.' },
+        { re: /\b(Set-MpPreference[^\r\n]*-Disable\w*|netsh(\.exe)?\s+advfirewall\s+set\b[^\r\n]*state\s+off\b)/i, reason: 'Desativação do Defender ou Firewall pela IA bloqueada.' },
+        { re: /(?:^|\s)-(e|ec|enc|enco|encod|encode|encoded|encodedcommand)\b/i, reason: 'Execução de script ofuscado em Base64 pela IA bloqueada.' },
+        { re: /\bDISM(\.exe)?\b[^\r\n]*\/ResetBase\b/i, reason: 'DISM /ResetBase (irreversível) bloqueado na execução automática da IA.' }
+      ]
+      for (const rule of aiBlockedRules) {
+        if (rule.re.test(text)) {
+          return { safe: false, reason: rule.reason }
+        }
       }
     }
   }
@@ -924,13 +1596,22 @@ function sanitizeCommandToRun(rawCmd) {
 }
 
 // Function to handle running commands
-ipcMain.handle('run-command', async (_, command, trackingId = null, options = {}) => {
+ipcMain.handle('run-command', async (event, command, trackingId = null, options = {}) => {
+  if (!assertMainWindowSender(event)) {
+    return { success: false, blocked: true, output: 'Solicitação de comando bloqueada: origem inválida.' }
+  }
+  if (typeof command !== 'string' || !command.trim()) {
+    return { success: false, output: 'Comando vazio ou inválido.' }
+  }
   const explicitType = (options && options.type) ? String(options.type).toLowerCase() : null
   let cmdToRun = sanitizeCommandToRun(command)
 
-  // Tratamento especial para comandos que abrem configurações ou URLs externas
+  // Tratamento especial para comandos que abrem configurações ou URLs externas (allowlist estrita ms-settings:)
   if (cmdToRun.startsWith('start ms-settings:')) {
-    const url = cmdToRun.replace('start ', '').trim()
+    const url = cmdToRun.replace(/^start\s+/, '').trim()
+    if (!/^ms-settings:[a-z0-9-]+$/i.test(url)) {
+      return { success: false, blocked: true, output: 'URI de configurações do Windows inválida.' }
+    }
     try {
       await shell.openExternal(url)
       return { success: true, output: `Configurações abertas: ${url}` }
@@ -1125,8 +1806,11 @@ ${innerScript}
       }
 
       runState.child = childProcess
+      const MAX_CMD_OUTPUT_BYTES = 16 * 1024 * 1024
       const stdoutChunks = []
       const stderrChunks = []
+      let stdoutBytes = 0
+      let stderrBytes = 0
       let settled = false
 
       const inspectedText = (psPayload && psPayload.decodedText) ? psPayload.decodedText : cmdToRun
@@ -1150,7 +1834,11 @@ ${innerScript}
       }, timeoutMs) : null
 
       childProcess.stdout?.on('data', chunk => {
-        stdoutChunks.push(chunk)
+        if (stdoutBytes < MAX_CMD_OUTPUT_BYTES) {
+          const remaining = MAX_CMD_OUTPUT_BYTES - stdoutBytes
+          stdoutChunks.push(chunk.length > remaining ? chunk.subarray(0, remaining) : chunk)
+          stdoutBytes += Math.min(chunk.length, remaining)
+        }
         const textChunk = decodeTerminalOutput(chunk)
         const progress = extractCommandProgress(textChunk)
         sendCommandProgress(trackingId, {
@@ -1162,7 +1850,11 @@ ${innerScript}
       })
 
       childProcess.stderr?.on('data', chunk => {
-        stderrChunks.push(chunk)
+        if (stderrBytes < MAX_CMD_OUTPUT_BYTES) {
+          const remaining = MAX_CMD_OUTPUT_BYTES - stderrBytes
+          stderrChunks.push(chunk.length > remaining ? chunk.subarray(0, remaining) : chunk)
+          stderrBytes += Math.min(chunk.length, remaining)
+        }
         const textChunk = decodeTerminalOutput(chunk)
         const progress = extractCommandProgress(textChunk)
         sendCommandProgress(trackingId, {
@@ -1311,12 +2003,21 @@ ipcMain.handle('get-blocked-local-users', () => {
   return BLOCKED_LOCAL_USERS
 })
 
-ipcMain.handle('delete-local-user', async (_, userName) => {
-  const target = String(userName || '').trim()
+ipcMain.handle('delete-local-user', async (event, userName) => {
+  if (!assertMainWindowSender(event)) {
+    return { success: false, output: 'Origem não autorizada para exclusão de usuário.' }
+  }
+  if (typeof userName !== 'string') {
+    return { success: false, output: 'Nome de usuário inválido.' }
+  }
+  const target = userName.replace(/\0/g, '').trim()
+  if (!target || target.length > 64 || /[\\/"[\]:;|=,+*?<>]/.test(target)) {
+    return { success: false, output: 'Nome de usuário contém caracteres inválidos.' }
+  }
   const systemBlockedUsersString = BLOCKED_LOCAL_USERS.map(user => `'${escapePowerShellSingleQuoted(user)}'`).join(',')
   const script = `
 $ErrorActionPreference = 'Stop'
-$target = '${escapePowerShellSingleQuoted(target)}'
+$target = [string]$env:TT_DEL_USER
 $currentUser = [Environment]::UserName
 $interactiveRaw = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName
 $interactiveUser = if ($interactiveRaw) { ($interactiveRaw -split '\\\\')[-1] } else { '' }
@@ -1369,7 +2070,7 @@ Remove-LocalUser -Name $target
 } | ConvertTo-Json -Compress
 `
 
-  const result = await runPowerShellScript(script)
+  const result = await runPowerShellScript(script, 30000, { TT_DEL_USER: target })
   if (!result.success) return { success: false, output: result.output }
 
   return { success: true, output: result.output, user: target }
@@ -1415,12 +2116,11 @@ function parseOutputPing(text) {
 }
 
 
-function measureDirBytesCapped(dirPath, maxDepth = 2, maxState = { files: 0, limit: 600 }) {
+async function measureDirBytesCapped(dirPath, maxDepth = 2, maxState = { files: 0, limit: 600 }) {
   let bytes = 0;
   if (!dirPath || maxDepth < 0 || maxState.files >= maxState.limit) return 0;
   try {
-    if (!fs.existsSync(dirPath)) return 0;
-    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
     for (let i = 0; i < entries.length; i++) {
       if (maxState.files >= maxState.limit) break;
       const entry = entries[i];
@@ -1428,11 +2128,11 @@ function measureDirBytesCapped(dirPath, maxDepth = 2, maxState = { files: 0, lim
       try {
         if (entry.isDirectory()) {
           if (maxDepth > 0) {
-            bytes += measureDirBytesCapped(fullPath, maxDepth - 1, maxState);
+            bytes += await measureDirBytesCapped(fullPath, maxDepth - 1, maxState);
           }
         } else {
           maxState.files++;
-          const st = fs.statSync(fullPath);
+          const st = await fs.promises.stat(fullPath);
           if (st && st.size > 0) bytes += st.size;
         }
       } catch (_) {}
@@ -1441,7 +2141,7 @@ function measureDirBytesCapped(dirPath, maxDepth = 2, maxState = { files: 0, lim
   return bytes;
 }
 
-function scanReclaimableSpaceFast() {
+async function scanReclaimableSpaceFast() {
   const uniquePaths = (arr) => {
     const seen = new Set();
     const out = [];
@@ -1486,22 +2186,22 @@ function scanReclaimableSpaceFast() {
 
   for (const d of tempDirs) {
     const st = { files: 0, limit: 450 };
-    tempBytes += measureDirBytesCapped(d, 2, st);
+    tempBytes += await measureDirBytesCapped(d, 2, st);
     totalFiles += st.files;
   }
   for (const d of wuDirs) {
     const st = { files: 0, limit: 350 };
-    wuBytes += measureDirBytesCapped(d, 2, st);
+    wuBytes += await measureDirBytesCapped(d, 2, st);
     totalFiles += st.files;
   }
   for (const d of werDirs) {
     const st = { files: 0, limit: 350 };
-    werBytes += measureDirBytesCapped(d, 2, st);
+    werBytes += await measureDirBytesCapped(d, 2, st);
     totalFiles += st.files;
   }
   for (const d of browserDirs) {
     const st = { files: 0, limit: 450 };
-    browserBytes += measureDirBytesCapped(d, 2, st);
+    browserBytes += await measureDirBytesCapped(d, 2, st);
     totalFiles += st.files;
   }
 
@@ -1694,8 +2394,11 @@ async function ensureServiceRunningRobust(svcName, targetStartType = 'auto', max
     }
   }
 
-  // 5. Tenta iniciar via net start / sc start
-  await new Promise((r) => exec(`net start ${svcName} 2>nul || sc.exe start ${svcName} 2>nul`, { windowsHide: true }, () => r()));
+  // 5. Tenta iniciar via net start / sc start sem cmd intermediário
+  await new Promise((r) => execFile('net.exe', ['start', svcName], { windowsHide: true, timeout: 4000 }, (err) => {
+    if (!err) return r();
+    execFile('sc.exe', ['start', svcName], { windowsHide: true, timeout: 4000 }, () => r());
+  }));
 
   // 6. Polling com retry ativo até confirmar RUNNING (code 4)
   while (Date.now() - startTs < maxWaitMs) {
@@ -1908,7 +2611,7 @@ async function collectSystemDiagnosticsData(options = {}) {
       }
     } catch (_) {}
 
-    const reclaimable = scanReclaimableSpaceFast();
+    const reclaimable = await scanReclaimableSpaceFast();
     const reclaimableMB = reclaimable.totalMB;
 
     // 4. Análise de Serviços Essenciais (compatível com Windows em Português e Inglês) e Dirty Bit do Volume C:
@@ -2531,14 +3234,6 @@ $gpu = @(Get-CimInstance Win32_VideoController -Property Name,AdapterCompatibili
   return staticHardwarePromise;
 }
 
-// Pré-carrega o inventário estático e o diagnóstico em segundo plano para geração instantânea de PDF (< 0.4s)
-setTimeout(() => {
-  getStaticHardwareInventory().catch(() => {});
-  if (!lastDiagnosticsCache.data) {
-    collectSystemDiagnosticsData().catch(() => {});
-  }
-}, 1500);
-
 async function collectFastReportHardware() {
   const cpus = os.cpus() || [];
   const firstCpu = cpus[0] || {};
@@ -2699,7 +3394,8 @@ ipcMain.handle('get-system-diagnostics', async (_, options = {}) => {
 
 ipcMain.handle('set-diagnostic-schedule', async (_, intervalHours) => {
   const mState = loadMaintenanceState();
-  const hours = parseInt(intervalHours, 10) || 24;
+  const parsed = parseInt(intervalHours, 10);
+  const hours = Number.isFinite(parsed) ? Math.min(720, Math.max(1, parsed)) : 24;
   mState.checkIntervalHours = hours;
   mState.nextScheduledCheck = Date.now() + (hours * 3600 * 1000);
   saveMaintenanceState(mState);
@@ -2722,16 +3418,21 @@ ipcMain.handle('get-diagnostic-schedule', async () => {
   };
 });
 
-ipcMain.handle('record-completed-ai-command', async (_, cmd) => {
+ipcMain.handle('record-completed-ai-command', async (event, cmd) => {
+  if (!isTrustedAppSender(event)) return { success: false, error: 'Origem não autorizada.' };
+  const cleanCmd = typeof cmd === 'string' ? cmd.replace(/\0/g, '').trim().slice(0, 500) : '';
   const mState = loadMaintenanceState();
-  if (cmd) {
-    if (!mState.completedAiCommands.includes(cmd)) {
-      mState.completedAiCommands.push(cmd);
+  if (cleanCmd) {
+    if (!mState.completedAiCommands.includes(cleanCmd)) {
+      mState.completedAiCommands.push(cleanCmd);
+      if (mState.completedAiCommands.length > 100) {
+        mState.completedAiCommands = mState.completedAiCommands.slice(-100);
+      }
     }
-    if (/sfc|dism/i.test(cmd)) {
+    if (/sfc|dism/i.test(cleanCmd)) {
       if (!mState.resolvedAlerts.includes('cbs')) mState.resolvedAlerts.push('cbs');
     }
-    if (/chkdsk/i.test(cmd)) {
+    if (/chkdsk/i.test(cleanCmd)) {
       if (!mState.resolvedAlerts.includes('disk-ntfs')) mState.resolvedAlerts.push('disk-ntfs');
     }
     saveMaintenanceState(mState);
@@ -2840,9 +3541,9 @@ function safePurgeFolder(dirPath, _isNested = false) {
   return { freedBytes, fileCount, skippedCount };
 }
 
-function runShellStatus(cmd, timeoutMs = 8000) {
+function runExecFileStatus(bin, args = [], timeoutMs = 8000) {
   return new Promise((resolve) => {
-    exec(cmd, { encoding: 'buffer', windowsHide: true, timeout: timeoutMs }, (err, stdout, stderr) => {
+    const child = execFile(bin, args, { encoding: 'buffer', windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
       resolve({
         ok: !err,
         code: err && typeof err.code === 'number' ? err.code : (err ? 1 : 0),
@@ -2850,6 +3551,7 @@ function runShellStatus(cmd, timeoutMs = 8000) {
         err: decodeTerminalOutput(stderr || '').trim()
       });
     });
+    try { if (child && child.stdin) child.stdin.end(); } catch (_) {}
   });
 }
 
@@ -2877,7 +3579,7 @@ Get-Process | ForEach-Object {
 Write-Output $count
 `;
   const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
-  const res = await runShellStatus(`powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`, 10000);
+  const res = await runExecFileStatus('powershell.exe', ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], 10000);
   await waitCadence(300);
   const afterMB = Math.round(os.freemem() / (1024 * 1024));
   const freedMB = Math.max(0, afterMB - beforeMB);
@@ -2893,7 +3595,7 @@ async function ensureSecurityServicesReal() {
 
   if (fwBefore.exists && fwBefore.code !== 4) {
     const fwRes = await ensureServiceRunningRobust('mpssvc', 'auto', 4000);
-    await runShellStatus('netsh.exe advfirewall set allprofiles state on 2>nul', 5000);
+    await runExecFileStatus('netsh.exe', ['advfirewall', 'set', 'allprofiles', 'state', 'on'], 5000);
     if (fwRes.verified) actions.push('Firewall reativado');
     else { actions.push('Firewall não pôde ser iniciado (requer Admin/política)'); allOk = false; }
   } else {
@@ -2968,7 +3670,8 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueArg) => {
       // 1. Limpeza do Cache e Downloads do Windows Update
       sendProgress(0, totalSteps, 12, 'task-softwaredist', 'Limpeza do Windows Update', 'running', 'Pausando serviços de update e removendo pacotes obsoletos...');
       await waitCadence(300);
-      await runShellStatus('net stop wuauserv 2>nul & net stop bits 2>nul', 8000);
+      await runExecFileStatus('net.exe', ['stop', 'wuauserv'], 5000);
+      await runExecFileStatus('net.exe', ['stop', 'bits'], 5000);
       const wuRes = safePurgeFolder('C:\\Windows\\SoftwareDistribution\\Download');
       const wuSvc = await ensureServiceRunningRobust('wuauserv', 'demand', 4000);
       const bitsSvc = await ensureServiceRunningRobust('bits', 'delayed-auto', 4000);
@@ -2980,7 +3683,7 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueArg) => {
       // 2. Lixeira (apenas quando explicitamente autorizado pelo usuário)
       if (shouldClearRecycleBin) {
         sendProgress(1, totalSteps, 28, 'task-recycle', 'Esvaziamento da Lixeira', 'running', 'Esvaziando lixeira do Windows em todas as unidades (autorizado pelo usuário)...');
-        const recRes = await runShellStatus('powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"', 10000);
+        const recRes = await runExecFileStatus('powershell.exe', ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-ExecutionPolicy', 'Bypass', '-Command', 'Clear-RecycleBin -Force -ErrorAction SilentlyContinue'], 10000);
         sendProgress(1, totalSteps, 38, 'task-recycle', 'Esvaziamento da Lixeira', recRes.ok ? 'completed' : 'warning', recRes.ok ? 'Lixeira esvaziada definitivamente.' : 'Lixeira parcialmente esvaziada (verifique permissões).');
       } else {
         sendProgress(1, totalSteps, 38, 'task-recycle', 'Esvaziamento da Lixeira', 'completed', 'Lixeira preservada por segurança (marque a opção correspondente se desejar esvaziá-la permanentemente).');
@@ -3089,8 +3792,8 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueArg) => {
 
       // 1. DNS & Winsock
       sendProgress(0, totalSteps, 15, 'task-dns', 'Renovação do Cache DNS e Winsock', 'running', 'Executando ipconfig /flushdns e netsh winsock reset...');
-      const dnsCmd = await runShellStatus('ipconfig.exe /flushdns', 6000);
-      const winsockCmd = await runShellStatus('netsh.exe winsock reset', 6000);
+      const dnsCmd = await runExecFileStatus('ipconfig.exe', ['/flushdns'], 6000);
+      const winsockCmd = await runExecFileStatus('netsh.exe', ['winsock', 'reset'], 6000);
       const dnsSvc = await ensureServiceRunningRobust('Dnscache', 'auto', 3500);
       const dnsOk = dnsCmd.ok && (winsockCmd.ok || !hasAdmin) && dnsSvc.verified;
       const dnsMsg = dnsCmd.ok && winsockCmd.ok
@@ -3153,7 +3856,8 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueArg) => {
 
       // 1. Limpeza do Windows Update e validação dos serviços
       sendProgress(0, totalSteps, 10, 'task-softwaredist', 'Limpeza de Arquivos do Windows Update', 'running', 'Pausando wuauserv e limpando SoftwareDistribution\\Download...');
-      await runShellStatus('net stop wuauserv 2>nul & net stop bits 2>nul', 8000);
+      await runExecFileStatus('net.exe', ['stop', 'wuauserv'], 5000);
+      await runExecFileStatus('net.exe', ['stop', 'bits'], 5000);
       const wuRes = safePurgeFolder('C:\\Windows\\SoftwareDistribution\\Download');
       const wuSvc = await ensureServiceRunningRobust('wuauserv', 'demand', 4000);
       const bitsSvc = await ensureServiceRunningRobust('bits', 'delayed-auto', 4000);
@@ -3164,7 +3868,7 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueArg) => {
       // 2. Temporários, Caches Web, WER e Lixeira opcional (sem Prefetch e sem seguir junções/symlinks)
       sendProgress(1, totalSteps, 28, 'task-recycle', shouldClearRecycleBin ? 'Lixeira, Temporários & Caches Web' : 'Temporários, Caches Web & WER', 'running', shouldClearRecycleBin ? 'Esvaziando Lixeira (autorizado), %TEMP%, Caches de Navegadores e filas WER...' : 'Limpando %TEMP%, Caches de Navegadores e filas WER (Lixeira preservada)...');
       if (shouldClearRecycleBin) {
-        await runShellStatus('powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"', 10000);
+        await runExecFileStatus('powershell.exe', ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-ExecutionPolicy', 'Bypass', '-Command', 'Clear-RecycleBin -Force -ErrorAction SilentlyContinue'], 10000);
       }
       const purgeDirs = [
         process.env.TEMP,
@@ -3202,8 +3906,8 @@ ipcMain.handle('repair-system-issues', async (event, targetIssueArg) => {
 
       // 3. Renovação DNS com verificação do Dnscache (reset Winsock apenas se solicitado ou em reparo de rede)
       sendProgress(2, totalSteps, 52, 'task-dns', 'Renovação do Cache DNS', 'running', shouldResetWinsock ? 'Executando ipconfig /flushdns e netsh winsock reset...' : 'Executando ipconfig /flushdns e validando serviço Dnscache...');
-      const dnsCmd = await runShellStatus('ipconfig.exe /flushdns', 6000);
-      const winsockCmd = shouldResetWinsock ? await runShellStatus('netsh.exe winsock reset', 6000) : { ok: true, skipped: true };
+      const dnsCmd = await runExecFileStatus('ipconfig.exe', ['/flushdns'], 6000);
+      const winsockCmd = shouldResetWinsock ? await runExecFileStatus('netsh.exe', ['winsock', 'reset'], 6000) : { ok: true, skipped: true };
       const dnsSvc = await ensureServiceRunningRobust('Dnscache', 'auto', 3500);
       const dnsOk = dnsCmd.ok && winsockCmd.ok && dnsSvc.verified;
       const dnsMsg = shouldResetWinsock
@@ -3325,7 +4029,15 @@ ipcMain.handle('export-system-report-pdf', async (_, reportType = 'technical', e
     const hwData = await collectFastReportHardware();
     const appVer = app.getVersion();
     const reportModule = getServiceOrderReport();
-    const reportOptions = { ...(extraData || {}), appVersion: appVer };
+    const printerMaintenanceReport = printerMaintenanceService
+      ? printerMaintenanceService.getReportSummary(spoolerMonitorAgent ? spoolerMonitorAgent.getState() : spoolerAgentState)
+      : null;
+    const reportOptions = {
+      embedGoogleFonts: false,
+      printerMaintenanceReport,
+      ...(extraData && typeof extraData === 'object' ? extraData : {}),
+      appVersion: appVer
+    };
 
     let htmlReport = '';
     if (isServiceOrder) {
@@ -3341,7 +4053,13 @@ ipcMain.handle('export-system-report-pdf', async (_, reportType = 'technical', e
 
     const printWin = new BrowserWindow({
       show: false,
-      webPreferences: { nodeIntegration: false, contextIsolation: true }
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: true,
+        webviewTag: false,
+        devTools: false
+      }
     });
 
     try {
@@ -3389,7 +4107,16 @@ ipcMain.handle('generate-service-order-html', async (_, extraData = {}) => {
       diagData = await withTimeout(collectSystemDiagnosticsData(), 2500, fallbackDiag);
     }
     const { buildServiceOrderHtmlReport } = getServiceOrderReport();
-    const html = buildServiceOrderHtmlReport(hwData, diagData, { ...extraData, appVersion: app.getVersion() });
+    const safeExtra = (extraData && typeof extraData === 'object') ? extraData : {};
+    const printerMaintenanceReport = printerMaintenanceService
+      ? printerMaintenanceService.getReportSummary(spoolerMonitorAgent ? spoolerMonitorAgent.getState() : spoolerAgentState)
+      : null;
+    const html = buildServiceOrderHtmlReport(hwData, diagData, {
+      embedGoogleFonts: false,
+      printerMaintenanceReport,
+      ...safeExtra,
+      appVersion: app.getVersion()
+    });
     return { success: true, html };
   } catch (err) {
     writeAppLog(`Erro ao gerar HTML da Ordem de Serviço: ${err.message}`);
@@ -3453,9 +4180,12 @@ ipcMain.handle('get-ai-key-status', async () => {
   };
 });
 
-ipcMain.handle('save-ai-user-key', async (_, rawKey = '') => {
+ipcMain.handle('save-ai-user-key', async (event, rawKey = '') => {
+  if (!assertMainWindowSender(event)) return { success: false, error: 'Origem não autorizada.' };
+  if (rawKey !== null && typeof rawKey !== 'string') return { success: false, error: 'Formato de chave inválido.' };
   try {
-    const res = saveEncryptedUserAiKey(rawKey);
+    const clean = typeof rawKey === 'string' ? rawKey.slice(0, 256) : '';
+    const res = saveEncryptedUserAiKey(clean);
     const gs = getGeminiService();
     return {
       ...res,
@@ -3476,6 +4206,9 @@ ipcMain.handle('get-gemini-models', async () => {
 });
 
 ipcMain.handle('gemini-analyze-diagnostics', async (event, payload) => {
+  if (!assertMainWindowSender(event)) {
+    return { success: false, error: 'Origem não autorizada.' };
+  }
   const onProgress = (progress) => {
     try {
       if (event && event.sender && !event.sender.isDestroyed()) {
@@ -3560,10 +4293,28 @@ ipcMain.handle('reset-system-maintenance', async () => {
   }
 });
 
-ipcMain.handle('open-file-path', async (_, targetPath) => {
+const SAFE_OPEN_EXTENSIONS = new Set([
+  '.pdf', '.html', '.htm', '.txt', '.log', '.csv', '.json', '.png', '.jpg', '.jpeg', '.webp', '.bmp'
+]);
+
+ipcMain.handle('open-file-path', async (event, targetPath) => {
+  if (!assertMainWindowSender(event)) return { success: false, error: 'Origem não autorizada.' };
   try {
-    if (!targetPath) return { success: false, error: 'Caminho inválido.' };
-    const errMsg = await shell.openPath(targetPath);
+    if (typeof targetPath !== 'string' || !targetPath.trim()) return { success: false, error: 'Caminho inválido.' };
+    const cleaned = targetPath.replace(/\0/g, '').trim();
+    if (/^(\\\\|\/\/)/.test(cleaned) || !path.isAbsolute(cleaned)) {
+      return { success: false, error: 'Caminho de rede ou relativo não permitido.' };
+    }
+    const resolved = path.resolve(cleaned);
+    let stat;
+    try { stat = fs.statSync(resolved); } catch (_) { return { success: false, error: 'Arquivo ou pasta não encontrado.' }; }
+    if (!stat.isDirectory()) {
+      const ext = path.extname(resolved).toLowerCase();
+      if (!SAFE_OPEN_EXTENSIONS.has(ext)) {
+        return { success: false, error: `Abertura direta bloqueada para extensão não permitida (${ext || 'sem extensão'}).` };
+      }
+    }
+    const errMsg = await shell.openPath(resolved);
     if (errMsg) return { success: false, error: errMsg };
     return { success: true };
   } catch (err) {
@@ -3571,10 +4322,17 @@ ipcMain.handle('open-file-path', async (_, targetPath) => {
   }
 });
 
-ipcMain.handle('show-item-in-folder', async (_, targetPath) => {
+ipcMain.handle('show-item-in-folder', async (event, targetPath) => {
+  if (!assertMainWindowSender(event)) return { success: false, error: 'Origem não autorizada.' };
   try {
-    if (!targetPath) return { success: false, error: 'Caminho inválido.' };
-    shell.showItemInFolder(targetPath);
+    if (typeof targetPath !== 'string' || !targetPath.trim()) return { success: false, error: 'Caminho inválido.' };
+    const cleaned = targetPath.replace(/\0/g, '').trim();
+    if (/^(\\\\|\/\/)/.test(cleaned) || !path.isAbsolute(cleaned)) {
+      return { success: false, error: 'Caminho de rede ou relativo não permitido.' };
+    }
+    const resolved = path.resolve(cleaned);
+    if (!fs.existsSync(resolved)) return { success: false, error: 'Arquivo não encontrado.' };
+    shell.showItemInFolder(resolved);
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };
@@ -3582,12 +4340,44 @@ ipcMain.handle('show-item-in-folder', async (_, targetPath) => {
 });
 
 
-ipcMain.on('close-window', () => {
+ipcMain.on('close-window', (event) => {
+  if (!assertMainWindowSender(event)) return;
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
 });
 
-ipcMain.handle('save-text-file', async (_, options = {}) => {
-  const { defaultFileName = 'informacoes-de-rede.txt', content = '', title = 'Exportar Informações de Rede' } = options;
+ipcMain.on('window:set-titlebar-theme', (event, theme) => {
+  if (!assertMainWindowSender(event)) return;
+  const isLight = theme === 'light';
+  currentUiTheme = isLight ? 'light' : 'dark';
+  if (updatePromptWindow && !updatePromptWindow.isDestroyed() && updatePromptWindow.webContents && !updatePromptWindow.webContents.isDestroyed()) {
+    try {
+      updatePromptWindow.webContents.send('app-update-modal:theme', currentUiTheme);
+    } catch (_) {}
+  }
+  if (!mainWindow || mainWindow.isDestroyed() || typeof mainWindow.setTitleBarOverlay !== 'function') return;
+  try {
+    mainWindow.setTitleBarOverlay({
+      color: isLight ? '#ffffff' : '#111318',
+      symbolColor: isLight ? '#52525b' : '#a1a1aa',
+      height: 51
+    });
+  } catch (_) {}
+});
+
+ipcMain.handle('save-text-file', async (event, options = {}) => {
+  if (!assertMainWindowSender(event)) return { success: false, error: 'Origem não autorizada.' };
+  const safeOpts = (options && typeof options === 'object') ? options : {};
+  const rawName = typeof safeOpts.defaultFileName === 'string' && safeOpts.defaultFileName.trim()
+    ? safeOpts.defaultFileName.trim()
+    : 'informacoes-de-rede.txt';
+  const defaultFileName = path.basename(rawName.replace(/\0/g, '')) || 'informacoes-de-rede.txt';
+  const content = typeof safeOpts.content === 'string' ? safeOpts.content : '';
+  if (content.length > 10 * 1024 * 1024) {
+    return { success: false, error: 'Conteúdo excede o limite máximo de 10 MB.' };
+  }
+  const title = typeof safeOpts.title === 'string' && safeOpts.title.trim()
+    ? safeOpts.title.trim().slice(0, 120)
+    : 'Exportar Informações de Rede';
   try {
     const parentWin = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
     const isHtml = /\.html?$/i.test(defaultFileName);
@@ -3631,12 +4421,20 @@ ipcMain.handle('save-text-file', async (_, options = {}) => {
   }
 });
 
-ipcMain.handle('select-folder', async (_, options = {}) => {
+ipcMain.handle('select-folder', async (event, options = {}) => {
+  if (!assertMainWindowSender(event)) return { canceled: true, error: 'Origem não autorizada.' };
+  const safeOpts = (options && typeof options === 'object') ? options : {};
+  const title = typeof safeOpts.title === 'string' && safeOpts.title.trim()
+    ? safeOpts.title.trim().slice(0, 120)
+    : 'Selecionar Pasta de Backup de Drivers';
+  const defaultPath = (typeof safeOpts.defaultPath === 'string' && path.isAbsolute(safeOpts.defaultPath) && !/^(\\\\|\/\/)/.test(safeOpts.defaultPath))
+    ? safeOpts.defaultPath
+    : undefined;
   try {
     const parentWin = BrowserWindow.getFocusedWindow() || mainWindow;
     const result = await dialog.showOpenDialog(parentWin, {
-      title: options.title || 'Selecionar Pasta de Backup de Drivers',
-      defaultPath: options.defaultPath,
+      title,
+      defaultPath,
       properties: ['openDirectory']
     });
     if (result.canceled || !result.filePaths || !result.filePaths.length) {
@@ -4188,24 +4986,44 @@ ipcMain.handle('run-speed-test', async (event) => {
 // AUTO-ATUALIZAÇÃO INCREMENTAL POR PATCH (app.asar.gz ~1 MB)
 // ════════════════════════════════════════════════════════════════════════════════
 
-ipcMain.handle('check-app-update', async (_, force = false) => {
-  try {
-    const updater = getAutoUpdater();
-    const res = await updater.checkForAppUpdate({ force: Boolean(force) });
-    if (res && res.success) {
-      lastVerifiedUpdateCheck = res;
-    }
-    if (!res) return { success: false, error: 'Falha ao verificar atualizações.' };
-    // Não envia metadados internos desnecessários além do que a UI usa
-    const { manifest, ...publicInfo } = res;
-    return publicInfo;
-  } catch (err) {
-    writeAppLog(`[AutoUpdater] Erro na verificação: ${err.message}`);
-    return { success: false, error: err.message };
+ipcMain.handle('check-app-update', async (event, force = false) => {
+  if (!assertMainOrUpdateSender(event)) {
+    return { success: false, error: 'Origem IPC não autorizada.' };
+  }
+  return await runAutoUpdateCheck({ automatic: false, force: Boolean(force) });
+});
+
+ipcMain.handle('open-app-update-window', async (event, info = null) => {
+  if (!assertMainOrUpdateSender(event)) {
+    return { success: false, error: 'Origem IPC não autorizada.' };
+  }
+  const resolved = (info && typeof info === 'object')
+    ? info
+    : (toPublicUpdateInfo(lastVerifiedUpdateCheck) || await runAutoUpdateCheck({ automatic: false, force: false }));
+  openUpdatePromptWindow(resolved);
+  return { success: true };
+});
+
+ipcMain.handle('app-update-modal:get-data', (event) => {
+  if (!assertUpdateWindowSender(event)) return null;
+  return {
+    info: updateWindowData || toPublicUpdateInfo(lastVerifiedUpdateCheck),
+    theme: currentUiTheme
+  };
+});
+
+ipcMain.on('app-update-modal:close', (event) => {
+  if (!assertUpdateWindowSender(event) || isUpdateInstallInProgress) return;
+  if (updatePromptWindow && !updatePromptWindow.isDestroyed()) {
+    try { updatePromptWindow.close(); } catch (_) {}
   }
 });
 
 ipcMain.handle('install-app-update', async (event) => {
+  if (!assertMainOrUpdateSender(event)) {
+    return { success: false, error: 'Origem IPC não autorizada.' };
+  }
+  isUpdateInstallInProgress = true;
   try {
     const updater = getAutoUpdater();
     const check = (lastVerifiedUpdateCheck && lastVerifiedUpdateCheck.manifest)
@@ -4213,14 +5031,17 @@ ipcMain.handle('install-app-update', async (event) => {
       : await updater.checkForAppUpdate({ force: true });
 
     if (!check || !check.success) {
+      isUpdateInstallInProgress = false;
       return { success: false, error: check?.error || 'Não foi possível validar o manifesto de atualização.' };
     }
     lastVerifiedUpdateCheck = check;
 
     if (!check.hasUpdate) {
+      isUpdateInstallInProgress = false;
       return { success: false, error: 'O ThunderTools já está na versão mais recente.' };
     }
     if (!check.canApplyPatch) {
+      isUpdateInstallInProgress = false;
       const reason = check.needsAdminForPatch
         ? 'Execute o ThunderTools como Administrador para aplicar o patch na pasta de instalação.'
         : (check.installMode === 'portable'
@@ -4232,15 +5053,18 @@ ipcMain.handle('install-app-update', async (event) => {
     }
 
     const sendProgress = (payload) => {
-      try {
-        if (event && event.sender && !event.sender.isDestroyed()) {
-          event.sender.send('app-update-progress', payload);
-        }
-      } catch (_) {}
+      for (const win of [updatePromptWindow, mainWindow]) {
+        try {
+          if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+            win.webContents.send('app-update-progress', payload);
+          }
+        } catch (_) {}
+      }
     };
 
     const stage = await updater.downloadAndStagePatch(check.manifest, sendProgress);
     if (!stage || !stage.success) {
+      isUpdateInstallInProgress = false;
       return stage || { success: false, error: 'Falha ao preparar o pacote de atualização.' };
     }
 
@@ -4249,37 +5073,99 @@ ipcMain.handle('install-app-update', async (event) => {
     const applyRes = updater.applyStagedPatchAndRestart({
       stagedAsarPath: stage.stagedAsarPath,
       workDir: stage.workDir,
-      onBeforeQuit: () => app.quit(),
+      onBeforeQuit: () => {
+        isQuittingApp = true;
+        app.quit();
+      },
       logFn: writeAppLog
     });
 
     if (!applyRes || !applyRes.success) {
+      isUpdateInstallInProgress = false;
       if (stage.workDir) updater.cleanupStagedWorkDir(stage.workDir);
       return applyRes || { success: false, error: 'Não foi possível iniciar a aplicação do patch.' };
     }
 
     return { success: true, targetVersion: stage.targetVersion, restarting: true };
   } catch (err) {
+    isUpdateInstallInProgress = false;
     writeAppLog(`[AutoUpdater] Erro ao aplicar atualização: ${err.message}`);
     return { success: false, error: err.message };
   }
 });
 
-ipcMain.handle('cancel-app-update', async () => {
+ipcMain.handle('cancel-app-update', async (event) => {
+  if (!assertMainOrUpdateSender(event)) return { cancelled: false };
   try {
-    return { cancelled: getAutoUpdater().cancelPatchDownload() };
+    const cancelled = getAutoUpdater().cancelPatchDownload();
+    if (cancelled) isUpdateInstallInProgress = false;
+    return { cancelled };
   } catch (_) {
     return { cancelled: false };
   }
 });
 
-ipcMain.handle('open-external-update-url', async (_, url) => {
+ipcMain.handle('open-external-update-url', async (event, url) => {
+  if (!assertMainOrUpdateSender(event)) {
+    return { success: false, error: 'Origem IPC não autorizada.' };
+  }
   try {
     const updater = getAutoUpdater();
     if (!updater.isAllowedUpdateUrl(url)) {
       return { success: false, error: 'URL de download fora dos domínios oficiais autorizados.' };
     }
     await shell.openExternal(url);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('notify-native-app-update', async (event, info = {}) => {
+  if (!assertMainWindowSender(event)) return { shown: false };
+  try {
+    if (!info || !info.hasUpdate || !info.latestVersion) return { shown: false };
+    if (typeof Notification === 'undefined' || !Notification.isSupported()) return { shown: false };
+
+    const ver = String(info.latestVersion).trim();
+    if (lastNativeUpdateNotifiedVersion === ver) return { shown: false };
+
+    const isFocused = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused());
+    if (isFocused) return { shown: false };
+
+    lastNativeUpdateNotifiedVersion = ver;
+    const body = info.canApplyPatch
+      ? `Patch rápido (${info.patchSizeLabel || '~1 MB'}) disponível. Clique nesta notificação para ver as novidades e atualizar.`
+      : 'Nova versão disponível. Clique nesta notificação para ver as novidades e atualizar.';
+
+    const nativeNotif = new Notification({
+      title: `ThunderTools v${ver} disponível`,
+      body,
+      icon: path.join(__dirname, 'icon.ico')
+    });
+
+    nativeNotif.on('click', () => {
+      try {
+        openUpdatePromptWindow(info);
+      } catch (_) {}
+    });
+
+    nativeNotif.show();
+    return { shown: true };
+  } catch (_) {
+    return { shown: false };
+  }
+});
+
+ipcMain.handle('open-external-url', async (event, url) => {
+  if (!assertMainWindowSender(event)) {
+    return { success: false, error: 'Origem IPC não autorizada.' };
+  }
+  if (!isSafeExternalHttpsUrl(url)) {
+    return { success: false, error: 'URL externa não permitida pela política de segurança.' };
+  }
+  try {
+    await shell.openExternal(String(url).trim());
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };

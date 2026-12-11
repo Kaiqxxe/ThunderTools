@@ -681,17 +681,17 @@ export function showRamInfoModal(ctx = {}) {
         const searchTerms = `${p.Name} ${p.Id} ${mb}mb`.toLowerCase();
 
         return `
-          <div class="ram-process-row" data-search="${escapeHtml(searchTerms)}" style="display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 14px; background: rgba(255, 255, 255, 0.025); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 9px; margin-bottom: 6px; transition: background 0.2s;">
+          <div class="ram-process-row tt-ram-row" data-search="${escapeHtml(searchTerms)}" style="display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 14px; border-width: 1px; border-style: solid; border-radius: 9px; margin-bottom: 6px;">
             <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1.2;">
-              <span style="font-size: 11px; font-weight: 700; color: #64748b; width: 22px;">#${idx + 1}</span>
+              <span class="tt-dlg-muted" style="font-size: 11px; font-weight: 700; width: 22px;">#${idx + 1}</span>
               <div style="width: 30px; height: 30px; border-radius: 7px; background: rgba(99, 102, 241, 0.12); display: flex; align-items: center; justify-content: center; color: #818cf8; flex-shrink: 0;">
                 <i data-lucide="terminal" style="width: 15px; height: 15px;"></i>
               </div>
               <div style="min-width: 0;">
-                <div style="font-size: 13px; font-weight: 600; color: #f8fafc; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">
+                <div class="tt-ram-proc-name" style="font-size: 13px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">
                   ${escapeHtml(p.Name)}
                 </div>
-                <div style="font-size: 10.5px; color: #64748b;">PID: ${p.Id || 'N/A'}</div>
+                <div class="tt-dlg-muted" style="font-size: 10.5px;">PID: ${Number(p.Id) || 'N/A'}</div>
               </div>
             </div>
 

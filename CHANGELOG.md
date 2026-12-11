@@ -1,5 +1,26 @@
 # ThunderTools — Changelog
 
+## v2.1.5 — Janela Central de Atualizações Automáticas no Meio da Tela
+
+- **Janela Central de Atualizações Automáticas:** Sempre que uma nova versão for lançada, o ThunderTools abre automaticamente uma janela dedicada no meio da tela com o aviso completo, mesmo quando o app principal estiver minimizado ou oculto na bandeja do sistema (`--autostart` / System Tray).
+- **Descrição Completa Antes de Permitir:** Exibe a versão instalada, a versão disponível, a data do lançamento e a lista detalhada de tudo o que foi modificado antes de você escolher **Permitir e Atualizar Agora** ou **Agora não**.
+- **Progresso Ao Vivo, Tema Sincronizado & Atalho no Tray:** Barra de progresso em tempo real com opção de cancelamento seguro, adaptação automática aos temas Claro e Escuro e acesso rápido direto pelo menu do System Tray ou botão de versão no topo.
+- **Monitoramento Confiável em Segundo Plano:** A checagem contínua de atualizações (`4s` no boot e ciclos de `20 min`) passa a rodar no processo principal com isolamento IPC dedicado (`updateModalPreload.js`).
+
+---
+
+## v2.1.4 — Widget em Tempo Real, Disponibilidade Real & ThunderIA Contextual
+
+- **Detecção Automática em Tempo Real no Agente de Spooler:** Novo monitor contínuo sem exigir privilégio de Administrador (`Win32_PrintJob` com `StatusMask` + fallback textual) detecta trabalhos na fila em menos de 1 segundo e atualiza o Widget ao vivo.
+- **Disponibilidade Real de Impressoras (TCP/IP, WSD e USB):** Validação real via Ping ICMP nativo, sonda TCP paralela (`9100`/`515`/`631`), nó Plug & Play WSD (`DAFWSDPROVIDER`) e dispositivo `USBPRINT`, eliminando falsos status "Online".
+- **ThunderIA no Widget Apenas ao Detectar Erro + Animação Inline:** O botão **ThunderIA** aparece somente quando há falha no Spooler ou na Impressão, executa análise animada dentro do próprio widget, corrige falhas de software ou informa se requer intervenção técnica e libera o botão **Saber mais**.
+- **Troca de Impressora, Alerta Configurável & Correção IA pelo Widget:** Seletor inline com status físico real, diagnóstico/reparo sem abrir a janela principal e opção para ativar ou silenciar alertas de erro.
+- **Fila Seletiva, Ping/DHCP, Economia de Tinta 307 & Perfis CMYK:** Cancelamento individual por ID/`.SPL`, alerta de troca de IP via DHCP, checagem de impressões recentes (Event ID 307) e padrões Epson EcoTank / Canon MegaTank / HP Ink Tank integrados aos laudos HTML/PDF.
+- **Janela de Atualização Transparente & Erros Amigáveis:** Ao identificar nova versão, o ThunderTools exibe automaticamente no aplicativo o resumo detalhado do que foi modificado antes de o usuário permitir a instalação.
+- **Estabilidade de Layout:** Contenção responsiva de botões e cards na Manutenção Preventiva, contraste aprimorado e proteção na criação de chaves de Registro para reparos de Spooler.
+
+---
+
 ## v2.1.3 — Modo "Começar a registrar" para Laudos & Nova Logo Oficial (Patch Leve)
 
 - **Gravação de Sessão de Diagnóstico ("Começar a registrar"):** Botão dedicado no topo do aplicativo e na aba Início que grava automaticamente todos os testes, diagnósticos, reparos e análises da Thunder IA executados a partir daquele momento — com categoria, duração, status exato e evidência real medida.

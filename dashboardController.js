@@ -227,10 +227,35 @@ let selectedDiskMount = (() => {
   try { return localStorage.getItem('thundertools_selected_disk') || 'C:'; } catch (_) { return 'C:'; }
 })();
 let lastReceivedDisks = [];
+let lastDashboardData = null;
 let netHistory = [];
 let isDashboardInitialized = false;
 let lastDiagnosticData = null;
 let completedAiCommands = new Set();
+
+function isLightThemeActive() {
+  return Boolean(document.body && document.body.getAttribute('data-theme') === 'light');
+}
+
+function getTelemetryChartPalette(level = 'normal') {
+  const light = isLightThemeActive();
+  if (level === 'critical') {
+    return {
+      stroke: light ? '#dc2626' : '#ef4444',
+      fill: light ? 'rgba(220, 38, 38, 0.08)' : 'rgba(239, 68, 68, 0.09)'
+    };
+  }
+  if (level === 'warning') {
+    return {
+      stroke: light ? '#d97706' : '#f59e0b',
+      fill: light ? 'rgba(217, 119, 6, 0.08)' : 'rgba(245, 158, 11, 0.09)'
+    };
+  }
+  return {
+    stroke: light ? '#4f46e5' : '#6366f1',
+    fill: light ? 'rgba(79, 70, 229, 0.08)' : 'rgba(99, 102, 241, 0.09)'
+  };
+}
 
 export function initDashboardController(options = {}) {
   if (options && options.toast) currentToastFn = options.toast;
@@ -325,9 +350,10 @@ export function initDashboardController(options = {}) {
     });
   }
 
-  // Inicializa gráficos vazios ou com base real
-  drawWaveChart(cpuCanvas, cpuHistory.length ? cpuHistory : [0, 0, 0, 0, 0], '#818cf8', 'rgba(129, 140, 248, 0.35)', 100);
-  drawWaveChart(netCanvas, netHistory.length ? netHistory : [0, 0, 0, 0, 0], '#38bdf8', 'rgba(56, 189, 248, 0.35)', 1.0);
+  // Inicializa gráficos vazios ou com base real sem brilho/gradiente
+  const initPalette = getTelemetryChartPalette('normal');
+  drawWaveChart(cpuCanvas, cpuHistory.length ? cpuHistory : [0, 0, 0, 0, 0], initPalette.stroke, initPalette.fill, 100);
+  drawWaveChart(netCanvas, netHistory.length ? netHistory : [0, 0, 0, 0, 0], initPalette.stroke, initPalette.fill, 1.0);
 
   function showReportFormatModal(onSelect) {
     const existing = document.getElementById('report-format-modal-overlay');
@@ -738,7 +764,7 @@ export function initDashboardController(options = {}) {
                 window.toast('success', 'Relatório PDF Exportado', `O Relatório ${typeName} foi gerado e salvo com sucesso!`);
               }
               btnExportPdf.innerHTML = `
-                <i data-lucide="check" style="width:16px;height:16px;color:#86efac"></i>
+                <i data-lucide="check" style="width:14px;height:14px;color:var(--inicio-status-ok)"></i>
                 <span>Relatório Salvo!</span>
               `;
             } else {
@@ -1964,9 +1990,9 @@ export function initDashboardController(options = {}) {
           resultBanner.style.background = 'rgba(245, 158, 11, 0.1)';
           resultBanner.style.border = '1px solid rgba(245, 158, 11, 0.35)';
           resultTitle.style.color = '#f59e0b';
-          resultTitle.innerHTML = `<i data-lucide="alert-triangle" style="width:18px;height:18px"></i> Reparo Automático Concluído • ${remainingAlerts.length > 0 ? `${remainingAlerts.length} Ponto(s) Requerem Ferramenta Específica` : 'Atenção Necessária'}`;
-          resultSub.style.color = '#cbd5e1';
-          resultSub.innerHTML = `${metricsLine}<br><span style="display:inline-block;margin-top:4px;">Os itens resolvidos foram marcados em <strong style="color:#34d399;">verde</strong> na Etapa 1 acima. Para os alertas restantes, clique diretamente nas <strong>ferramentas recomendadas</strong> dentro de cada card.</span>`;
+          resultTitle.innerHTML = `<i data-lucide="alert-triangle" style="width:18px;height:18px"></i> Reparo Automático Concluído • ${remainingAlerts.length > 0 ? `${Number(remainingAlerts.length)} Ponto(s) Requerem Ferramenta Específica` : 'Atenção Necessária'}`;
+          resultSub.style.color = 'var(--dlg-body)';
+          resultSub.innerHTML = `${metricsLine}<br><span style="display:inline-block;margin-top:4px;">Os itens resolvidos foram marcados em <strong class="tt-exec-status is-ok">verde</strong> na Etapa 1 acima. Para os alertas restantes, clique diretamente nas <strong>ferramentas recomendadas</strong> dentro de cada card.</span>`;
 
           footer.innerHTML = `
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -2017,7 +2043,7 @@ export function initDashboardController(options = {}) {
           resultBanner.style.border = '1px solid rgba(16, 185, 129, 0.35)';
           resultTitle.style.color = '#34d399';
           resultTitle.innerHTML = '<i data-lucide="check-circle" style="width:18px;height:18px"></i> Todos os Alertas Resolvidos e Verificados!';
-          resultSub.style.color = '#cbd5e1';
+          resultSub.style.color = 'var(--dlg-body)';
           resultSub.innerHTML = `${metricsLine}<br><span style="display:inline-block;margin-top:4px;">A re-auditoria confirmou que todos os 6 subsistemas monitorados estão saudáveis.</span>`;
 
           footer.innerHTML = `
@@ -2073,37 +2099,70 @@ export function initDashboardController(options = {}) {
     });
   }
 
+  // Redesenha gráficos e barras instantaneamente ao alternar Dark/Light mode
+  if (typeof MutationObserver !== 'undefined' && document.body) {
+    const themeObserver = new MutationObserver(() => {
+      redrawTelemetryForCurrentTheme();
+    });
+    themeObserver.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['data-theme']
+    });
+  }
+
   // Escala a auditoria inicial para não disputar CPU com a primeira pintura da janela
   setTimeout(() => {
     runDiagnosticsCheck();
   }, 750);
 }
 
+function redrawTelemetryForCurrentTheme() {
+  if (lastDashboardData) {
+    renderDashboardTelemetry(lastDashboardData);
+    return;
+  }
+  const cpuCanvas = document.getElementById('cpu-chart-canvas');
+  const netCanvas = document.getElementById('net-chart-canvas');
+  const palette = getTelemetryChartPalette('normal');
+  drawWaveChart(cpuCanvas, cpuHistory.length ? cpuHistory : [0, 0, 0, 0, 0], palette.stroke, palette.fill, 100);
+  drawWaveChart(netCanvas, netHistory.length ? netHistory : [0, 0, 0, 0, 0], palette.stroke, palette.fill, 1.0);
+}
+
 export function updateDashboardMetrics(data) {
   if (!data) return;
+
+  lastDashboardData = data;
 
   try {
     updateLiveRamModalStats(data);
   } catch (_) {}
 
-  // 1. CPU Real com Cor Dinâmica quando próximo de 100%
   if (data.cpu !== undefined) {
     cpuHistory.push(data.cpu);
     if (cpuHistory.length > 15) cpuHistory.shift();
+  }
 
+  if (data.netRx !== undefined || data.netTx !== undefined) {
+    const rx = typeof data.netRx === 'number' ? data.netRx : (data.netRx ? parseFloat(data.netRx) : 0);
+    const tx = typeof data.netTx === 'number' ? data.netTx : (data.netTx ? parseFloat(data.netTx) : 0);
+    const throughput = +(rx + tx).toFixed(3);
+    netHistory.push(throughput);
+    if (netHistory.length > 20) netHistory.shift();
+  }
+
+  renderDashboardTelemetry(data);
+}
+
+function renderDashboardTelemetry(data) {
+  if (!data) return;
+  const light = isLightThemeActive();
+
+  // 1. CPU Real
+  if (data.cpu !== undefined) {
     const cpuCanvas = document.getElementById('cpu-chart-canvas');
-    let strokeColor = '#818cf8';
-    let fillColor = 'rgba(129, 140, 248, 0.35)';
-
-    if (data.cpu >= 90) {
-      strokeColor = '#ef4444';
-      fillColor = 'rgba(239, 68, 68, 0.38)';
-    } else if (data.cpu >= 75) {
-      strokeColor = '#f59e0b';
-      fillColor = 'rgba(245, 158, 11, 0.35)';
-    }
-
-    drawWaveChart(cpuCanvas, cpuHistory, strokeColor, fillColor, 100);
+    const cpuLevel = data.cpu >= 90 ? 'critical' : (data.cpu >= 75 ? 'warning' : 'normal');
+    const palette = getTelemetryChartPalette(cpuLevel);
+    drawWaveChart(cpuCanvas, cpuHistory.length ? cpuHistory : [data.cpu], palette.stroke, palette.fill, 100);
   }
   if (data.cpuFreq !== undefined) {
     const el = document.getElementById('dash-cpu-freq');
@@ -2114,7 +2173,7 @@ export function updateDashboardMetrics(data) {
     if (el) el.textContent = `${data.processesCount}`;
   }
 
-  // 2. RAM Real com Cor Dinâmica quando próximo de 100%
+  // 2. RAM Real (traço sólido sem gradiente/glow)
   if (data.ram !== undefined) {
     const pctEl = document.getElementById('dash-ram-pct');
     if (pctEl) pctEl.textContent = `${data.ram}%`;
@@ -2123,25 +2182,23 @@ export function updateDashboardMetrics(data) {
     const statusEl = document.getElementById('dash-ram-status');
 
     if (circle) {
-      const circ = 226.19;
+      const circ = 251.33;
       const offset = circ - (data.ram / 100) * circ;
       circle.style.strokeDashoffset = offset;
+      circle.style.filter = 'none';
 
       if (data.ram >= 90) {
-        circle.setAttribute('stroke', 'url(#ramRingGradientCritical)');
-        circle.style.filter = 'drop-shadow(0 0 6px rgba(239, 68, 68, 0.7))';
-        if (pctEl) pctEl.style.color = '#ef4444';
-        if (statusEl) { statusEl.textContent = 'Crítico'; statusEl.style.color = '#ef4444'; }
+        circle.setAttribute('stroke', light ? '#dc2626' : '#ef4444');
+        if (pctEl) pctEl.dataset.state = 'crit';
+        if (statusEl) { statusEl.textContent = 'Crítico'; statusEl.dataset.state = 'crit'; }
       } else if (data.ram >= 75) {
-        circle.setAttribute('stroke', 'url(#ramRingGradientWarning)');
-        circle.style.filter = 'drop-shadow(0 0 6px rgba(245, 158, 11, 0.6))';
-        if (pctEl) pctEl.style.color = '#f59e0b';
-        if (statusEl) { statusEl.textContent = 'Atenção'; statusEl.style.color = '#f59e0b'; }
+        circle.setAttribute('stroke', light ? '#d97706' : '#f59e0b');
+        if (pctEl) pctEl.dataset.state = 'warn';
+        if (statusEl) { statusEl.textContent = 'Atenção'; statusEl.dataset.state = 'warn'; }
       } else {
-        circle.setAttribute('stroke', 'url(#ramRingGradient2)');
-        circle.style.filter = 'drop-shadow(0 0 5px rgba(99, 102, 241, 0.5))';
-        if (pctEl) pctEl.style.color = '#f1f5f9';
-        if (statusEl) { statusEl.textContent = 'Otimizado'; statusEl.style.color = '#22c55e'; }
+        circle.setAttribute('stroke', light ? '#4f46e5' : '#6366f1');
+        if (pctEl) delete pctEl.dataset.state;
+        if (statusEl) { statusEl.textContent = 'Otimizado'; statusEl.dataset.state = 'ok'; }
       }
     }
   }
@@ -2162,7 +2219,7 @@ export function updateDashboardMetrics(data) {
     if (el) el.textContent = `${data.ramUsedGB} GB`;
   }
 
-  // 3. Temperatura Térmica (CPU) com Cor Dinâmica
+  // 3. Temperatura Térmica (CPU) sem glow
   const driverBanner = document.getElementById('dash-temp-driver-banner');
   if (data.temp !== undefined && data.temp !== null) {
     const tempArc = document.getElementById('dash-temp-gauge-arc');
@@ -2193,35 +2250,40 @@ export function updateDashboardMetrics(data) {
       const tPct = Math.min(100, Math.max(0, (data.temp / 100) * 100));
       const offset = totalArc - (tPct / 100) * totalArc;
       tempArc.style.strokeDashoffset = offset;
+      tempArc.style.filter = 'none';
 
-      let tColor = '#22c55e';
+      let tColor = light ? '#16a34a' : '#22c55e';
       let tStatus = 'Normal';
+      let tState = 'ok';
 
       if (data.temp >= 80) {
-        tColor = '#ef4444';
+        tColor = light ? '#dc2626' : '#ef4444';
         tStatus = 'Elevada';
+        tState = 'crit';
       } else if (data.temp >= 68) {
-        tColor = '#f59e0b';
+        tColor = light ? '#d97706' : '#f59e0b';
         tStatus = 'Atenção';
+        tState = 'warn';
       }
 
       tempArc.style.stroke = tColor;
-      tempArc.style.filter = `drop-shadow(0 0 6px ${tColor}aa)`;
       if (tempPivot) tempPivot.style.fill = tColor;
-      if (tempValEl) tempValEl.style.color = tColor;
+      if (tempValEl) {
+        if (tState === 'ok') delete tempValEl.dataset.state;
+        else tempValEl.dataset.state = tState;
+      }
       if (tempStatusEl) {
         tempStatusEl.textContent = tStatus;
-        tempStatusEl.style.color = tColor;
+        tempStatusEl.dataset.state = tState;
       }
     }
   } else if (data.tempSource === 'none' || (data.temp === null && data.tempSource)) {
-    // Nenhuma fonte de temperatura nesta máquina (sem zona ACPI e sem PawnIO)
     const tempValEl = document.getElementById('dash-temp-val');
     const tempStatusEl = document.getElementById('dash-temp-status');
     const tempArc = document.getElementById('dash-temp-gauge-arc');
     if (tempValEl) {
       tempValEl.textContent = 'N/D';
-      tempValEl.style.color = '#64748b';
+      tempValEl.dataset.state = 'muted';
       tempValEl.title = 'Sensor não exposto ao Windows. Ative o driver térmico seguro PawnIO para ler hardware direto.';
     }
     if (tempArc) {
@@ -2230,14 +2292,14 @@ export function updateDashboardMetrics(data) {
     }
     if (tempStatusEl) {
       tempStatusEl.textContent = 'Sensor indisponível';
-      tempStatusEl.style.color = '#64748b';
+      tempStatusEl.dataset.state = 'muted';
     }
     if (driverBanner && data.canInstallPawnio && !data.pawnio) {
       driverBanner.style.display = 'block';
     }
   }
 
-  // 4. Armazenamento com Seleção de Disco (Múltiplas Unidades: C:, D:, E:, etc.)
+  // 4. Armazenamento com Seleção de Disco
   if (Array.isArray(data.disks) && data.disks.length > 0) {
     lastReceivedDisks = data.disks;
     syncDiskSelectDropdown(data.disks);
@@ -2246,19 +2308,15 @@ export function updateDashboardMetrics(data) {
     renderDiskMetricValues(data.diskUsage, data.diskTotalGB);
   }
 
-  // 5. Rede Real (Download, Upload, Picos em Tempo Real e Escala Dinâmica Inteligente)
+  // 5. Rede Real (traço sólido sem glow/gradiente)
   const rx = typeof data.netRx === 'number' ? data.netRx : (data.netRx ? parseFloat(data.netRx) : 0);
   const tx = typeof data.netTx === 'number' ? data.netTx : (data.netTx ? parseFloat(data.netTx) : 0);
 
   if (data.netRx !== undefined || data.netTx !== undefined) {
-    // Registra Throughput Total (Download + Upload) para visualização precisa de picos em ambas as direções
-    const throughput = +(rx + tx).toFixed(3);
-    netHistory.push(throughput);
-    if (netHistory.length > 20) netHistory.shift();
-
     const netCanvas = document.getElementById('net-chart-canvas');
     const netCeiling = getDynamicNetCeiling(netHistory);
-    drawWaveChart(netCanvas, netHistory, '#38bdf8', 'rgba(56, 189, 248, 0.35)', netCeiling);
+    const netPalette = getTelemetryChartPalette('normal');
+    drawWaveChart(netCanvas, netHistory.length ? netHistory : [0], netPalette.stroke, netPalette.fill, netCeiling);
 
     const scaleTop = document.getElementById('dash-net-scale-top');
     const scaleMid = document.getElementById('dash-net-scale-mid');
@@ -2282,7 +2340,7 @@ export function updateDashboardMetrics(data) {
     }
   }
 
-  // 6. Velocidade do Disco (C:) com Velocímetro Animado Suave em Tempo Real
+  // 6. Velocidade do Disco (C:) sem glow
   const ioSpeed = (data.diskIO !== undefined && data.diskIO !== null) ? Number(data.diskIO) : 0;
   const valEl = document.getElementById('dash-disk-speed-val');
   const ioValEl = document.getElementById('dash-disk-io-val');
@@ -2302,34 +2360,37 @@ export function updateDashboardMetrics(data) {
     const offset = totalArc - (pct / 100) * totalArc;
 
     arc.style.strokeDashoffset = offset;
+    arc.style.filter = 'none';
     needle.style.transform = `rotate(${deg}deg)`;
 
-    let speedColor = '#38bdf8';
+    let speedColor = light ? '#71717a' : '#71717a';
     let sStatus = 'Normal';
-    let sColor = '#22c55e';
+    let sState = 'ok';
 
     if (ioSpeed >= 80) {
-      speedColor = '#ef4444';
+      speedColor = light ? '#dc2626' : '#ef4444';
       sStatus = 'Intensa';
-      sColor = '#ef4444';
+      sState = 'crit';
     } else if (ioSpeed >= 30) {
-      speedColor = '#f59e0b';
+      speedColor = light ? '#d97706' : '#f59e0b';
       sStatus = 'Moderada';
-      sColor = '#f59e0b';
+      sState = 'warn';
     } else if (ioSpeed > 0.5) {
-      speedColor = '#38bdf8';
+      speedColor = light ? '#4f46e5' : '#6366f1';
       sStatus = 'Ativo';
-      sColor = '#38bdf8';
+      sState = 'active';
     }
 
     arc.style.stroke = speedColor;
-    arc.style.filter = `drop-shadow(0 0 6px ${speedColor}aa)`;
     needle.style.stroke = speedColor;
     if (pivot) pivot.style.fill = speedColor;
-    if (valEl) valEl.style.color = speedColor;
+    if (valEl) {
+      if (sState === 'warn' || sState === 'crit') valEl.dataset.state = sState;
+      else delete valEl.dataset.state;
+    }
     if (speedStatusEl) {
       speedStatusEl.textContent = sStatus;
-      speedStatusEl.style.color = sColor;
+      speedStatusEl.dataset.state = sState;
     }
   }
 }
@@ -2365,7 +2426,7 @@ function updateDiagnosticBanner(diag) {
 
   const isAttention = diag.status === 'attention' && !diag.hasSolvedIssues;
 
-  // Atualização dos Badges de Saúde e Armazenamento no topo
+  // Atualização dos indicadores de Saúde e Armazenamento no cabeçalho
   if (scorePill && scoreText) {
     if (diag.healthScore !== undefined) {
       scorePill.style.display = 'inline-flex';
@@ -2381,7 +2442,7 @@ function updateDiagnosticBanner(diag) {
       storagePill.style.display = 'inline-flex';
       const freeNum = Number(diag.freeGB) || 0;
       const reclaimStr = diag.reclaimLabel ? ` • ${diag.reclaimLabel}` : '';
-      storageText.textContent = `${freeNum.toFixed(1)} GB Livres${reclaimStr}`;
+      storageText.textContent = `${freeNum.toFixed(1)} GB livres${reclaimStr}`;
     } else {
       storagePill.style.display = 'none';
     }
@@ -2391,19 +2452,17 @@ function updateDiagnosticBanner(diag) {
     banner.classList.add('attention');
     headline.classList.add('attention');
 
-    // Separa o título principal dos parênteses de métricas técnicas para não poluir o visual
     let rawTitle = diag.message || 'Pontos de Atenção Encontrados';
     const cleanHeadline = rawTitle.replace(/\s*\([^)]*\)\s*$/, '').trim();
-    headline.textContent = cleanHeadline || 'Diagnóstico IA: Pontos de Atenção Detectados';
+    headline.textContent = cleanHeadline || 'Diagnóstico: Pontos de Atenção Detectados';
 
-    // Limpa redundância de "Score de Saúde: ..." se já exibido de forma elegante no badge superior
     let rawSub = diag.subtext || 'Alertas detectados no sistema.';
     const cleanSub = rawSub.replace(/^Score de Sa[uú]de:[^.]+\.\s*/i, '').trim();
     if (subtext) subtext.textContent = cleanSub || rawSub;
 
     if (iconWrapper) {
       iconWrapper.className = 'tt-diag-icon-wrapper attention';
-      iconWrapper.innerHTML = '<i data-lucide="alert-triangle" style="width:24px;height:24px"></i>';
+      iconWrapper.innerHTML = '<i data-lucide="alert-triangle" style="width:18px;height:18px"></i>';
     }
     if (btnFix && !btnFix.classList.contains('success')) {
       btnFix.style.display = 'inline-flex';
@@ -2411,11 +2470,11 @@ function updateDiagnosticBanner(diag) {
   } else {
     banner.classList.remove('attention');
     headline.classList.remove('attention');
-    headline.textContent = diag.message || 'Sistema Operando Normalmente & Otimizado';
-    if (subtext) subtext.textContent = diag.subtext || 'Nenhuma lentidão detectada em segundo plano. Métricas do Windows estão dentro dos padrões ideais.';
+    headline.textContent = diag.message || 'Sistema Operando Normalmente';
+    if (subtext) subtext.textContent = diag.subtext || 'Nenhuma lentidão detectada em segundo plano. Métricas do Windows dentro dos padrões esperados.';
     if (iconWrapper) {
       iconWrapper.className = 'tt-diag-icon-wrapper';
-      iconWrapper.innerHTML = '<i data-lucide="shield-check" style="width:24px;height:24px;color:#10b981;"></i>';
+      iconWrapper.innerHTML = '<i data-lucide="check-circle-2" style="width:18px;height:18px"></i>';
     }
     if (btnFix && !btnFix.classList.contains('success')) {
       btnFix.style.display = 'none';
@@ -2462,53 +2521,51 @@ function drawWaveChart(canvas, dataPoints, strokeColor, fillColor, customMax = n
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
+  const padLeft = 48;
+  const padRight = 2;
+  const plotW = Math.max(1, w - padLeft - padRight);
   const max = (customMax !== null && customMax > 0) ? customMax : Math.max(10, ...dataPoints);
-  const step = w / Math.max(1, (dataPoints.length - 1));
+  const step = plotW / Math.max(1, (dataPoints.length - 1));
 
-  // Linhas guia do grid
-  const isLight = document.body && document.body.getAttribute('data-theme') === 'light';
-  ctx.strokeStyle = isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.05)';
+  // Linhas guia sutis do grid (1px) alinhadas com a área do gráfico
+  const isLight = isLightThemeActive();
+  ctx.strokeStyle = isLight ? 'rgba(24, 24, 27, 0.08)' : 'rgba(255, 255, 255, 0.06)';
   ctx.lineWidth = 1;
-  ctx.setLineDash([3, 3]);
+  ctx.setLineDash([2, 3]);
 
   ctx.beginPath();
-  ctx.moveTo(35, h * 0.2);
-  ctx.lineTo(w, h * 0.2);
+  ctx.moveTo(padLeft, h * 0.2);
+  ctx.lineTo(w - padRight, h * 0.2);
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.moveTo(35, h * 0.6);
-  ctx.lineTo(w, h * 0.6);
+  ctx.moveTo(padLeft, h * 0.55);
+  ctx.lineTo(w - padRight, h * 0.55);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Desenho da onda com gradiente preenchido
+  // Linha limpa e nítida sem glow ou gradiente
   ctx.beginPath();
   dataPoints.forEach((val, i) => {
-    const x = i * step;
+    const x = padLeft + i * step;
     const clampedVal = Math.min(Math.max(0, val), max);
     const y = h - (clampedVal / max) * (h - 14) - 4;
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   });
 
-  // Linha stroke com glow
   ctx.strokeStyle = strokeColor;
-  ctx.lineWidth = 2.2;
-  ctx.shadowColor = strokeColor;
-  ctx.shadowBlur = 8;
+  ctx.lineWidth = 1.8;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.shadowBlur = 0;
   ctx.stroke();
 
-  // Fecha para área preenchida
-  ctx.lineTo(w, h);
-  ctx.lineTo(0, h);
+  // Preenchimento sólido translúcido sutil (zero gradiente)
+  ctx.lineTo(w - padRight, h);
+  ctx.lineTo(padLeft, h);
   ctx.closePath();
-  ctx.shadowBlur = 0;
-
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, fillColor);
-  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = grad;
+  ctx.fillStyle = fillColor;
   ctx.fill();
 }
 
@@ -2552,6 +2609,7 @@ function renderActiveDiskMetric() {
 }
 
 function renderDiskMetricValues(usage, totalGB, freeGB) {
+  const light = isLightThemeActive();
   const lpct = document.getElementById('dash-disk-linear-pct');
   if (lpct) lpct.textContent = `${usage}`;
 
@@ -2560,22 +2618,20 @@ function renderDiskMetricValues(usage, totalGB, freeGB) {
 
   if (lfill) {
     lfill.style.width = `${usage}%`;
+    lfill.style.boxShadow = 'none';
 
     if (usage >= 90) {
-      lfill.style.background = 'linear-gradient(90deg, #dc2626 0%, #ef4444 100%)';
-      lfill.style.boxShadow = '0 0 12px rgba(239, 68, 68, 0.7)';
-      if (lpct) lpct.style.color = '#ef4444';
-      if (diskStatus) { diskStatus.textContent = 'Crítico'; diskStatus.style.color = '#ef4444'; }
+      lfill.style.background = light ? '#dc2626' : '#ef4444';
+      if (lpct) lpct.dataset.state = 'crit';
+      if (diskStatus) { diskStatus.textContent = 'Crítico'; diskStatus.dataset.state = 'crit'; }
     } else if (usage >= 75) {
-      lfill.style.background = 'linear-gradient(90deg, #d97706 0%, #f59e0b 100%)';
-      lfill.style.boxShadow = '0 0 10px rgba(245, 158, 11, 0.5)';
-      if (lpct) lpct.style.color = '#f59e0b';
-      if (diskStatus) { diskStatus.textContent = 'Pouco Espaço'; diskStatus.style.color = '#f59e0b'; }
+      lfill.style.background = light ? '#d97706' : '#f59e0b';
+      if (lpct) lpct.dataset.state = 'warn';
+      if (diskStatus) { diskStatus.textContent = 'Pouco Espaço'; diskStatus.dataset.state = 'warn'; }
     } else {
-      lfill.style.background = 'linear-gradient(90deg, #4f46e5 0%, #818cf8 100%)';
-      lfill.style.boxShadow = 'none';
-      if (lpct) lpct.style.color = '#f1f5f9';
-      if (diskStatus) { diskStatus.textContent = 'Normal'; diskStatus.style.color = '#22c55e'; }
+      lfill.style.background = '#4f46e5';
+      if (lpct) delete lpct.dataset.state;
+      if (diskStatus) { diskStatus.textContent = 'Normal'; diskStatus.dataset.state = 'ok'; }
     }
   }
 

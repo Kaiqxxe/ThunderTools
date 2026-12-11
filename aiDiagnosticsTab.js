@@ -627,6 +627,17 @@ export function initAiDiagnosticsTab(ctx = {}) {
   }
 
   // 3. Ações do Painel de Chave de API
+  const aiStudioLink = document.getElementById('btn-ai-studio-link');
+  if (aiStudioLink && aiStudioLink.dataset.wired !== 'true') {
+    aiStudioLink.dataset.wired = 'true';
+    aiStudioLink.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      if (window.api && typeof window.api.openExternalUrl === 'function') {
+        window.api.openExternalUrl('https://aistudio.google.com/app/apikey');
+      }
+    });
+  }
+
   if (toggleKeyBtn && keyConfigPanel) {
     toggleKeyBtn.addEventListener('click', () => {
       const isHidden = keyConfigPanel.style.display === 'none';

@@ -2,1434 +2,98 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
   <title>ThunderTools</title>
   <link rel="stylesheet" href="assets/fonts/fonts.css">
   <link rel="stylesheet" href="index.css">
   <link rel="stylesheet" href="src/components/dashboard/dashboard.css">
   <script defer src="assets/vendor/lucide.min.js"></script>
-  <style>
-    :root {
-      color-scheme: dark;
-      --scrollbar-size: 10px;
-      --scrollbar-track: rgba(8, 8, 12, 0.46);
-      --scrollbar-track-border: rgba(255, 255, 255, 0.05);
-      --scrollbar-thumb-color: #6366f1;
-      --scrollbar-thumb: #6366f1;
-      --scrollbar-thumb-hover: #818cf8;
-    }
-
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-      scrollbar-width: thin;
-      scrollbar-color: var(--scrollbar-thumb-color) var(--scrollbar-track);
-    }
-
-    *::-webkit-scrollbar {
-      width: var(--scrollbar-size);
-      height: var(--scrollbar-size);
-    }
-
-    *::-webkit-scrollbar-track {
-      background: var(--scrollbar-track);
-      border-radius: 6px;
-    }
-
-    *::-webkit-scrollbar-thumb {
-      background: var(--scrollbar-thumb);
-      border-radius: 6px;
-    }
-
-    *::-webkit-scrollbar-thumb:hover {
-      background: var(--scrollbar-thumb-hover);
-    }
-
-    *::-webkit-scrollbar-corner {
-      background: transparent;
-    }
-
-    @keyframes fadeIn {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
-
-    @keyframes slideInLeft {
-      from { opacity: 0; transform: translateX(-20px); }
-      to { opacity: 1; transform: translateX(0); }
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    body {
-      font-family: 'Poppins', 'Raleway', sans-serif;
-      background: linear-gradient(135deg, #0a0a0a 0%, #1a1a1a 50%, #0f0f0f 100%);
-      color: #e0e0e0;
-      display: flex;
-      flex-direction: column;
-      height: 100vh;
-      overflow: hidden;
-      position: relative;
-      animation: fadeIn 0.3s ease-out;
-    }
-    body::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 300px;
-      background: radial-gradient(ellipse at top, rgba(79, 70, 229, 0.15), transparent 70%);
-      pointer-events: none;
-      z-index: 0;
-    }
-    header {
-      background: linear-gradient(90deg, rgba(26, 26, 46, 0.95) 0%, rgba(22, 33, 62, 0.95) 100%);
-      backdrop-filter: blur(10px);
-      padding: 16px 24px;
-      border-bottom: 1px solid rgba(79, 70, 229, 0.3);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 24px;
-      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4), 
-                  0 0 40px rgba(79, 70, 229, 0.1),
-                  inset 0 1px 0 rgba(255, 255, 255, 0.05);
-      position: relative;
-      z-index: 10;
-    }
-    .header-left {
-      display: flex;
-      flex-direction: row;
-      align-items: center;
-      gap: 11px;
-      flex-shrink: 0;
-    }
-    .header-brand-logo {
-      width: 34px;
-      height: 34px;
-      border-radius: 8px;
-      display: block;
-      flex-shrink: 0;
-      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.14);
-    }
-    body[data-theme="light"] .header-brand-logo {
-      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.10);
-    }
-    .header-brand-text {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-    }
-    header h1 { 
-      font-size: 20px; 
-      color: #818cf8; 
-      letter-spacing: 0.6px; 
-      font-weight: 700;
-      line-height: 1;
-    }
-    .header-subtitle { 
-      font-size: 11px; 
-      color: #6b7280; 
-      font-family: 'Raleway', sans-serif; 
-      font-weight: 500;
-      padding-left: 0;
-      white-space: nowrap;
-    }
-    .header-right {
-      display: flex;
-      align-items: center;
-      gap: 20px;
-    }
-    .system-stats {
-      display: flex;
-      align-items: center;
-      gap: 20px;
-      padding: 12px 18px;
-      background: rgba(0, 0, 0, 0.4);
-      backdrop-filter: blur(8px);
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3),
-                  0 2px 8px rgba(0, 0, 0, 0.2);
-    }
-    .stat-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 12px;
-      color: #9ca3af;
-      position: relative;
-    }
-    .stat-item svg {
-      color: #6366f1;
-      flex-shrink: 0;
-      filter: drop-shadow(0 0 4px rgba(99, 102, 241, 0.4));
-    }
-    .stat-label {
-      font-family: 'Raleway', sans-serif;
-      font-weight: 500;
-      font-size: 11px;
-      color: #6b7280;
-    }
-    .stat-value {
-      font-family: 'Poppins', monospace;
-      font-weight: 600;
-      font-size: 12px;
-      color: #e0e0e0;
-      min-width: 38px;
-      text-align: right;
-      transition: color 0.3s ease;
-    }
-
-    .stat-bar {
-      width: 60px;
-      height: 6px;
-      background: rgba(0, 0, 0, 0.5);
-      border-radius: 3px;
-      overflow: hidden;
-      position: relative;
-      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
-    }
-    .stat-bar-fill {
-      height: 100%;
-      border-radius: 3px;
-      transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1), background 0.3s ease;
-      box-shadow: 0 0 8px currentColor;
-      position: relative;
-    }
-    .stat-bar-fill::after {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
-      animation: shimmer 2s infinite;
-    }
-    @keyframes shimmer {
-      0% { transform: translateX(-100%); }
-      100% { transform: translateX(100%); }
-    }
-    .stat-bar-fill.low { 
-      background: linear-gradient(90deg, #059669, #10b981, #34d399); 
-      color: #10b981; 
-      box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
-    }
-    .stat-bar-fill.medium { 
-      background: linear-gradient(90deg, #d97706, #f59e0b, #fbbf24); 
-      color: #f59e0b; 
-      box-shadow: 0 0 12px rgba(245, 158, 11, 0.4);
-    }
-    .stat-bar-fill.high { 
-      background: linear-gradient(90deg, #dc2626, #ef4444, #f87171); 
-      color: #ef4444; 
-      box-shadow: 0 0 12px rgba(239, 68, 68, 0.4);
-    }
-    .header-version {
-      font-size: 11px;
-      color: #6b7280;
-      font-family: 'Raleway', sans-serif;
-      font-weight: 500;
-      padding: 4px 10px;
-      background: rgba(0, 0, 0, 0.3);
-      backdrop-filter: blur(4px);
-      border-radius: 6px;
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
-      transition: all 0.3s ease;
-    }
-    .header-version:hover {
-      transform: scale(1.05);
-      border-color: rgba(79, 70, 229, 0.3);
-      color: #a5b4fc;
-    }
-    .container {
-      display: flex;
-      flex: 1;
-      overflow: hidden;
-      position: relative;
-      z-index: 1;
-    }
-    .sidebar {
-      width: 200px;
-      background: linear-gradient(180deg, 
-                    rgba(13, 17, 23, 0.7) 0%, 
-                    rgba(17, 24, 39, 0.8) 50%,
-                    rgba(10, 14, 20, 0.7) 100%);
-      backdrop-filter: blur(12px) saturate(180%);
-      padding: 20px 0;
-      border-right: 1px solid rgba(79, 70, 229, 0.15);
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      box-shadow: 4px 0 32px rgba(0, 0, 0, 0.4),
-                  inset -1px 0 0 rgba(255, 255, 255, 0.03);
-      position: relative;
-      z-index: 5;
-      animation: slideInLeft 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    .sidebar::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      right: 0;
-      width: 1px;
-      height: 100%;
-      background: linear-gradient(180deg, 
-                    transparent 0%,
-                    rgba(79, 70, 229, 0.3) 50%,
-                    transparent 100%);
-      pointer-events: none;
-    }
-    .tab-btn {
-      background: transparent;
-      border: none;
-      color: #9ca3af;
-      padding: 12px 20px;
-      margin: 0 8px;
-      text-align: left;
-      cursor: pointer;
-      font-size: 13px;
-      font-family: 'Raleway', sans-serif;
-      font-weight: 500;
-      border-radius: 8px;
-      border-left: 3px solid transparent;
-      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-      position: relative;
-      overflow: hidden;
-    }
-    .tab-btn::before {
-      content: '';
-      position: absolute;
-      left: -100%;
-      top: 0;
-      width: 100%;
-      height: 100%;
-      background: linear-gradient(90deg, 
-                    transparent, 
-                    rgba(79, 70, 229, 0.15), 
-                    transparent);
-      transition: left 0.5s ease;
-    }
-    .tab-btn::after {
-      content: '';
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: 3px;
-      background: linear-gradient(180deg, 
-                    transparent,
-                    #4f46e5,
-                    transparent);
-      opacity: 0;
-      transition: opacity 0.3s ease;
-    }
-    .tab-btn:hover::before { left: 100%; }
-    .tab-btn:hover { 
-      background: rgba(79, 70, 229, 0.08);
-      color: #c7d2fe;
-      border-left-color: rgba(79, 70, 229, 0.3);
-      box-shadow: inset 0 0 20px rgba(79, 70, 229, 0.05);
-      transform: translateX(2px);
-    }
-    .tab-btn:hover svg {
-      color: #818cf8;
-      filter: drop-shadow(0 0 8px rgba(129, 140, 248, 0.6));
-      transform: scale(1.1) translateX(2px);
-    }
-    .tab-btn.active { 
-      background: linear-gradient(90deg, 
-                    rgba(79, 70, 229, 0.15) 0%,
-                    rgba(79, 70, 229, 0.08) 100%);
-      color: #a5b4fc;
-      border-left-color: #4f46e5;
-      box-shadow: inset 4px 0 12px rgba(79, 70, 229, 0.2),
-                  0 2px 8px rgba(79, 70, 229, 0.1);
-    }
-    .tab-btn.active::after { opacity: 1; }
-    .tab-btn.active svg { 
-      color: #818cf8;
-      filter: drop-shadow(0 0 10px rgba(129, 140, 248, 0.7));
-    }
-    .main {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    .tab-content { display: none; padding: 20px; flex-wrap: wrap; gap: 12px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
-    .tab-content.active { display: flex; animation: fadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
-    .tool-btn {
-      background: linear-gradient(135deg, rgba(31, 41, 55, 0.4) 0%, rgba(17, 24, 39, 0.4) 100%);
-      backdrop-filter: none;
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      color: #e0e0e0;
-      padding: 18px 20px;
-      border-radius: 12px;
-      cursor: pointer;
-      font-size: 13px;
-      width: calc(50% - 6px);
-      text-align: left;
-      display: flex;
-      flex-direction: row;
-      align-items: center;
-      gap: 16px;
-      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3),
-                  0 1px 3px rgba(0, 0, 0, 0.2),
-                  0 0 0 1px rgba(255, 255, 255, 0.02),
-                  inset 0 1px 0 rgba(255, 255, 255, 0.03),
-                  inset 0 -1px 0 rgba(0, 0, 0, 0.2);
-      position: relative;
-      overflow: hidden;
-      min-height: 72px;
-    }
-    .tool-btn::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: -100%;
-      width: 100%;
-      height: 100%;
-      background: linear-gradient(90deg, transparent, rgba(79, 70, 229, 0.1), transparent);
-      transition: left 0.5s ease;
-    }
-    .tool-btn:hover::before { left: 100%; }
-    .tool-btn:hover {
-      background: linear-gradient(135deg, rgba(38, 51, 71, 0.6) 0%, rgba(31, 41, 55, 0.6) 100%);
-      border-color: rgba(79, 70, 229, 0.4);
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4),
-                  0 4px 12px rgba(0, 0, 0, 0.3),
-                  0 0 30px rgba(79, 70, 229, 0.2),
-                  0 0 0 1px rgba(79, 70, 229, 0.3),
-                  inset 0 1px 0 rgba(255, 255, 255, 0.08),
-                  inset 0 -1px 0 rgba(0, 0, 0, 0.3);
-      transform: translateY(-3px);
-    }
-    .tool-btn:active { 
-      transform: scale(0.98);
-      transition: transform 0.1s ease;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3),
-                  0 0 20px rgba(79, 70, 229, 0.1);
-    }
-    .tool-btn .btn-text { 
-      display: flex; 
-      flex-direction: column; 
-      gap: 7px;
-      flex: 1;
-      justify-content: center;
-    }
-    .tool-btn .btn-title { 
-      font-weight: 600; 
-      color: #e8eaed; 
-      font-size: 14px; 
-      line-height: 1.3;
-      letter-spacing: 0.2px;
-    }
-    .tool-btn .btn-desc { 
-      font-size: 11px; 
-      color: #7e8694; 
-      line-height: 1.5; 
-      font-family: 'Raleway', sans-serif; 
-      font-weight: 400;
-      opacity: 0.85;
-    }
-    .tool-btn .btn-icon { 
-      flex-shrink: 0;
-      width: 24px;
-      height: 24px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #6366f1; 
-      transition: all 0.3s ease;
-      filter: drop-shadow(0 0 6px rgba(99, 102, 241, 0.3));
-    }
-    .tool-btn .btn-icon img {
-      width: 24px;
-      height: 24px;
-      object-fit: contain;
-    }
-    .tool-btn .btn-icon i {
-      width: 22px !important;
-      height: 22px !important;
-    }
-    .tool-btn .btn-favorite {
-      position: absolute;
-      top: 12px;
-      right: 46px;
-      background: rgba(0, 0, 0, 0.4);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 6px;
-      padding: 6px;
-      cursor: pointer;
-      opacity: 0;
-      transition: all 0.3s ease;
-      z-index: 10;
-    }
-    .tool-btn:hover .btn-favorite {
-      opacity: 1;
-    }
-    .tool-btn .btn-more-info {
-      position: absolute;
-      top: 12px;
-      right: 12px;
-      background: rgba(59, 130, 246, 0.12);
-      border: 1px solid rgba(59, 130, 246, 0.2);
-      border-radius: 6px;
-      padding: 6px;
-      cursor: pointer;
-      opacity: 1;
-      transition: all 0.3s ease;
-      z-index: 10;
-    }
-    .tool-btn:hover .btn-more-info {
-      opacity: 1;
-    }
-    .tool-btn .btn-more-info svg {
-      width: 14px;
-      height: 14px;
-      color: #93c5fd;
-      transition: all 0.3s ease;
-    }
-    .tool-btn .btn-more-info:hover {
-      transform: scale(1.1);
-      background: rgba(59, 130, 246, 0.2);
-    }
-    .tool-btn .btn-favorite.active {
-      opacity: 0;
-      background: rgba(251, 191, 36, 0.2);
-      border-color: rgba(251, 191, 36, 0.4);
-    }
-    .tool-btn:hover .btn-favorite.active {
-      opacity: 1;
-    }
-    .tool-btn .btn-favorite svg {
-      width: 14px;
-      height: 14px;
-      color: #6b7280;
-      transition: all 0.3s ease;
-    }
-    .tool-btn .btn-favorite.active svg {
-      color: #fbbf24;
-      fill: #fbbf24;
-    }
-    .tool-btn .btn-favorite:hover {
-      transform: scale(1.1);
-      background: rgba(251, 191, 36, 0.15);
-    }
-    .history-item {
-      background: linear-gradient(135deg, rgba(31, 41, 55, 0.4) 0%, rgba(17, 24, 39, 0.4) 100%);
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      border-radius: 10px;
-      padding: 14px 16px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      transition: all 0.3s ease;
-    }
-    .history-item:hover {
-      border-color: rgba(79, 70, 229, 0.3);
-      background: linear-gradient(135deg, rgba(38, 51, 71, 0.5) 0%, rgba(31, 41, 55, 0.5) 100%);
-    }
-    .history-item-icon {
-      width: 36px;
-      height: 36px;
-      border-radius: 8px;
-      background: rgba(79, 70, 229, 0.15);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-    .history-item-icon svg {
-      color: #818cf8;
-      width: 18px;
-      height: 18px;
-    }
-    .history-item-content {
-      flex: 1;
-      min-width: 0;
-    }
-    .history-item-title {
-      font-size: 13px;
-      font-weight: 600;
-      color: #e8eaed;
-      margin-bottom: 4px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .history-item-time {
-      font-size: 11px;
-      color: #7e8694;
-      font-family: 'Raleway', sans-serif;
-    }
-    .history-item-status {
-      font-size: 11px;
-      padding: 4px 10px;
-      border-radius: 6px;
-      font-weight: 500;
-      font-family: 'Raleway', sans-serif;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      flex-shrink: 0;
-      margin-left: auto;
-      white-space: nowrap;
-      line-height: 1.2;
-      width: fit-content;
-    }
-    .history-item-status.success {
-      background: rgba(34, 197, 94, 0.15);
-      color: #86efac;
-      border: 1px solid rgba(34, 197, 94, 0.25);
-    }
-    .history-item-status.error {
-      background: rgba(239, 68, 68, 0.15);
-      color: #fca5a5;
-      border: 1px solid rgba(239, 68, 68, 0.25);
-    }
-    /* Estilos de modais centralizados em index.css (Sistema Unificado de Modais) */
-    .tool-btn:hover .btn-icon { 
-      color: #818cf8;
-      filter: drop-shadow(0 0 12px rgba(129, 140, 248, 0.5));
-      transform: scale(1.1);
-    }
-    .tool-btn.danger { 
-      border-color: rgba(239, 68, 68, 0.2);
-      background: linear-gradient(135deg, rgba(45, 16, 16, 0.4) 0%, rgba(31, 10, 10, 0.4) 100%);
-    }
-    .tool-btn.danger .btn-icon { color: #f87171; filter: drop-shadow(0 0 8px rgba(248, 113, 113, 0.3)); }
-    .tool-btn.danger:hover {
-      background: linear-gradient(135deg, rgba(45, 16, 16, 0.7) 0%, rgba(31, 10, 10, 0.7) 100%);
-      border-color: rgba(239, 68, 68, 0.5);
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4),
-                  0 0 30px rgba(239, 68, 68, 0.2),
-                  0 0 0 1px rgba(239, 68, 68, 0.4),
-                  inset 0 1px 0 rgba(255, 255, 255, 0.05);
-    }
-    .tool-btn.danger:hover .btn-icon { color: #fca5a5; }
-    .tab-btn { display: flex; align-items: center; gap: 8px; }
-    .tab-btn.active svg { 
-      color: #818cf8;
-      animation: pulse 2s ease-in-out infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { filter: drop-shadow(0 0 8px rgba(129, 140, 248, 0.6)); }
-      50% { filter: drop-shadow(0 0 12px rgba(129, 140, 248, 0.9)); }
-    }
-    .tab-btn svg { 
-      color: #6b7280;
-      flex-shrink: 0;
-      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-    .tab-btn:hover svg { color: #e0e0e0; }
-    header svg { color: #818cf8; }
-    .toast-icon svg { display: block; }
-    .output-area {
-      background: #0a0a0a;
-      border-top: 1px solid #1f2937;
-      padding: 12px 20px;
-      height: 140px;
-      overflow-y: auto;
-      font-family: 'Consolas', monospace;
-      font-size: 12px;
-    }
-    .output-area .log { margin-bottom: 4px; }
-    .output-area .log.success { color: #4ade80; }
-    .output-area .log.error { color: #f87171; }
-    .output-area .log.info { color: #60a5fa; }
-    /* Toast flutuante */
-    #toast-container {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      z-index: 10030;
-      pointer-events: none;
-    }
-    .toast {
-      background: linear-gradient(135deg, #1e2433 0%, #1a1f2e 100%);
-      border: 1.5px solid #374151;
-      border-radius: 12px;
-      padding: 16px 18px;
-      min-width: 320px;
-      max-width: 480px;
-      display: flex;
-      align-items: flex-start;
-      gap: 14px;
-      box-shadow: 0 12px 40px rgba(0,0,0,0.6),
-                  0 4px 12px rgba(0,0,0,0.4),
-                  0 0 0 1px rgba(255,255,255,0.05),
-                  inset 0 1px 0 rgba(255,255,255,0.08),
-                  inset 0 -1px 0 rgba(0,0,0,0.3);
-      pointer-events: all;
-      animation: slideIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-      transition: opacity 0.25s ease, transform 0.25s ease;
-      position: relative;
-      overflow: hidden;
-    }
-    .toast.expanded {
-      max-width: 520px;
-      max-height: 420px;
-    }
-    .toast.expanded .toast-msg {
-      max-height: 340px;
-      overflow-y: auto;
-      padding-right: 8px;
-    }
-    .toast.hide { opacity: 0; transform: translateX(100%) scale(0.95); }
-    .toast-icon {
-      font-size: 22px;
-      line-height: 1;
-      flex-shrink: 0;
-      margin-top: 2px;
-    }
-    .toast.loading .toast-icon .spinner {
-      animation: spin 1s linear infinite;
-    }
-    .toast-body { flex: 1; min-width: 0; }
-    .toast-title {
-      font-size: 13.5px;
-      font-weight: 600;
-      margin-bottom: 4px;
-      line-height: 1.3;
-    }
-    .toast-msg {
-      font-size: 11.5px;
-      color: #b4bac5;
-      line-height: 1.7;
-      word-break: break-word;
-      font-family: 'Raleway', sans-serif;
-      font-weight: 400;
-    }
-    .toast-msg b { color: #e8eaed; font-weight: 600; }
-    .toast-close {
-      background: none;
-      border: none;
-      color: #6b7280;
-      cursor: pointer;
-      font-size: 18px;
-      line-height: 1;
-      padding: 0;
-      flex-shrink: 0;
-      align-self: flex-start;
-      transition: color 0.15s ease, transform 0.15s ease;
-    }
-    .toast-close:hover { color: #e0e0e0; transform: scale(1.15); }
-    .toast-bar {
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      height: 4px;
-      border-radius: 0 0 12px 12px;
-      animation: shrink linear forwards;
-      will-change: width;
-    }
-    
-    /* Loading (azul/roxo) */
-    .toast.loading {
-      border-color: rgba(79, 70, 229, 0.4);
-      background: linear-gradient(135deg, rgba(30, 37, 64, 0.65) 0%, rgba(26, 31, 53, 0.7) 100%);
-      box-shadow: 0 12px 40px rgba(79,70,229,0.25),
-                  0 4px 12px rgba(0,0,0,0.4),
-                  0 0 30px rgba(79,70,229,0.15),
-                  0 0 0 1px rgba(79,70,229,0.3),
-                  inset 0 1px 0 rgba(139,92,246,0.15),
-                  inset 0 -1px 0 rgba(0,0,0,0.3);
-    }
-    .toast.loading .toast-bar {
-      background: linear-gradient(90deg, #4f46e5, #6366f1, #818cf8);
-      animation-duration: 999s;
-      width: 100%;
-    }
-    .toast.loading .toast-title { color: #c7d2fe; }
-    
-    /* Success (verde) */
-    .toast.success {
-      border-color: rgba(34, 197, 94, 0.35);
-      background: linear-gradient(135deg, rgba(15, 41, 34, 0.65) 0%, rgba(10, 31, 26, 0.7) 100%);
-      box-shadow: 0 12px 40px rgba(34,197,94,0.2),
-                  0 4px 12px rgba(0,0,0,0.4),
-                  0 0 30px rgba(34,197,94,0.12),
-                  0 0 0 1px rgba(34,197,94,0.25),
-                  inset 0 1px 0 rgba(74,222,128,0.12),
-                  inset 0 -1px 0 rgba(0,0,0,0.3);
-    }
-    .toast.success .toast-bar {
-      background: linear-gradient(90deg, #16a34a, #22c55e, #4ade80);
-    }
-    .toast.success .toast-title { color: #86efac; }
-    
-    /* Error (vermelho) */
-    .toast.error {
-      border-color: rgba(239, 68, 68, 0.35);
-      background: linear-gradient(135deg, rgba(45, 16, 16, 0.65) 0%, rgba(31, 10, 10, 0.7) 100%);
-      box-shadow: 0 12px 40px rgba(239,68,68,0.25),
-                  0 4px 12px rgba(0,0,0,0.4),
-                  0 0 30px rgba(239,68,68,0.15),
-                  0 0 0 1px rgba(239,68,68,0.3),
-                  inset 0 1px 0 rgba(248,113,113,0.12),
-                  inset 0 -1px 0 rgba(0,0,0,0.3);
-    }
-    .toast.error .toast-bar {
-      background: linear-gradient(90deg, #dc2626, #ef4444, #f87171);
-    }
-    .toast.error .toast-title { color: #fca5a5; }
-    
-    /* Warning (amarelo/laranja) */
-    .toast.warning {
-      border-color: rgba(245, 158, 11, 0.35);
-      background: linear-gradient(135deg, rgba(45, 36, 16, 0.65) 0%, rgba(31, 26, 10, 0.7) 100%);
-      box-shadow: 0 12px 40px rgba(245,158,11,0.25),
-                  0 4px 12px rgba(0,0,0,0.4),
-                  0 0 30px rgba(245,158,11,0.15),
-                  0 0 0 1px rgba(245,158,11,0.3),
-                  inset 0 1px 0 rgba(251,191,36,0.12),
-                  inset 0 -1px 0 rgba(0,0,0,0.3);
-    }
-    .toast.warning .toast-bar {
-      background: linear-gradient(90deg, #f59e0b, #fbbf24, #fcd34d);
-    }
-    .toast.warning .toast-title { color: #fde68a; }
-    
-    .spinner {
-      display: inline-block;
-      width: 20px; height: 20px;
-      border: 2.5px solid #4f46e5;
-      border-top-color: transparent;
-      border-radius: 50%;
-      animation: spin 0.65s linear infinite;
-      flex-shrink: 0;
-    }
-
-    /* Refinamento visual das notificacoes */
-    #toast-container {
-      gap: 10px;
-    }
-    .toast {
-      --toast-accent: #818cf8;
-      --toast-accent-soft: rgba(129, 140, 248, 0.16);
-      background: linear-gradient(145deg, rgba(20, 25, 38, 0.6) 0%, rgba(12, 17, 28, 0.7) 100%);
-      backdrop-filter: blur(12px) saturate(180%);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-left: 3px solid var(--toast-accent);
-      border-radius: 10px;
-      padding: 14px 14px 15px;
-      min-width: 340px;
-      max-width: 500px;
-      gap: 12px;
-      box-shadow: 0 18px 45px rgba(0,0,0,0.42),
-                  0 8px 18px rgba(0,0,0,0.28),
-                  0 0 0 1px rgba(255,255,255,0.035),
-                  inset 0 1px 0 rgba(255,255,255,0.08);
-      animation: slideIn 0.32s cubic-bezier(0.16, 1, 0.3, 1);
-      transition: opacity 0.22s ease, transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
-    }
-    .toast::before {
-      content: '';
-      position: absolute;
-      inset: 0;
-      background: radial-gradient(circle at 24px 20px, var(--toast-accent-soft), transparent 42%),
-                  linear-gradient(180deg, rgba(255,255,255,0.055), transparent 38%);
-      opacity: 0.9;
-      pointer-events: none;
-    }
-    .toast::after {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.24), transparent);
-      pointer-events: none;
-    }
-    .toast:hover {
-      transform: translateY(-2px);
-      border-color: rgba(255,255,255,0.14);
-      box-shadow: 0 22px 55px rgba(0,0,0,0.48),
-                  0 10px 22px rgba(0,0,0,0.3),
-                  0 0 0 1px rgba(255,255,255,0.05),
-                  inset 0 1px 0 rgba(255,255,255,0.1);
-    }
-    .toast.hide {
-      opacity: 0;
-      transform: translateX(100%) scale(0.96);
-    }
-    .toast-icon {
-      width: 36px;
-      height: 36px;
-      margin-top: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: 9px;
-      background: var(--toast-accent-soft);
-      border: 1px solid rgba(255,255,255,0.08);
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.08),
-                  0 8px 22px var(--toast-accent-soft);
-      position: relative;
-      z-index: 1;
-    }
-    .toast-icon svg {
-      width: 20px;
-      height: 20px;
-      filter: drop-shadow(0 0 8px var(--toast-accent-soft));
-    }
-    .toast-body {
-      position: relative;
-      z-index: 1;
-      padding-top: 1px;
-    }
-    .toast-title {
-      font-size: 13px;
-      font-weight: 650;
-      margin-bottom: 5px;
-      color: #f3f4f6;
-      letter-spacing: 0;
-    }
-    .toast-msg {
-      font-size: 12px;
-      color: #aeb6c4;
-      line-height: 1.6;
-    }
-    .toast-msg .notification-inline-icon {
-      width: 13px;
-      height: 13px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--toast-accent);
-      margin-right: 4px;
-      vertical-align: -1.5px;
-      line-height: 1;
-    }
-    .toast-msg .notification-inline-icon svg {
-      width: 13px;
-      height: 13px;
-      stroke-width: 2;
-    }
-    .toast-msg br + .notification-inline-icon {
-      margin-top: 4px;
-    }
-    .toast-close {
-      width: 26px;
-      height: 26px;
-      border-radius: 7px;
-      padding: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      position: relative;
-      z-index: 1;
-      font-size: 16px;
-      transition: color 0.15s ease, transform 0.15s ease, background 0.15s ease;
-    }
-    .toast-close:hover {
-      color: #f3f4f6;
-      background: rgba(255,255,255,0.08);
-      transform: scale(1.04);
-    }
-    .toast-bar {
-      height: 3px;
-      border-radius: 0 999px 999px 0;
-      background: linear-gradient(90deg, var(--toast-accent), rgba(255,255,255,0.72));
-      box-shadow: 0 0 16px var(--toast-accent-soft);
-      z-index: 2;
-    }
-    .toast.loading {
-      --toast-accent: #818cf8;
-      --toast-accent-soft: rgba(129, 140, 248, 0.18);
-    }
-    .toast.success {
-      --toast-accent: #34d399;
-      --toast-accent-soft: rgba(52, 211, 153, 0.16);
-    }
-    .toast.error {
-      --toast-accent: #fb7185;
-      --toast-accent-soft: rgba(251, 113, 133, 0.17);
-    }
-    .toast.warning {
-      --toast-accent: #fbbf24;
-      --toast-accent-soft: rgba(251, 191, 36, 0.16);
-    }
-    .toast.loading .toast-title { color: #dbe3ff; }
-    .toast.success .toast-title { color: #86efac; }
-    .toast.error .toast-title { color: #fda4af; }
-    .toast.warning .toast-title { color: #fde68a; }
-    .toast .spinner {
-      width: 19px;
-      height: 19px;
-      border-color: var(--toast-accent);
-      border-top-color: transparent;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    @keyframes slideIn {
-      from { opacity: 0; transform: translateX(100%) scale(0.95); }
-      to { opacity: 1; transform: translateX(0) scale(1); }
-    }
-    @keyframes shrink { from { width: 100%; } to { width: 0%; } }
-
-    .service-progress-window {
-      --service-accent: #818cf8;
-      --service-accent-soft: rgba(129, 140, 248, 0.18);
-      position: fixed;
-      right: 24px;
-      bottom: 24px;
-      z-index: 10020;
-      width: min(520px, calc(100vw - 32px));
-      color: #e8eaed;
-      background: linear-gradient(145deg, rgba(20, 25, 38, 0.7) 0%, rgba(12, 17, 28, 0.8) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-left: 3px solid var(--service-accent);
-      border-radius: 10px;
-      box-shadow: 0 22px 60px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.08);
-      backdrop-filter: blur(12px) saturate(180%);
-      overflow: hidden;
-      transition: width 0.24s ease, transform 0.24s ease, opacity 0.24s ease;
-      animation: slideIn 0.32s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    body[data-theme="light"] .service-progress-window {
-      color: #1f2937;
-      background: linear-gradient(145deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 248, 252, 0.98) 100%);
-      border-color: rgba(99, 102, 241, 0.18);
-      box-shadow: 0 18px 42px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255,255,255,0.8);
-    }
-    body[data-theme="light"] .service-progress-window::before {
-      background: radial-gradient(circle at 28px 24px, rgba(99, 102, 241, 0.1), transparent 42%),
-                  linear-gradient(180deg, rgba(255,255,255,0.7), transparent 38%);
-    }
-    body[data-theme="light"] .service-progress-subtitle,
-    body[data-theme="light"] .service-progress-log,
-    body[data-theme="light"] .service-progress-sound {
-      color: #556070;
-    }
-    body[data-theme="light"] .service-progress-title {
-      color: #111827;
-    }
-    body[data-theme="light"] .service-progress-percent {
-      color: #374151;
-    }
-    body[data-theme="light"] .service-progress-track {
-      background: rgba(15, 23, 42, 0.06);
-      border-color: rgba(15, 23, 42, 0.08);
-    }
-    body[data-theme="light"] .service-progress-icon {
-      border-color: rgba(99, 102, 241, 0.18);
-      background: rgba(99, 102, 241, 0.12);
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.65), 0 8px 22px rgba(99, 102, 241, 0.14);
-    }
-    body[data-theme="light"] .service-progress-actions button {
-      border-color: rgba(15, 23, 42, 0.12);
-      background: rgba(255,255,255,0.92);
-      color: #1f2937;
-    }
-    .service-progress-window::before {
-      content: '';
-      position: absolute;
-      inset: 0;
-      background: radial-gradient(circle at 28px 24px, var(--service-accent-soft), transparent 42%),
-                  linear-gradient(180deg, rgba(255,255,255,0.055), transparent 38%);
-      pointer-events: none;
-    }
-    .service-progress-window.hide {
-      opacity: 0;
-      transform: translateX(100%) scale(0.96);
-    }
-    .service-progress-main {
-      position: relative;
-      z-index: 1;
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-      padding: 16px;
-    }
-    .service-progress-icon {
-      width: 38px;
-      height: 38px;
-      flex: 0 0 38px;
-      border-radius: 9px;
-      background: var(--service-accent-soft);
-      border: 1px solid rgba(255,255,255,0.08);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 8px 22px var(--service-accent-soft);
-    }
-    .service-progress-icon svg {
-      width: 22px;
-      height: 22px;
-      animation: serviceDone 0.55s ease both;
-    }
-    .service-progress-body {
-      flex: 1;
-      min-width: 0;
-    }
-    .service-progress-head {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 16px;
-      margin-bottom: 12px;
-    }
-    .service-progress-title {
-      font-size: 14px;
-      font-weight: 700;
-      line-height: 1.25;
-      margin-bottom: 4px;
-    }
-    .service-progress-subtitle,
-    .service-progress-log {
-      color: #aeb6c4;
-      font-size: 12px;
-      line-height: 1.5;
-      word-break: break-word;
-    }
-    .service-progress-percent {
-      color: #dbe3ff;
-      font-size: 18px;
-      font-weight: 750;
-      line-height: 1;
-    }
-    .service-progress-track {
-      height: 9px;
-      border-radius: 999px;
-      background: rgba(255,255,255,0.08);
-      border: 1px solid rgba(255,255,255,0.06);
-      overflow: hidden;
-      margin-bottom: 12px;
-    }
-    .service-progress-fill {
-      height: 100%;
-      width: 0;
-      border-radius: inherit;
-      background: linear-gradient(90deg, var(--service-accent), rgba(255,255,255,0.72));
-      box-shadow: 0 0 18px var(--service-accent-soft);
-      transition: width 0.3s ease;
-    }
-    .service-progress-log {
-      min-height: 34px;
-      max-height: 84px;
-      overflow: auto;
-      padding-right: 6px;
-    }
-    .service-progress-sound {
-      margin-top: 12px;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      color: #c8ced9;
-      font-size: 12px;
-      cursor: pointer;
-      user-select: none;
-    }
-    .service-progress-sound input {
-      accent-color: var(--service-accent);
-    }
-    .service-progress-actions {
-      display: flex;
-      gap: 6px;
-      flex: 0 0 auto;
-    }
-    .service-progress-actions button {
-      width: 28px;
-      height: 28px;
-      border: 0;
-      border-radius: 7px;
-      background: transparent;
-      color: #8d96a6;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
-    }
-    .service-progress-actions button:hover {
-      background: rgba(255,255,255,0.08);
-      color: #f3f4f6;
-      transform: scale(1.04);
-    }
-    .service-progress-actions svg {
-      width: 16px;
-      height: 16px;
-    }
-    .service-progress-window.minimized {
-      width: min(360px, calc(100vw - 32px));
-    }
-    .service-progress-window.minimized .service-progress-main {
-      padding: 14px;
-    }
-    .service-progress-window.minimized .service-progress-track,
-    .service-progress-window.minimized .service-progress-log,
-    .service-progress-window.minimized .service-progress-sound {
-      display: none;
-    }
-    .service-progress-window.minimized .service-progress-head {
-      margin-bottom: 0;
-    }
-    .service-progress-window.minimized .service-progress-subtitle {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 210px;
-    }
-    .service-progress-window.success {
-      --service-accent: #34d399;
-      --service-accent-soft: rgba(52, 211, 153, 0.16);
-    }
-    .service-progress-window.error {
-      --service-accent: #fb7185;
-      --service-accent-soft: rgba(251, 113, 133, 0.17);
-    }
-    .service-progress-window.error .service-progress-icon svg {
-      animation: serviceError 0.55s ease both;
-    }
-    @keyframes serviceDone {
-      0% { transform: scale(0.7); opacity: 0; }
-      65% { transform: scale(1.12); opacity: 1; }
-      100% { transform: scale(1); opacity: 1; }
-    }
-    @keyframes serviceError {
-      0%, 100% { transform: translateX(0); }
-      20%, 60% { transform: translateX(-2px); }
-      40%, 80% { transform: translateX(2px); }
-    }
-
-    /* Status Bar Inferior */
-    .status-bar {
-      position: fixed;
-      bottom: -70px;
-      left: 0;
-      right: 0;
-      height: 60px;
-      background: linear-gradient(90deg, #0d1117 0%, #161b22 100%);
-      border-top: 1px solid rgba(79, 70, 229, 0.4);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 32px;
-      z-index: 1000;
-      transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-      box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.5);
-    }
-    .status-bar.visible { bottom: 0; }
-    .status-info { display: flex; align-items: center; gap: 14px; color: #e8eaed; font-size: 13px; font-weight: 500; font-family: 'Raleway', sans-serif; }
-    .cancel-btn {
-      background: rgba(239, 68, 68, 0.1);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      color: #fca5a5;
-      padding: 8px 18px;
-      border-radius: 8px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.3s ease;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .cancel-btn:hover { background: rgba(239, 68, 68, 0.2); transform: translateY(-2px); border-color: rgba(239, 68, 68, 0.5); }
-
-    /* Tema Claro */
-    body[data-theme="light"] {
-      color-scheme: light;
-      --scrollbar-track: rgba(226, 232, 240, 0.82);
-      --scrollbar-track-border: rgba(15, 23, 42, 0.08);
-      --scrollbar-thumb-color: #4f46e5;
-      --scrollbar-thumb: #6366f1;
-      --scrollbar-thumb-hover: #4f46e5;
-      background: linear-gradient(135deg, #f5f7fa 0%, #e8ecf1 50%, #f0f3f7 100%);
-      color: #1a1a1a;
-    }
-    body[data-theme="light"]::before {
-      background: radial-gradient(ellipse at top, rgba(79, 70, 229, 0.08), transparent 70%);
-    }
-    body[data-theme="light"] header {
-      background: linear-gradient(90deg, rgba(255, 255, 255, 0.95) 0%, rgba(248, 250, 252, 0.95) 100%);
-      border-bottom-color: rgba(79, 70, 229, 0.2);
-    }
-    body[data-theme="light"] .sidebar {
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(248, 250, 252, 0.95) 50%, rgba(255, 255, 255, 0.9) 100%);
-      border-right-color: rgba(79, 70, 229, 0.15);
-    }
-    body[data-theme="light"] .tab-btn {
-      color: #4b5563;
-    }
-    body[data-theme="light"] .tab-btn:hover {
-      color: #4f46e5;
-      background: rgba(79, 70, 229, 0.08);
-    }
-    body[data-theme="light"] .tab-btn.active {
-      color: #4f46e5;
-      background: linear-gradient(90deg, rgba(79, 70, 229, 0.12) 0%, rgba(79, 70, 229, 0.06) 100%);
-    }
-    body[data-theme="light"] .tool-btn {
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0%, rgba(248, 250, 252, 0.8) 100%);
-      border-color: rgba(0, 0, 0, 0.08);
-      color: #1a1a1a;
-    }
-    body[data-theme="light"] .tool-btn .btn-title {
-      color: #1a1a1a;
-    }
-    body[data-theme="light"] .tool-btn .btn-desc {
-      color: #6b7280;
-    }
-    body[data-theme="light"] .tool-btn:hover {
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(248, 250, 252, 0.95) 100%);
-      border-color: rgba(79, 70, 229, 0.3);
-    }
-    body[data-theme="light"] .toast {
-      background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
-      border-color: rgba(0, 0, 0, 0.1);
-    }
-    body[data-theme="light"] .toast-msg {
-      color: #4b5563;
-    }
-    body[data-theme="light"] .toast {
-      background: linear-gradient(145deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 252, 0.98) 100%);
-      border-color: rgba(15, 23, 42, 0.08);
-      box-shadow: 0 18px 45px rgba(15, 23, 42, 0.16),
-                  0 8px 18px rgba(15, 23, 42, 0.1),
-                  0 0 0 1px rgba(255,255,255,0.8),
-                  inset 0 1px 0 rgba(255,255,255,0.9);
-    }
-    body[data-theme="light"] .toast::before {
-      opacity: 0.55;
-    }
-    body[data-theme="light"] .toast-title,
-    body[data-theme="light"] .toast-msg b {
-      color: #111827;
-    }
-    body[data-theme="light"] .toast-close:hover {
-      color: #111827;
-      background: rgba(15, 23, 42, 0.07);
-    }
-    body[data-theme="light"] .history-item {
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0%, rgba(248, 250, 252, 0.8) 100%);
-      border-color: rgba(0, 0, 0, 0.08);
-    }
-    body[data-theme="light"] .history-item-title {
-      color: #1a1a1a;
-    }
-    body[data-theme="light"] .history-item-time {
-      color: #6b7280;
-    }
-    body[data-theme="light"] .modal {
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.65) 0%, rgba(248, 250, 252, 0.75) 100%);
-      border-color: rgba(79, 70, 229, 0.2);
-    }
-    body[data-theme="light"] .modal-title {
-      color: #1a1a1a;
-    }
-    body[data-theme="light"] .modal-desc {
-      color: #6b7280;
-    }
-    body[data-theme="light"] .modal-input {
-      background: rgba(0, 0, 0, 0.05);
-      border-color: rgba(79, 70, 229, 0.2);
-      color: #1a1a1a;
-    }
-    body[data-theme="light"] .modal-input:focus {
-      background: rgba(0, 0, 0, 0.08);
-      border-color: rgba(79, 70, 229, 0.5);
-    }
-  </style>
+  <link rel="stylesheet" href="shell.css">
 </head>
 <body>
   <header>
     <div class="header-left">
-      <img src="assets/app-icon-256.png" alt="Logo oficial do ThunderTools" class="header-brand-logo" width="34" height="34" draggable="false" />
+      <img src="assets/app-icon-256.png" alt="Logo oficial do ThunderTools" class="header-brand-logo" width="28" height="28" draggable="false" />
       <div class="header-brand-text">
         <h1>ThunderTools</h1>
         <span class="header-subtitle">Ferramentas de Manutenção Windows</span>
       </div>
     </div>
-    <div class="header-right" style="-webkit-app-region: no-drag;">
+    <div class="header-right">
       <button type="button" id="global-search-trigger" class="tt-global-search-btn" title="Busca Global de Ferramentas (Ctrl + K)">
-        <i data-lucide="search" style="width:14px;height:14px;color:#818cf8;"></i>
+        <i data-lucide="search" aria-hidden="true"></i>
         <span>Buscar ferramenta...</span>
         <kbd>Ctrl+K</kbd>
       </button>
-      <div class="system-stats">
+      <span class="header-divider" aria-hidden="true"></span>
+      <div class="system-stats" aria-label="Telemetria rápida do sistema">
         <div class="stat-item">
-          <i data-lucide="cpu" style="width:14px;height:14px"></i>
           <span class="stat-label">CPU</span>
           <span class="stat-value" id="cpu-usage">—</span>
-          <div class="stat-bar"><div class="stat-bar-fill low" id="cpu-bar" style="width:0%"></div></div>
+          <div class="stat-bar" aria-hidden="true"><div class="stat-bar-fill low" id="cpu-bar"></div></div>
         </div>
         <div class="stat-item">
-          <i data-lucide="memory-stick" style="width:14px;height:14px"></i>
           <span class="stat-label">RAM</span>
           <span class="stat-value" id="ram-usage">—</span>
-          <div class="stat-bar"><div class="stat-bar-fill low" id="ram-bar" style="width:0%"></div></div>
+          <div class="stat-bar" aria-hidden="true"><div class="stat-bar-fill low" id="ram-bar"></div></div>
         </div>
-        <div class="stat-item">
-          <i data-lucide="thermometer" style="width:14px;height:14px"></i>
+        <div class="stat-item stat-item--temp">
           <span class="stat-label">TEMP</span>
           <span class="stat-value" id="cpu-temp">—</span>
         </div>
       </div>
-      <button type="button" id="report-recorder-btn" class="header-record-btn" title="Começar a registrar testes e diagnósticos para incluir no laudo">
-        <span class="rec-dot" aria-hidden="true"></span>
-        <span id="report-recorder-label">Começar a registrar</span>
-        <span id="report-recorder-count" class="rec-count-pill" style="display:none;">0</span>
-      </button>
-      <button type="button" id="admin-status-btn" class="header-admin-pill" style="display:none;" title="Status de privilégios">
-        <i data-lucide="shield-alert" style="width:13px;height:13px;"></i>
-        <span id="admin-status-label">Executar como Admin</span>
-      </button>
-      <button type="button" id="app-update-btn" class="header-version" title="Verificar atualizações do ThunderTools">
-        <span class="update-dot" aria-hidden="true"></span>
-        <span id="app-update-btn-label">v2.1.3</span>
-      </button>
-      <button id="theme-toggle" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.06); border-radius: 6px; padding: 6px 10px; cursor: pointer; transition: all 0.3s ease;" title="Alternar tema">
-        <i data-lucide="sun" style="width:16px;height:16px;color:#fbbf24;"></i>
-      </button>
+      <span class="header-divider" aria-hidden="true"></span>
+      <div class="header-actions">
+        <button type="button" id="report-recorder-btn" class="header-record-btn" title="Registrar testes e diagnósticos para incluir no laudo">
+          <span class="rec-dot" aria-hidden="true"></span>
+          <span id="report-recorder-label">Registrar laudo</span>
+          <span id="report-recorder-count" class="rec-count-pill" style="display:none;">0</span>
+        </button>
+        <button type="button" id="admin-status-btn" class="header-admin-pill" style="display:none;" title="Status de privilégios">
+          <i data-lucide="shield-alert" aria-hidden="true"></i>
+          <span id="admin-status-label">Executar como Admin</span>
+        </button>
+        <button type="button" id="app-update-btn" class="header-version" title="Verificar atualizações do ThunderTools">
+          <span class="update-dot" aria-hidden="true"></span>
+          <span id="app-update-btn-label">v2.1.5</span>
+        </button>
+        <button type="button" id="theme-toggle" title="Alternar tema" aria-label="Alternar tema claro ou escuro">
+          <i data-lucide="sun" aria-hidden="true"></i>
+        </button>
+      </div>
     </div>
   </header>
   <div class="container">
-    <nav class="sidebar">
-      <button class="tab-btn active" data-tab="inicio"><i data-lucide="home" style="width:15px;height:15px"></i> Início</button>
-      <button class="tab-btn" data-tab="ia-diagnostico" id="nav-btn-ia">
+    <nav class="sidebar" role="tablist" aria-orientation="vertical" aria-label="Categorias de manutenção">
+      <button type="button" class="tab-btn active" data-tab="inicio" role="tab" aria-selected="true" aria-controls="tab-inicio" tabindex="0"><i data-lucide="home" style="width:15px;height:15px"></i> Início</button>
+      <button type="button" class="tab-btn" data-tab="ia-diagnostico" id="nav-btn-ia" role="tab" aria-selected="false" aria-controls="tab-ia-diagnostico" tabindex="-1">
         <i data-lucide="sparkles" style="width:15px;height:15px;color:#c084fc;"></i> Thunder IA
         <span class="ai-badge-sidebar">IA</span>
       </button>
-      <button class="tab-btn" data-tab="impressao"><i data-lucide="printer" style="width:15px;height:15px"></i> Impressão</button>
-      <button class="tab-btn" data-tab="atualizacao"><i data-lucide="refresh-cw" style="width:15px;height:15px"></i> Windows Update</button>
-      <button class="tab-btn" data-tab="desempenho"><i data-lucide="zap" style="width:15px;height:15px"></i> Desempenho</button>
-      <button class="tab-btn" data-tab="disco"><i data-lucide="hard-drive" style="width:15px;height:15px"></i> Disco</button>
-      <button class="tab-btn" data-tab="rede"><i data-lucide="globe" style="width:15px;height:15px"></i> Rede</button>
-      <button class="tab-btn" data-tab="sistema"><i data-lucide="settings" style="width:15px;height:15px"></i> Sistema</button>
-      <button class="tab-btn" data-tab="seguranca"><i data-lucide="shield" style="width:15px;height:15px"></i> Segurança</button>
-      <button class="tab-btn" data-tab="avancado"><i data-lucide="terminal" style="width:15px;height:15px"></i> Avançado</button>
-      <button class="tab-btn" data-tab="programas"><i data-lucide="package" style="width:15px;height:15px"></i> Programas</button>
+      <button type="button" class="tab-btn" data-tab="impressao" role="tab" aria-selected="false" aria-controls="tab-impressao" tabindex="-1"><i data-lucide="printer" style="width:15px;height:15px"></i> Impressão</button>
+      <button type="button" class="tab-btn" data-tab="atualizacao" role="tab" aria-selected="false" aria-controls="tab-atualizacao" tabindex="-1"><i data-lucide="refresh-cw" style="width:15px;height:15px"></i> Windows Update</button>
+      <button type="button" class="tab-btn" data-tab="desempenho" role="tab" aria-selected="false" aria-controls="tab-desempenho" tabindex="-1"><i data-lucide="zap" style="width:15px;height:15px"></i> Desempenho</button>
+      <button type="button" class="tab-btn" data-tab="disco" role="tab" aria-selected="false" aria-controls="tab-disco" tabindex="-1"><i data-lucide="hard-drive" style="width:15px;height:15px"></i> Disco</button>
+      <button type="button" class="tab-btn" data-tab="rede" role="tab" aria-selected="false" aria-controls="tab-rede" tabindex="-1"><i data-lucide="globe" style="width:15px;height:15px"></i> Rede</button>
+      <button type="button" class="tab-btn" data-tab="sistema" role="tab" aria-selected="false" aria-controls="tab-sistema" tabindex="-1"><i data-lucide="settings" style="width:15px;height:15px"></i> Sistema</button>
+      <button type="button" class="tab-btn" data-tab="seguranca" role="tab" aria-selected="false" aria-controls="tab-seguranca" tabindex="-1"><i data-lucide="shield" style="width:15px;height:15px"></i> Segurança</button>
+      <button type="button" class="tab-btn" data-tab="avancado" role="tab" aria-selected="false" aria-controls="tab-avancado" tabindex="-1"><i data-lucide="terminal" style="width:15px;height:15px"></i> Avançado</button>
+      <button type="button" class="tab-btn" data-tab="programas" role="tab" aria-selected="false" aria-controls="tab-programas" tabindex="-1"><i data-lucide="package" style="width:15px;height:15px"></i> Programas</button>
       <div style="margin-top: auto; padding: 12px 0; border-top: 1px solid rgba(79, 70, 229, 0.15); display: flex; flex-direction: column; gap: 4px;">
-        <button class="tab-btn" data-tab="historico"><i data-lucide="history" style="width:15px;height:15px"></i> Histórico</button>
-        <button class="tab-btn" data-tab="favoritos"><i data-lucide="star" style="width:15px;height:15px"></i> Favoritos</button>
+        <button type="button" class="tab-btn" data-tab="historico" role="tab" aria-selected="false" aria-controls="tab-historico" tabindex="-1"><i data-lucide="history" style="width:15px;height:15px"></i> Histórico</button>
+        <button type="button" class="tab-btn" data-tab="favoritos" role="tab" aria-selected="false" aria-controls="tab-favoritos" tabindex="-1"><i data-lucide="star" style="width:15px;height:15px"></i> Favoritos</button>
       </div>
     </nav>
     <div class="main">
 
-      <!-- INÍCIO / DASHBOARDS EM TEMPO REAL -->
+      <!-- INÍCIO / VISÃO GERAL E TELEMETRIA -->
       <div class="tab-content active" id="tab-inicio">
-        <!-- Seção Superior: Banner de Diagnóstico -->
+        <!-- Seção Superior: Diagnóstico do Sistema (sem card encaixotado, separado por divisor 1px) -->
         <section class="tt-diagnostic-banner" id="system-diagnostic-banner">
-          <!-- Linha Principal Superior: Status, Métricas e Botões de Ação -->
           <div class="tt-diag-main-row">
             <div class="tt-diag-left-group">
-              <div class="tt-diag-icon-wrapper" id="diag-status-icon">
-                <i data-lucide="check-circle-2" style="width:26px;height:26px"></i>
+              <div class="tt-diag-icon-wrapper" id="diag-status-icon" aria-hidden="true">
+                <i data-lucide="check-circle-2" style="width:18px;height:18px"></i>
               </div>
               <div class="tt-diag-info-group">
                 <div class="tt-diag-header-line">
@@ -1439,23 +103,20 @@
                   </button>
                   <div class="tt-diag-badges-container" id="diag-badges-container">
                     <span class="tt-diag-pill score" id="diag-score-pill" style="display:none;">
-                      <i data-lucide="activity" style="width:11px;height:11px"></i>
                       <span id="diag-score-text">Saúde: 100/100</span>
                     </span>
                     <span class="tt-diag-pill storage" id="diag-storage-pill" style="display:none;">
-                      <i data-lucide="hard-drive" style="width:11px;height:11px"></i>
-                      <span id="diag-storage-text">Disco C: 10 GB Livres</span>
+                      <span id="diag-storage-text">Disco C: 10 GB livres</span>
                     </span>
                   </div>
                 </div>
-                <div class="tt-diag-headline" id="diag-headline">Sistema Operando Normalmente</div>
-                <div class="tt-diag-subtext" id="diag-subtext">Nenhuma lentidão detectada em segundo plano. Métricas do Windows estão dentro dos padrões ideais.</div>
+                <h2 class="tt-diag-headline" id="diag-headline">Sistema Operando Normalmente</h2>
+                <p class="tt-diag-subtext" id="diag-subtext">Nenhuma lentidão detectada em segundo plano. Métricas do Windows dentro dos padrões esperados.</p>
               </div>
             </div>
 
             <div class="tt-diag-actions">
               <button type="button" class="tt-smart-care-btn" id="btn-smart-care" title="Executar Manutenção Guiada 1-Clique">
-                <i data-lucide="sparkles" style="width:14px;height:14px"></i>
                 <span>Manutenção 1-Clique</span>
               </button>
               <button type="button" class="tt-fix-btn" id="btn-fix-issues" style="display:none;">
@@ -1469,155 +130,136 @@
             </div>
           </div>
 
-          <!-- Linha Inferior Unificada: Metadados, Auditoria e Ciclo de Verificação -->
+          <!-- Metadados de Auditoria e Periodicidade -->
           <div class="tt-diag-footer-bar">
             <div class="tt-diag-footer-meta">
               <span class="tt-diag-meta-item">
-                <i data-lucide="clock" style="width:12px;height:12px"></i>
-                <span>Última verificação: <strong id="diag-last-check" style="font-weight:600;color:#cbd5e1;">Agora mesmo</strong></span>
+                <span>Última verificação: <strong id="diag-last-check">Agora mesmo</strong></span>
               </span>
-              <span class="tt-diag-footer-divider">•</span>
+              <span class="tt-diag-footer-divider" aria-hidden="true">•</span>
               <span class="tt-diag-meta-item tt-diag-next-schedule">
-                <i data-lucide="calendar-check" style="width:12px;height:12px"></i>
-                <span>Próxima auditoria: <strong id="diag-next-check" style="font-weight:600;">Definindo...</strong></span>
+                <span>Próxima auditoria: <strong id="diag-next-check">Definindo...</strong></span>
               </span>
-              <span class="tt-diag-footer-divider">•</span>
+              <span class="tt-diag-footer-divider" aria-hidden="true">•</span>
               <span class="tt-diag-meta-item tt-diag-audit-tag">
-                <i data-lucide="shield-check" style="width:12px;height:12px;color:#10b981;"></i>
                 <span>6 subsistemas monitorados</span>
               </span>
             </div>
 
             <div class="tt-diag-schedule-selector-wrap" title="Defina o intervalo periódico entre verificações automáticas de integridade">
-              <i data-lucide="timer" style="width:13px;height:13px;color:#818cf8;"></i>
-              <label for="diag-schedule-select" style="font-size:11px;cursor:pointer;">Ciclo de Auditoria:</label>
+              <label for="diag-schedule-select">Ciclo:</label>
               <select id="diag-schedule-select" class="tt-diag-schedule-select">
-                <option value="4">A cada 4 Horas</option>
-                <option value="12">A cada 12 Horas</option>
-                <option value="24" selected>A cada 24 Horas (Diário)</option>
-                <option value="48">A cada 48 Horas (2 dias)</option>
+                <option value="4">A cada 4 horas</option>
+                <option value="12">A cada 12 horas</option>
+                <option value="24" selected>A cada 24 horas (Diário)</option>
+                <option value="48">A cada 48 horas (2 dias)</option>
                 <option value="168">Semanalmente (7 dias)</option>
               </select>
             </div>
           </div>
         </section>
 
-        <!-- Faixa de Resumo de Hardware em Tempo Real -->
+        <!-- Faixa de Especificações de Hardware (tipográfica, sem card encaixotado) -->
         <div class="tt-hw-summary-bar" id="tt-hw-summary-bar">
-          <i data-lucide="cpu" style="width:15px;height:15px;color:#818cf8;flex-shrink:0;"></i>
-          <span id="tt-hw-summary-text">Identificando especificações de CPU, Placa-Mãe, GPU, RAM e Tempo de Atividade (Uptime)...</span>
+          <i data-lucide="cpu" class="tt-hw-summary-icon" style="width:14px;height:14px;flex-shrink:0;"></i>
+          <span id="tt-hw-summary-text">Identificando especificações de CPU, placa-mãe, GPU, RAM e tempo de atividade...</span>
         </div>
 
-        <!-- Dashboards em Tempo Real Grid -->
-        <section style="width:100%;">
+        <!-- Telemetria em Tempo Real: Grid Unificado com Divisores 1px -->
+        <section class="tt-telemetry-section">
           <div class="tt-section-header">
-            <h3 class="tt-section-title">Dashboards em Tempo Real</h3>
+            <h3 class="tt-section-title">Monitoramento em Tempo Real</h3>
           </div>
-          <div class="tt-metrics-grid" style="margin-top:14px;">
-            <!-- CPU Card -->
+          <div class="tt-metrics-grid">
+            <!-- CPU -->
             <div class="tt-metric-card">
               <div class="tt-card-top">
                 <div class="tt-card-title-group">
-                  <i data-lucide="cpu" class="tt-card-title-icon" style="width:16px;height:16px"></i>
+                  <i data-lucide="cpu" class="tt-card-title-icon" style="width:15px;height:15px"></i>
                   <span>CPU</span>
                 </div>
                 <button type="button" class="tt-card-info-btn" data-info="cpu" title="Informações sobre Uso da CPU"><i data-lucide="info" style="width:14px;height:14px"></i></button>
               </div>
               <div class="tt-chart-canvas-container">
-                <div style="position:absolute; left:0; top:0; font-size:9px; color:#64748b" id="dash-cpu-scale-top">100%</div>
-                <div style="position:absolute; left:0; top:40%; font-size:9px; color:#64748b" id="dash-cpu-scale-mid">50%</div>
-                <div style="position:absolute; left:0; bottom:0; font-size:9px; color:#64748b">0%</div>
-                <canvas id="cpu-chart-canvas" width="280" height="75" style="width:100%; height:100%;"></canvas>
+                <div class="tt-chart-scale-label top" id="dash-cpu-scale-top">100%</div>
+                <div class="tt-chart-scale-label mid" id="dash-cpu-scale-mid">50%</div>
+                <div class="tt-chart-scale-label bottom">0%</div>
+                <canvas id="cpu-chart-canvas" width="280" height="75"></canvas>
               </div>
               <div class="tt-card-footer-stats">
                 <span>Frequência: <strong id="dash-cpu-freq">—</strong></span>
-                <span>Processos ativos: <strong id="dash-proc-count">—</strong></span>
+                <span>Processos: <strong id="dash-proc-count">—</strong></span>
               </div>
             </div>
 
-            <!-- RAM Donut Card -->
+            <!-- Memória RAM -->
             <div class="tt-metric-card" id="card-metric-ram">
               <div class="tt-card-top">
                 <div class="tt-card-title-group">
-                  <i data-lucide="memory-stick" class="tt-card-title-icon" style="width:16px;height:16px"></i>
+                  <i data-lucide="memory-stick" class="tt-card-title-icon" style="width:15px;height:15px"></i>
                   <span>Memória RAM</span>
                 </div>
                 <button type="button" class="tt-card-info-btn" data-info="ram" title="Informações sobre Memória RAM"><i data-lucide="info" style="width:14px;height:14px"></i></button>
               </div>
               <div class="tt-donut-wrapper">
                 <div class="tt-donut-circle">
-                  <svg width="118" height="118" viewBox="-14 -14 118 118" overflow="visible" style="overflow: visible; width: 118px; height: 118px; margin: -14px; pointer-events: none;">
-                    <circle cx="45" cy="45" r="36" fill="transparent" stroke="rgba(255,255,255,0.07)" stroke-width="9"/>
-                    <circle id="dash-ram-circle" cx="45" cy="45" r="36" fill="transparent" stroke="url(#ramRingGradient2)" stroke-width="9" stroke-dasharray="226.19" stroke-dashoffset="124.4" stroke-linecap="round" transform="rotate(-90 45 45)" style="transition: stroke-dashoffset 0.6s ease, stroke 0.4s ease, filter 0.4s ease; filter: drop-shadow(0 0 5px rgba(99,102,241,0.5))"/>
-                    <defs>
-                      <linearGradient id="ramRingGradient2" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0%" stop-color="#6366f1"/>
-                        <stop offset="100%" stop-color="#818cf8"/>
-                      </linearGradient>
-                      <linearGradient id="ramRingGradientWarning" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0%" stop-color="#d97706"/>
-                        <stop offset="100%" stop-color="#f59e0b"/>
-                      </linearGradient>
-                      <linearGradient id="ramRingGradientCritical" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0%" stop-color="#dc2626"/>
-                        <stop offset="100%" stop-color="#ef4444"/>
-                      </linearGradient>
-                    </defs>
+                  <svg width="104" height="104" viewBox="0 0 104 104" style="width: 104px; height: 104px; pointer-events: none;">
+                    <circle class="tt-svg-track" cx="52" cy="52" r="40" fill="transparent" stroke-width="7"/>
+                    <circle id="dash-ram-circle" cx="52" cy="52" r="40" fill="transparent" stroke="#6366f1" stroke-width="7" stroke-dasharray="251.33" stroke-dashoffset="138.2" stroke-linecap="round" transform="rotate(-90 52 52)" style="transition: stroke-dashoffset 0.5s ease, stroke 0.3s ease;"/>
                   </svg>
                   <div class="tt-donut-center-text">
                     <span class="tt-donut-pct" id="dash-ram-pct">45%</span>
                     <span class="tt-donut-sub" id="dash-ram-total">de ...</span>
                   </div>
                 </div>
-                <div style="display:flex; flex-direction:column; gap:8px; font-size:11.5px">
-                  <div><span style="color:#64748b">Disponível: </span><strong id="dash-ram-avail" style="color:#f1f5f9">—</strong></div>
-                  <div><span style="color:#64748b">Em cache: </span><strong id="dash-ram-cache" style="color:#f1f5f9">—</strong></div>
+                <div class="tt-kv-list">
+                  <div class="tt-kv-row"><span class="tt-kv-label">Disponível</span><strong class="tt-kv-val" id="dash-ram-avail">—</strong></div>
+                  <div class="tt-kv-row"><span class="tt-kv-label">Em cache</span><strong class="tt-kv-val" id="dash-ram-cache">—</strong></div>
                 </div>
               </div>
               <div class="tt-card-footer-stats">
-                <span>Status: <strong id="dash-ram-status" style="color:#22c55e">Otimizado</strong></span>
-                <span>Uso: <strong id="dash-ram-used">—</strong></span>
+                <span>Status: <strong id="dash-ram-status" data-state="ok">Otimizado</strong></span>
+                <span>Em uso: <strong id="dash-ram-used">—</strong></span>
               </div>
             </div>
 
-            <!-- Temperatura da CPU Card -->
+            <!-- Temperatura da CPU -->
             <div class="tt-metric-card" id="card-metric-temp">
               <div class="tt-card-top">
                 <div class="tt-card-title-group">
-                  <i data-lucide="thermometer" class="tt-card-title-icon" style="width:16px;height:16px"></i>
+                  <i data-lucide="thermometer" class="tt-card-title-icon" style="width:15px;height:15px"></i>
                   <span>Temperatura (CPU)</span>
                 </div>
                 <button type="button" class="tt-card-info-btn" data-info="temp" title="Informações sobre Temperatura da CPU"><i data-lucide="info" style="width:14px;height:14px"></i></button>
               </div>
               <div class="tt-temp-wrapper">
-                <svg width="148" height="96" viewBox="-14 -14 148 96" overflow="visible" style="overflow: visible; width: 148px; height: 96px; margin: -14px; pointer-events: none;">
-                  <path d="M 15,62 A 45,45 0 0,1 105,62" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="9" stroke-linecap="round"/>
-                  <path id="dash-temp-gauge-arc" d="M 15,62 A 45,45 0 0,1 105,62" fill="none" stroke="#22c55e" stroke-width="9" stroke-dasharray="142" stroke-dashoffset="40" stroke-linecap="round" style="transition: stroke-dashoffset 0.8s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.5s ease; filter: drop-shadow(0 0 6px rgba(34,197,94,0.5))"/>
-                  <!-- Pivot oculto -->
+                <svg width="132" height="80" viewBox="0 0 120 72" style="width: 132px; height: 80px; pointer-events: none;">
+                  <path class="tt-svg-track" d="M 15,62 A 45,45 0 0,1 105,62" fill="none" stroke-width="7" stroke-linecap="round"/>
+                  <path id="dash-temp-gauge-arc" d="M 15,62 A 45,45 0 0,1 105,62" fill="none" stroke="#22c55e" stroke-width="7" stroke-dasharray="142" stroke-dashoffset="40" stroke-linecap="round" style="transition: stroke-dashoffset 0.7s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.4s ease;"/>
                 </svg>
                 <div class="tt-temp-center-text">
                   <span class="tt-temp-val" id="dash-temp-val">—</span>
                   <span class="tt-temp-sub" id="dash-temp-sub">Térmico</span>
                 </div>
               </div>
-              <div class="tt-card-footer-stats">
-                <span>Status Térmico: <strong id="dash-temp-status" style="color:#22c55e">Normal</strong></span>
-                <span>Alerta: <strong id="dash-temp-alert">85°C</strong></span>
-              </div>
-              <div id="dash-temp-driver-banner" style="display:none; margin-top: 6px; text-align: center;">
-                <button type="button" id="btn-install-thermal-driver" style="background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.4); color: #93c5fd; border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.2s;" title="Instala o driver assinado PawnIO para monitorar a temperatura de CPUs AMD Ryzen e Intel em desktops">
-                  <i data-lucide="zap" style="width:13px;height:13px;"></i> Ativar Leitura Térmica
+              <div id="dash-temp-driver-banner" class="tt-temp-driver-banner" style="display:none;">
+                <button type="button" id="btn-install-thermal-driver" class="tt-thermal-driver-btn" title="Instala o driver assinado PawnIO para monitorar a temperatura de CPUs AMD Ryzen e Intel em desktops">
+                  Ativar leitura térmica
                 </button>
+              </div>
+              <div class="tt-card-footer-stats">
+                <span>Status térmico: <strong id="dash-temp-status" data-state="ok">Normal</strong></span>
+                <span>Alerta: <strong id="dash-temp-alert">85°C</strong></span>
               </div>
             </div>
 
-            <!-- Armazenamento Disco Card -->
+            <!-- Armazenamento Disco -->
             <div class="tt-metric-card" id="card-metric-disk">
               <div class="tt-card-top">
-                <div class="tt-card-title-group" style="gap: 6px; align-items: center; flex: 1; min-width: 0;">
-                  <i data-lucide="hard-drive" class="tt-card-title-icon" style="width:16px;height:16px; flex-shrink: 0;"></i>
-                  <span id="dash-disk-title-label" style="white-space: nowrap;">Disco:</span>
-                  <div class="dash-disk-select-wrapper" id="dash-disk-select-wrapper" style="display:inline-flex;">
+                <div class="tt-card-title-group" style="flex: 1; min-width: 0;">
+                  <i data-lucide="hard-drive" class="tt-card-title-icon" style="width:15px;height:15px; flex-shrink: 0;"></i>
+                  <span id="dash-disk-title-label" style="white-space: nowrap;">Disco</span>
+                  <div class="dash-disk-select-wrapper" id="dash-disk-select-wrapper">
                     <select id="dash-disk-select" class="dash-disk-select" title="Escolha qual disco monitorar">
                       <option value="C:">C: (Windows)</option>
                     </select>
@@ -1625,32 +267,36 @@
                 </div>
                 <button type="button" class="tt-card-info-btn" data-info="disk" title="Informações sobre Armazenamento"><i data-lucide="info" style="width:14px;height:14px"></i></button>
               </div>
-              <div style="display:flex; flex-direction:column; justify-content:center; height:68px;">
+              <div class="tt-disk-metric-body">
+                <div class="tt-disk-readout">
+                  <span class="tt-disk-pct-wrap"><strong id="dash-disk-linear-pct">—</strong><span class="tt-disk-pct-sign">%</span></span>
+                  <span class="tt-disk-readout-label">ocupado</span>
+                </div>
                 <div class="tt-linear-disk-bar">
                   <div class="tt-linear-disk-fill" id="dash-disk-linear-fill" style="width: 35%;"></div>
                 </div>
               </div>
               <div class="tt-card-footer-stats">
-                <span><span id="dash-disk-linear-pct">—</span>% de <strong id="dash-disk-linear-total">—</strong></span>
-                <span>Status: <strong id="dash-disk-linear-status" style="color:#22c55e">Normal</strong></span>
+                <span>Capacidade: <strong id="dash-disk-linear-total">—</strong></span>
+                <span>Status: <strong id="dash-disk-linear-status" data-state="ok">Normal</strong></span>
               </div>
             </div>
 
-            <!-- Network Card -->
+            <!-- Rede -->
             <div class="tt-metric-card" id="card-metric-net">
               <div class="tt-card-top">
-                <div class="tt-card-title-group" style="display:flex; align-items:center; gap:8px;">
-                  <i data-lucide="globe" class="tt-card-title-icon" style="width:16px;height:16px"></i>
+                <div class="tt-card-title-group">
+                  <i data-lucide="globe" class="tt-card-title-icon" style="width:15px;height:15px"></i>
                   <span>Rede</span>
-                  <span id="dash-net-adapter-pill" style="font-size:10px; font-weight:700; color:#38bdf8; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.3); padding:1px 7px; border-radius:999px; max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="Adaptador de Rede Ativo">Online</span>
+                  <span id="dash-net-adapter-pill" class="tt-net-adapter-pill" title="Adaptador de Rede Ativo">Online</span>
                 </div>
                 <button type="button" class="tt-card-info-btn" data-info="net" title="Informações sobre Tráfego de Rede"><i data-lucide="info" style="width:14px;height:14px"></i></button>
               </div>
               <div class="tt-chart-canvas-container">
-                <div style="position:absolute; left:0; top:0; font-size:9px; color:#64748b" id="dash-net-scale-top">1.0 Mbps</div>
-                <div style="position:absolute; left:0; top:40%; font-size:9px; color:#64748b" id="dash-net-scale-mid">500 Kbps</div>
-                <div style="position:absolute; left:0; bottom:0; font-size:9px; color:#64748b" id="dash-net-scale-bottom">0 Kbps</div>
-                <canvas id="net-chart-canvas" width="280" height="75" style="width:100%; height:100%;"></canvas>
+                <div class="tt-chart-scale-label top" id="dash-net-scale-top">1.0 Mbps</div>
+                <div class="tt-chart-scale-label mid" id="dash-net-scale-mid">500 Kbps</div>
+                <div class="tt-chart-scale-label bottom" id="dash-net-scale-bottom">0 Kbps</div>
+                <canvas id="net-chart-canvas" width="280" height="75"></canvas>
               </div>
               <div class="tt-card-footer-stats">
                 <span>Download: <strong id="dash-net-down">0 Kbps</strong></span>
@@ -1658,24 +304,21 @@
               </div>
             </div>
 
-            <!-- Velocidade do Disco (C:) Card (Velocímetro - substitui Processos em Destaque) -->
+            <!-- Velocidade do Disco (C:) -->
             <div class="tt-metric-card" id="card-metric-speed">
               <div class="tt-card-top">
                 <div class="tt-card-title-group">
-                  <i data-lucide="gauge" class="tt-card-title-icon" style="width:16px;height:16px"></i>
+                  <i data-lucide="gauge" class="tt-card-title-icon" style="width:15px;height:15px"></i>
                   <span>Velocidade do Disco (C:)</span>
                 </div>
                 <button type="button" class="tt-card-info-btn" data-info="speed" title="Informações sobre Velocidade do Disco"><i data-lucide="info" style="width:14px;height:14px"></i></button>
               </div>
               <div class="tt-speedometer-wrapper">
-                <svg width="178" height="113" viewBox="-14 -14 178 113" overflow="visible" style="overflow: visible; width: 178px; height: 113px; margin: -14px; pointer-events: none;">
-                  <!-- Trilha do fundo -->
-                  <path d="M 20,74 A 55,55 0 0,1 130,74" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="9" stroke-linecap="round"/>
-                  <!-- Arco ativo de velocidade -->
-                  <path id="dash-disk-speed-arc" d="M 20,74 A 55,55 0 0,1 130,74" fill="none" stroke="#38bdf8" stroke-width="9" stroke-dasharray="172.8" stroke-dashoffset="172.8" stroke-linecap="round" style="transition: stroke-dashoffset 0.8s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.4s ease, filter 0.4s ease; filter: drop-shadow(0 0 6px rgba(56,189,248,0.5))"/>
-                  <!-- Agulha / Ponteiro do Velocímetro -->
-                  <line id="dash-disk-speed-needle" x1="75" y1="74" x2="75" y2="28" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" style="transform-origin: 75px 74px; transform: rotate(-90deg); transition: transform 0.8s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.4s ease; filter: drop-shadow(0 0 4px rgba(56,189,248,0.7));"/>
-                  <circle id="dash-disk-speed-pivot" cx="75" cy="74" r="4.5" fill="#38bdf8" style="transition: fill 0.4s ease; filter: drop-shadow(0 0 3px rgba(56,189,248,0.8));"/>
+                <svg width="150" height="88" viewBox="0 0 150 86" style="width: 150px; height: 88px; pointer-events: none;">
+                  <path class="tt-svg-track" d="M 20,74 A 55,55 0 0,1 130,74" fill="none" stroke-width="7" stroke-linecap="round"/>
+                  <path id="dash-disk-speed-arc" d="M 20,74 A 55,55 0 0,1 130,74" fill="none" stroke="#6366f1" stroke-width="7" stroke-dasharray="172.8" stroke-dashoffset="172.8" stroke-linecap="round" style="transition: stroke-dashoffset 0.7s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.3s ease;"/>
+                  <line id="dash-disk-speed-needle" x1="75" y1="29" x2="75" y2="15" stroke="#6366f1" stroke-width="2.2" stroke-linecap="round" style="transform-origin: 75px 74px; transform: rotate(-90deg); transition: transform 0.7s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.3s ease;"/>
+                  <circle id="dash-disk-speed-pivot" cx="75" cy="74" r="3" fill="#6366f1" style="display:none;"/>
                 </svg>
                 <div class="tt-speed-center-text">
                   <span class="tt-speed-val" id="dash-disk-speed-val">0.0</span>
@@ -1684,34 +327,34 @@
               </div>
               <div class="tt-card-footer-stats">
                 <span>Leitura/Escrita: <strong id="dash-disk-io-val">0.0 MB/s</strong></span>
-                <span>Atividade: <strong id="dash-disk-speed-status" style="color:#22c55e">Normal</strong></span>
+                <span>Atividade: <strong id="dash-disk-speed-status" data-state="ok">Normal</strong></span>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- Rodapé de Ações Técnicas & Exportação -->
-        <footer class="tt-report-footer" style="width:100%; box-sizing:border-box;">
+        <!-- Rodapé Operacional de Registro e Exportação -->
+        <footer class="tt-report-footer">
           <div class="tt-footer-info">
-            <div class="tt-footer-badge">
-              <i data-lucide="shield-check" style="width:14px;height:14px"></i>
-              <span>Monitoramento de Hardware Ativo</span>
-            </div>
-            <span style="color:#64748b">•</span>
-            <span style="font-size:12px; color:#94a3b8">ThunderTools v2.1.3 (Windows Enterprise 64-bit)</span>
+            <span class="tt-footer-status">
+              <span class="tt-live-dot" aria-hidden="true"></span>
+              <span>Monitoramento ativo</span>
+            </span>
+            <span class="tt-footer-sep" aria-hidden="true">•</span>
+            <span class="tt-footer-version">ThunderTools v2.1.3 (Windows 64-bit)</span>
           </div>
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <button type="button" class="tt-export-pdf-btn tt-dash-record-btn" id="dashboard-record-btn" title="Começar a registrar todos os testes executados a partir de agora no laudo">
+          <div class="tt-footer-actions">
+            <button type="button" class="tt-footer-btn tt-dash-record-btn" id="dashboard-record-btn" title="Começar a registrar todos os testes executados a partir de agora no laudo">
               <span class="rec-dot" aria-hidden="true"></span>
               <span id="dashboard-record-label">Começar a registrar</span>
               <span id="dashboard-record-count" class="rec-count-pill" style="display:none;">0</span>
             </button>
-            <button type="button" class="tt-export-pdf-btn" id="btn-open-service-order" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(5, 150, 105, 0.25)); border-color: rgba(16, 185, 129, 0.45); color: #a7f3d0;" title="Gerar Ordem de Serviço / Laudo para o Cliente">
-              <i data-lucide="clipboard-check" style="width:16px;height:16px"></i>
+            <button type="button" class="tt-footer-btn" id="btn-open-service-order" title="Gerar Ordem de Serviço / Laudo para o Cliente">
+              <i data-lucide="clipboard-check" style="width:14px;height:14px"></i>
               <span>Ordem de Serviço / Laudo</span>
             </button>
             <button type="button" class="tt-export-pdf-btn" id="btn-export-pdf" title="Exportar Relatório do Sistema em PDF">
-              <i data-lucide="file-down" style="width:16px;height:16px"></i>
+              <i data-lucide="file-down" style="width:14px;height:14px"></i>
               <span>Exportar Relatório PDF</span>
             </button>
           </div>
@@ -1771,7 +414,7 @@
                   O <strong>ThunderTools</strong> já possui uma chave oficial da Thunder IA integrada para todos os usuários. Você só precisa informar uma chave própria caso queira utilizar sua cota individual do Google AI Studio.
                 </div>
               </div>
-              <a href="https://aistudio.google.com/app/apikey" target="_blank" class="ai-link-get-key" onclick="window.api.runCommand('start https://aistudio.google.com/app/apikey'); return false;">
+              <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" id="btn-ai-studio-link" class="ai-link-get-key">
                 <i data-lucide="external-link" style="width:13px;height:13px"></i> Google AI Studio
               </a>
             </div>
@@ -2200,508 +843,1147 @@
           </div>
         </div>
 
-        <button class="tool-btn" data-winget-id="Google.Chrome" data-cmd="winget install --id Google.Chrome -e --accept-package-agreements --accept-source-agreements">
+        <article class="tool-btn" data-winget-id="Google.Chrome" data-cmd="winget install --id Google.Chrome -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><img src="assets/icons/google-chrome.png" alt="Chrome"></span>
           <span class="btn-text">
             <span class="btn-title">Google Chrome</span>
             <span class="btn-desc">Navegador Web da Google</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="RARLab.WinRAR" data-cmd="winget install --id RARLab.WinRAR -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="RARLab.WinRAR" data-cmd="winget install --id RARLab.WinRAR -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><img src="assets/icons/winrar.png" alt="WinRAR"></span>
           <span class="btn-text">
             <span class="btn-title">WinRAR</span>
             <span class="btn-desc">Compressor de arquivos profissional</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="7zip.7zip" data-cmd="winget install --id 7zip.7zip -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="7zip.7zip" data-cmd="winget install --id 7zip.7zip -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><img src="assets/icons/7zip.png" alt="7-Zip"></span>
           <span class="btn-text">
             <span class="btn-title">7-Zip</span>
             <span class="btn-desc">Alternativa open-source leve</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="VideoLAN.VLC" data-cmd="winget install --id VideoLAN.VLC -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="VideoLAN.VLC" data-cmd="winget install --id VideoLAN.VLC -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><img src="assets/icons/vlc.png" alt="VLC"></span>
           <span class="btn-text">
             <span class="btn-title">VLC Media Player</span>
             <span class="btn-desc">Reprodutor de vídeo universal</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="Microsoft.VisualStudioCode" data-cmd="winget install --id Microsoft.VisualStudioCode -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="Microsoft.VisualStudioCode" data-cmd="winget install --id Microsoft.VisualStudioCode -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><img src="assets/icons/vscode.png" alt="VS Code"></span>
           <span class="btn-text">
             <span class="btn-title">VS Code</span>
             <span class="btn-desc">Editor de código profissional</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="Spotify.Spotify" data-cmd="winget install --id Spotify.Spotify -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="Spotify.Spotify" data-cmd="winget install --id Spotify.Spotify -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><img src="assets/icons/spotify.png" alt="Spotify"></span>
           <span class="btn-text">
             <span class="btn-title">Spotify</span>
             <span class="btn-desc">Streaming de música</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="TeamViewer.TeamViewer" data-cmd="winget install --id TeamViewer.TeamViewer -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="TeamViewer.TeamViewer" data-cmd="winget install --id TeamViewer.TeamViewer -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><img src="assets/icons/teamviewer.png" alt="TeamViewer"></span>
           <span class="btn-text">
             <span class="btn-title">TeamViewer</span>
             <span class="btn-desc">Acesso remoto e suporte online</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="AnyDeskSoftwareGmbH.AnyDesk" data-cmd="winget install --id AnyDeskSoftwareGmbH.AnyDesk -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="AnyDeskSoftwareGmbH.AnyDesk" data-cmd="winget install --id AnyDeskSoftwareGmbH.AnyDesk -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><img src="assets/icons/anydesk.png" alt="AnyDesk"></span>
           <span class="btn-text">
             <span class="btn-title">AnyDesk</span>
             <span class="btn-desc">Software de desktop remoto rápido</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="RustDesk.RustDesk" data-cmd="winget install --id RustDesk.RustDesk -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="RustDesk.RustDesk" data-cmd="winget install --id RustDesk.RustDesk -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><img src="assets/icons/rustdesk.png" alt="RustDesk"></span>
           <span class="btn-text">
             <span class="btn-title">RustDesk</span>
             <span class="btn-desc">Alternativa de acesso remoto open-source</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="FastCopy.FastCopy" data-cmd="winget install --id FastCopy.FastCopy -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="FastCopy.FastCopy" data-cmd="winget install --id FastCopy.FastCopy -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><img src="assets/icons/fastcopy.png" alt="Fast Copy"></span>
           <span class="btn-text">
             <span class="btn-title">Fast Copy</span>
             <span class="btn-desc">Ferramenta gratuita de transferência e cópia de arquivos</span>
           </span>
-        </button>
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
         <!-- Novos Runtimes e Utilitários Pós-Formatação -->
-        <button class="tool-btn" data-winget-id="Microsoft.VCRedist.2015+.x64" data-cmd="winget install --id Microsoft.VCRedist.2015+.x64 -e --accept-package-agreements --accept-source-agreements">
+        <article class="tool-btn" data-winget-id="Microsoft.VCRedist.2015+.x64" data-cmd="winget install --id Microsoft.VCRedist.2015+.x64 -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="boxes" style="width:22px;height:22px"></i></span>
           <span class="btn-text">
             <span class="btn-title">Visual C++ Redistributable (2015-2022)</span>
             <span class="btn-desc">Pacote essencial de bibliotecas C++ para jogos e sistemas</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="Microsoft.DotNet.DesktopRuntime.8" data-cmd="winget install --id Microsoft.DotNet.DesktopRuntime.8 -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="Microsoft.DotNet.DesktopRuntime.8" data-cmd="winget install --id Microsoft.DotNet.DesktopRuntime.8 -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="cpu" style="width:22px;height:22px"></i></span>
           <span class="btn-text">
             <span class="btn-title">Microsoft .NET Desktop Runtime 8</span>
             <span class="btn-desc">Ambiente obrigatório para aplicações modernas do Windows</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="Microsoft.DirectX" data-cmd="winget install --id Microsoft.DirectX -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="Microsoft.DirectX" data-cmd="winget install --id Microsoft.DirectX -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="gamepad-2" style="width:22px;height:22px"></i></span>
           <span class="btn-text">
             <span class="btn-title">DirectX End-User Runtime</span>
             <span class="btn-desc">Bibliotecas gráficas para jogos e softwares 3D ( evita erro d3dx9 )</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="Adobe.Acrobat.Reader.64-bit" data-cmd="winget install --id Adobe.Acrobat.Reader.64-bit -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="Adobe.Acrobat.Reader.64-bit" data-cmd="winget install --id Adobe.Acrobat.Reader.64-bit -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="file-text" style="width:22px;height:22px"></i></span>
           <span class="btn-text">
             <span class="btn-title">Adobe Acrobat Reader DC (64-bit)</span>
             <span class="btn-desc">Leitor oficial de documentos PDF corporativos</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="TheDocumentFoundation.LibreOffice" data-cmd="winget install --id TheDocumentFoundation.LibreOffice -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="TheDocumentFoundation.LibreOffice" data-cmd="winget install --id TheDocumentFoundation.LibreOffice -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="file-spreadsheet" style="width:22px;height:22px"></i></span>
           <span class="btn-text">
             <span class="btn-title">LibreOffice Suite</span>
             <span class="btn-desc">Suíte completa de escritório gratuita (Word, Excel, PowerPoint)</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="Brave.Brave" data-cmd="winget install --id Brave.Brave -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="Brave.Brave" data-cmd="winget install --id Brave.Brave -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="shield" style="width:22px;height:22px"></i></span>
           <span class="btn-text">
             <span class="btn-title">Brave Browser</span>
             <span class="btn-desc">Navegador rápido com bloqueador nativo de anúncios</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="Mozilla.Firefox" data-cmd="winget install --id Mozilla.Firefox -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="Mozilla.Firefox" data-cmd="winget install --id Mozilla.Firefox -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="globe" style="width:22px;height:22px"></i></span>
           <span class="btn-text">
             <span class="btn-title">Mozilla Firefox</span>
             <span class="btn-desc">Navegador independente de alto desempenho e privacidade</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="CPUID.CPU-Z" data-cmd="winget install --id CPUID.CPU-Z -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="CPUID.CPU-Z" data-cmd="winget install --id CPUID.CPU-Z -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="microchip" style="width:22px;height:22px"></i></span>
           <span class="btn-text">
             <span class="btn-title">CPUID CPU-Z</span>
             <span class="btn-desc">Identificação detalhada de processador, placa-mãe e memórias</span>
           </span>
-        </button>
-        <button class="tool-btn" data-winget-id="CPUID.HWMonitor" data-cmd="winget install --id CPUID.HWMonitor -e --accept-package-agreements --accept-source-agreements">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-winget-id="CPUID.HWMonitor" data-cmd="winget install --id CPUID.HWMonitor -e --accept-package-agreements --accept-source-agreements">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="thermometer" style="width:22px;height:22px"></i></span>
           <span class="btn-text">
             <span class="btn-title">CPUID HWMonitor</span>
             <span class="btn-desc">Monitoramento de tensões, ventoinhas e temperaturas físicas</span>
           </span>
-        </button>
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
       </div>
 
       <!-- IMPRESSÃO -->
       <div class="tab-content" id="tab-impressao">
-        <button class="tool-btn" data-cmd="CLEAR_PRINT_QUEUE" data-special="clear-print-queue">
+        <article class="tool-btn" data-cmd="PRINTER_AGENT_SETTINGS" data-special="printer-agent-settings">
+          <button type="button" class="tool-card-trigger">
+          <span class="btn-icon"><i data-lucide="settings-2" style="width:22px;height:22px"></i></span>
+          <span class="btn-text"><span class="btn-title">Configurações de Impressão &amp; Agente</span><span class="btn-desc">Abre o painel completo de impressora, spooler, fila, purga e Widget</span><span class="btn-live"><span class="btn-live-dot"></span><span class="btn-live-text">Verificando spooler…</span></span></span>
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="PRINTER_HEAD_MAINTENANCE" data-special="printer-head-maintenance">
+          <button type="button" class="tool-card-trigger">
+          <span class="btn-icon"><i data-lucide="droplets" style="width:22px;height:22px"></i></span>
+          <span class="btn-text"><span class="btn-title">Manutenção Preventiva de Cabeçotes &amp; Widget</span><span class="btn-desc">Purga silenciosa CMYK anti-ressecamento, proteção WMI e Widget Multi-Aba</span></span>
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <button type="button" class="btn-widget-toggle" aria-pressed="false" title="Widget de alertas da impressora desativado — clique para ativar. Ele avisa Online/Offline, purga vencida e spooler."><span class="widget-dot"></span><i data-lucide="monitor" style="width:13px;height:13px"></i><span class="widget-labels"><span class="widget-label" data-widget-label="on">Widget: Ativo</span><span class="widget-label" data-widget-label="off">Widget: Inativo</span></span></button>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="CLEAR_PRINT_QUEUE" data-special="clear-print-queue">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="trash-2" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Limpar Fila de Impressão</span><span class="btn-desc">Para o spooler, apaga os jobs travados e garante o reinício</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="net stop spooler & net start spooler">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="net stop spooler & net start spooler">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="refresh-cw" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Reiniciar Spooler</span><span class="btn-desc">Reinicia o serviço de spooler de impressão</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="sc query spooler">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="sc query spooler">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="activity" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Status do Spooler</span><span class="btn-desc">Verifica o estado atual do serviço</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="powershell -Command &quot;Get-Printer | Select-Object Name, DriverName, PortName | Format-Table -AutoSize&quot;">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="powershell -Command &quot;Get-Printer | Select-Object Name, DriverName, PortName | Format-Table -AutoSize&quot;">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="printer" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Listar Impressoras</span><span class="btn-desc">Lista todas as impressoras instaladas</span></span>
-        </button>
-        <button class="tool-btn danger" data-cmd="start printui.exe /s /t2">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn danger" data-cmd="start printui.exe /s /t2">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="package-x" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Eliminar Driver de Impressora</span><span class="btn-desc">Abre a janela nativa para remoção de drivers</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="FIX_PRINTER_0X11B" data-special="fix-printer-0x11b">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="FIX_PRINTER_0X11B" data-special="fix-printer-0x11b">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="wrench" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Corrigir Erro Rede (0x0000011b / 709)</span><span class="btn-desc">Aplica ou reverte ajuste RPC de impressão compartilhada</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="PRINTER_MANAGER_PRO" data-special="printer-manager-pro">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="PRINTER_MANAGER_PRO" data-special="printer-manager-pro">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="sliders" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Central de Impressoras &amp; Backup PrintBRM</span><span class="btn-desc">Defina padrão, imprima página de teste ou exporte/importe drivers</span></span>
-        </button>
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
       </div>
 
       <!-- WINDOWS UPDATE -->
       <div class="tab-content" id="tab-atualizacao">
-        <button class="tool-btn" data-cmd="RESET_WINDOWS_UPDATE" data-special="reset-windows-update">
+        <article class="tool-btn" data-cmd="RESET_WINDOWS_UPDATE" data-special="reset-windows-update">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="wrench" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Resetar Windows Update</span><span class="btn-desc">Para serviços, renomeia cache com segurança e verifica reinício</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="net stop wuauserv & net stop bits & net start wuauserv & net start bits">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="net stop wuauserv & net stop bits & net start wuauserv & net start bits">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="refresh-cw" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Reiniciar Serviços Update</span><span class="btn-desc">Reinicia wuauserv e bits</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="sc query wuauserv & sc query bits">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="sc query wuauserv & sc query bits">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="activity" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Status dos Serviços</span><span class="btn-desc">Verifica wuauserv e bits</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="powershell -Command &quot;(New-Object -ComObject Microsoft.Update.AutoUpdate).DetectNow(); UsoClient StartInteractiveScan&quot;">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="powershell -Command &quot;(New-Object -ComObject Microsoft.Update.AutoUpdate).DetectNow(); UsoClient StartInteractiveScan&quot;">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="search" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Forçar Verificação</span><span class="btn-desc">Força detecção e download de atualizações</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="WU_PAUSE_MANAGER" data-special="wu-pause-manager">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="WU_PAUSE_MANAGER" data-special="wu-pause-manager">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="pause-circle" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Pausar Updates &amp; Bloquear Drivers</span><span class="btn-desc">Pause por 7, 30 ou 365 dias e evite substituição de drivers</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="WU_HISTORY_KBS" data-special="wu-history-kbs">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="WU_HISTORY_KBS" data-special="wu-history-kbs">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="list-checks" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Histórico e Desinstalação de KBs</span><span class="btn-desc">Lista atualizações instaladas e permite remover KBs problemáticos</span></span>
-        </button>
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
       </div>
 
       <!-- DESEMPENHO -->
       <div class="tab-content" id="tab-desempenho">
-        <button class="tool-btn" data-cmd="ipconfig /flushdns">
+        <article class="tool-btn" data-cmd="ipconfig /flushdns">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="wind" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Limpar Cache DNS</span><span class="btn-desc">Limpa o cache de resolução DNS</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="HIGH_PERFORMANCE_PLAN" data-special="high-performance-plan">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="HIGH_PERFORMANCE_PLAN" data-special="high-performance-plan">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="zap" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Modo Alto Desempenho</span><span class="btn-desc">Ativa ou desbloqueia o plano clássico de Alto Desempenho da CPU</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="ACTIVATE_ULTIMATE_PERFORMANCE" data-special="ultimate-performance">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="ACTIVATE_ULTIMATE_PERFORMANCE" data-special="ultimate-performance">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="flame" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Desempenho Máximo (Ultimate)</span><span class="btn-desc">Plano oculto para Workstations: latência zero de hardware e ASPM desativado</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="SMART_RAM_CLEANER" data-special="smart-ram-cleaner">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="SMART_RAM_CLEANER" data-special="smart-ram-cleaner">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="sparkles" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Limpador Inteligente de Memória RAM</span><span class="btn-desc">Esvazia cache Standby/Working Set sem reiniciar o PC</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="start cleanmgr.exe /d C:">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="start cleanmgr.exe /d C:">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="trash" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Limpeza de Disco</span><span class="btn-desc">Abre o utilitário nativo de limpeza do Windows</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="TOP_PROCESSES_MODAL" data-special="top-processes-modal">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="TOP_PROCESSES_MODAL" data-special="top-processes-modal">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="activity" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Gerenciador Top Processos (CPU/RAM)</span><span class="btn-desc">Veja os maiores consumidores de memória e encerre tarefas</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="VISUAL_EFFECTS_MODAL" data-special="visual-effects-modal">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="VISUAL_EFFECTS_MODAL" data-special="visual-effects-modal">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="sliders" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Otimizar Efeitos Visuais &amp; Transparência</span><span class="btn-desc">Desativa animações pesadas para PCs com pouca RAM</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="tasklist /fo table | more">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="tasklist /fo table | more">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="list" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Processos Ativos</span><span class="btn-desc">Lista todos os processos em execução</span></span>
-        </button>
-        <button class="tool-btn" data-special="ram-info" data-cmd="powershell -Command &quot;Get-CimInstance Win32_PhysicalMemory | Select-Object Capacity, Speed, Manufacturer | Format-Table -AutoSize&quot;">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-special="ram-info" data-cmd="powershell -Command &quot;Get-CimInstance Win32_PhysicalMemory | Select-Object Capacity, Speed, Manufacturer | Format-Table -AutoSize&quot;">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="memory-stick" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Info de Memória RAM</span><span class="btn-desc">Exibe detalhes dos módulos de RAM</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="start mdsched">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="start mdsched">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="memory-stick" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Diagnóstico de Memória</span><span class="btn-desc">Abre o teste de memória nativo do Windows</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="powercfg /energy /output %USERPROFILE%\Desktop\energy_report.html & echo Relatório salvo na Área de Trabalho">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="powercfg /energy /output %USERPROFILE%\Desktop\energy_report.html & echo Relatório salvo na Área de Trabalho">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="battery" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Relatório de Energia</span><span class="btn-desc">Gera relatório de consumo energético</span></span>
-        </button>
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
       </div>
 
       <!-- DISCO -->
       <div class="tab-content" id="tab-disco">
-        <button class="tool-btn" data-cmd="sfc /scannow">
+        <article class="tool-btn" data-cmd="sfc /scannow">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="shield-check" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">SFC - Verificar Arquivos</span><span class="btn-desc">Verifica e repara arquivos do sistema</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="DISM /Online /Cleanup-Image /RestoreHealth">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="DISM /Online /Cleanup-Image /RestoreHealth">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="wrench" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">DISM - Reparar Imagem</span><span class="btn-desc">Repara a imagem do Windows</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="CHKDSK_WIZARD" data-special="chkdsk-wizard">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="CHKDSK_WIZARD" data-special="chkdsk-wizard">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="hard-drive" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">CHKDSK - Verificar Disco</span><span class="btn-desc">Escolha entre verificação online rápida ou agendamento no boot</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="defrag C: /U /V">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="defrag C: /U /V">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="layers" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Desfragmentar C:</span><span class="btn-desc">Desfragmenta o disco C: (HDDs)</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="powershell -Command &quot;Get-CimInstance Win32_DiskDrive | Select-Object Model, @{Name='Size';Expression={[math]::Round($_.Size/1GB,1)}}, Status | Format-Table -AutoSize&quot;">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="powershell -Command &quot;Get-CimInstance Win32_DiskDrive | Select-Object Model, @{Name='Size';Expression={[math]::Round($_.Size/1GB,1)}}, Status | Format-Table -AutoSize&quot;">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="database" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Info dos Discos</span><span class="btn-desc">Lista modelos e status dos discos</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="DISK_SPACE" data-special="disk-space">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="DISK_SPACE" data-special="disk-space">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="pie-chart" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Espaço Livre em Disco</span><span class="btn-desc">Escolha uma unidade e veja recomendações para ela</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="SMART_HEALTH_MODAL" data-special="smart-health-modal">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="SMART_HEALTH_MODAL" data-special="smart-health-modal">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="heart-pulse" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Saúde S.M.A.R.T. Detalhada (SSD/HDD)</span><span class="btn-desc">Vida útil %, temperatura, horas ligado e contadores de erro</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="STORAGE_SCANNER_MODAL" data-special="storage-scanner-modal">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="STORAGE_SCANNER_MODAL" data-special="storage-scanner-modal">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="folder-search" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Radar de Pastas e Arquivos Gigantes</span><span class="btn-desc">Localiza os 25 maiores arquivos do PC para liberar espaço</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="TOGGLE_HIBERNATION" data-special="toggle-hibernation">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="TOGGLE_HIBERNATION" data-special="toggle-hibernation">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="moon" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Gerenciar Hibernação (hiberfil.sys)</span><span class="btn-desc">Desative a hibernação para recuperar de 4 GB a 16 GB no SSD</span></span>
-        </button>
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
       </div>
 
       <!-- REDE -->
       <div class="tab-content" id="tab-rede">
-        <button class="tool-btn" data-cmd="netsh winsock reset & netsh int ip reset">
+        <article class="tool-btn" data-cmd="netsh winsock reset & netsh int ip reset">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="rotate-ccw" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Resetar Winsock/TCP</span><span class="btn-desc">Reseta configurações de rede (requer reinício)</span></span>
-        </button>
-        <button class="tool-btn danger" data-cmd="CLEAR_NET_CREDS" data-special="clear-net-creds">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn danger" data-cmd="CLEAR_NET_CREDS" data-special="clear-net-creds">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="key-round" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Limpar Credenciais de Rede</span><span class="btn-desc">Remove senhas de rede armazenadas preservando contas do sistema</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="ADD_NET_CRED" data-special="add-net-cred">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="ADD_NET_CRED" data-special="add-net-cred">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="key-round" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Adicionar Credencial de Rede</span><span class="btn-desc">Cria uma nova credencial no Windows Vault</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="cmdkey /list">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="cmdkey /list">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="list" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Listar Credenciais</span><span class="btn-desc">Exibe as credenciais de rede armazenadas</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="EDIT_NET_CRED" data-special="edit-net-cred">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="EDIT_NET_CRED" data-special="edit-net-cred">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="edit" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Editar Credencial de Rede</span><span class="btn-desc">Modifica o usuário e senha de uma credencial salva</span></span>
-        </button>
-        <button class="tool-btn danger" data-cmd="DELETE_NET_CRED" data-special="delete-net-cred">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn danger" data-cmd="DELETE_NET_CRED" data-special="delete-net-cred">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="trash-2" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Excluir Credencial Específica</span><span class="btn-desc">Remove permanentemente um destino da lista</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="ipconfig /all" data-special="network-info">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="ipconfig /all" data-special="network-info">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="network" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Info de Rede</span><span class="btn-desc">Exibe todas as configurações de rede</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="ipconfig /release & ipconfig /renew">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="ipconfig /release & ipconfig /renew">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="arrow-left-right" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Renovar IP</span><span class="btn-desc">Libera e renova o endereço IP</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="NETWORK_SPEED_TEST" data-special="network-speed-test">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="NETWORK_SPEED_TEST" data-special="network-speed-test">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="gauge" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Testar Conexão</span><span class="btn-desc">Speed test em tempo real com diagnóstico e dicas</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="PING_SPECIFIC" data-special="ping-specific">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="PING_SPECIFIC" data-special="ping-specific">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="search-code" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Ping em IP Específico</span><span class="btn-desc">Realiza teste de conexão para um IP ou Host definido</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="WIFI_PASSWORDS_MODAL" data-special="wifi-passwords-modal">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="WIFI_PASSWORDS_MODAL" data-special="wifi-passwords-modal">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="wifi" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Senhas de Wi-Fi Salvas</span><span class="btn-desc">Exibe todas as redes Wi-Fi salvas e permite copiar a senha</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="DNS_BENCHMARK_MODAL" data-special="dns-benchmark-modal">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="DNS_BENCHMARK_MODAL" data-special="dns-benchmark-modal">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="zap" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Seletor DNS &amp; Benchmark de Latência</span><span class="btn-desc">Testa Cloudflare, Google, Quad9 e OpenDNS e aplica o mais rápido</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="LAN_SCANNER_MODAL" data-special="lan-scanner-modal">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="LAN_SCANNER_MODAL" data-special="lan-scanner-modal">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="radar" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Scanner de Rede Local (LAN) &amp; SMB</span><span class="btn-desc">Descobre IPs conectados na rede e corrige compartilhamento de pastas</span></span>
-        </button>
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
       </div>
 
       <!-- SISTEMA -->
       <div class="tab-content" id="tab-sistema">
-        <button class="tool-btn" data-cmd="start msinfo32">
+        <article class="tool-btn" data-cmd="start msinfo32">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="monitor" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Informações do Sistema</span><span class="btn-desc">Exibe detalhes completos do sistema</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="w32tm /resync /force">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="w32tm /resync /force">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="clock" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Sincronizar Data/Hora</span><span class="btn-desc">Ajusta data e hora automaticamente via internet</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="powershell -NoProfile -Command &quot;$b = Get-CimInstance Win32_BIOS; $mb = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue; [PSCustomObject]@{ Manufacturer = $b.Manufacturer; SerialNumber = $b.SerialNumber; SMBIOSBIOSVersion = $b.SMBIOSBIOSVersion; ReleaseDate = if($b.ReleaseDate){$b.ReleaseDate.ToString('dd/MM/yyyy')}else{'N/A'}; BaseBoard = if($mb){($mb.Manufacturer + ' ' + $mb.Product).Trim()}else{'Placa-Mãe Padrão'}; Status = $b.Status } | Format-List&quot;">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="powershell -NoProfile -Command &quot;$b = Get-CimInstance Win32_BIOS; $mb = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue; [PSCustomObject]@{ Manufacturer = $b.Manufacturer; SerialNumber = $b.SerialNumber; SMBIOSBIOSVersion = $b.SMBIOSBIOSVersion; ReleaseDate = if($b.ReleaseDate){$b.ReleaseDate.ToString('dd/MM/yyyy')}else{'N/A'}; BaseBoard = if($mb){($mb.Manufacturer + ' ' + $mb.Product).Trim()}else{'Placa-Mãe Padrão'}; Status = $b.Status } | Format-List&quot;">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="key" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Info da BIOS</span><span class="btn-desc">Número de série e versão da BIOS</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="powershell -NoProfile -Command &quot;$k = (Get-CimInstance SoftwareLicensingService).OA3xOriginalProductKey; if ($k) { Write-Output ('Chave OEM detectada: ' + $k) } else { Write-Output 'Licenca Digital ou Volume (Nenhuma chave OEM fisica gravada na BIOS).' }&quot;">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="powershell -NoProfile -Command &quot;$k = (Get-CimInstance SoftwareLicensingService).OA3xOriginalProductKey; if ($k) { Write-Output ('Chave OEM detectada: ' + $k) } else { Write-Output 'Licenca Digital ou Volume (Nenhuma chave OEM fisica gravada na BIOS).' }&quot;">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="key-round" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Chave do Windows</span><span class="btn-desc">Exibe a chave de produto original</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="net user">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="net user">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="user" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Usuários do Sistema</span><span class="btn-desc">Lista contas de usuário locais</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="gpupdate /force">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="gpupdate /force">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="refresh-ccw" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Forçar Group Policy</span><span class="btn-desc">Atualiza políticas de grupo</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="BATTERY_HEALTH_MODAL" data-special="battery-health-modal">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="BATTERY_HEALTH_MODAL" data-special="battery-health-modal">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="battery-charging" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Relatório de Saúde da Bateria</span><span class="btn-desc">Verifica desgaste da bateria de notebooks e gera laudo HTML</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="ADVANCED_REBOOT_MODAL" data-special="advanced-reboot-modal">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="ADVANCED_REBOOT_MODAL" data-special="advanced-reboot-modal">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="cpu" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Reiniciar na BIOS/UEFI ou Modo Seguro</span><span class="btn-desc">Entra direto no Setup da placa-mãe ou ambiente de recuperação</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="BSOD_ANALYZER_MODAL" data-special="bsod-analyzer-modal">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="BSOD_ANALYZER_MODAL" data-special="bsod-analyzer-modal">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="alert-octagon" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Analisador de Tela Azul (BSOD)</span><span class="btn-desc">Audita desligamentos inesperados (ID 41) e erros críticos</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="DRIVER_BACKUP_MODAL" data-special="driver-backup-modal">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="DRIVER_BACKUP_MODAL" data-special="driver-backup-modal">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="hard-drive-download" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Central de Backup &amp; Restauração de Drivers</span><span class="btn-desc">Crie e restaure backups completos de drivers com 1 clique</span></span>
-        </button>
-        <button class="tool-btn danger" data-cmd="REBOOT_30S" data-special="reboot-30s">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn danger" data-cmd="REBOOT_30S" data-special="reboot-30s">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="power" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Reiniciar em 30s</span><span class="btn-desc">Agenda reinicialização do sistema após confirmação</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="shutdown /a">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="shutdown /a">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="x-circle" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Cancelar Reinício</span><span class="btn-desc">Cancela reinicialização agendada</span></span>
-        </button>
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
       </div>
 
       <!-- SEGURANÇA -->
       <div class="tab-content" id="tab-seguranca">
-        <button class="tool-btn" data-cmd="PRIVACY_DEBLOAT_PANEL" data-special="privacy-debloat-panel">
+        <article class="tool-btn" data-cmd="PRIVACY_DEBLOAT_PANEL" data-special="privacy-debloat-panel">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="shield-off" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Painel de Privacidade &amp; Debloat Seguro</span><span class="btn-desc">Desative telemetria, anúncios no Iniciar, Bing na busca e Copilot</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="AUDIT_PORTS_PROCESSES" data-special="audit-ports-processes">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="AUDIT_PORTS_PROCESSES" data-special="audit-ports-processes">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="radar" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Auditoria de Portas por Processo</span><span class="btn-desc">Cruza portas e conexões com o nome real de serviços e executáveis (.exe)</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="HOSTS_MANAGER" data-special="hosts-manager">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="HOSTS_MANAGER" data-special="hosts-manager">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="file-lock" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Visualizar e Restaurar Arquivo HOSTS</span><span class="btn-desc">Verifica bloqueios maliciosos e restaura o padrão da Microsoft</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="powershell -Command &quot;Start-MpScan -ScanType QuickScan -AsJob&quot;">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="powershell -Command &quot;Start-MpScan -ScanType QuickScan -AsJob&quot;">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="shield-check" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Scan Rápido Defender</span><span class="btn-desc">Executa verificação rápida de vírus</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="powershell -Command &quot;Update-MpSignature&quot;">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="powershell -Command &quot;Update-MpSignature&quot;">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="download" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Atualizar Defender</span><span class="btn-desc">Atualiza definições de vírus</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="netsh advfirewall show allprofiles">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="netsh advfirewall show allprofiles">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="shield" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Status do Firewall</span><span class="btn-desc">Verifica estado do firewall do Windows</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="LIST_INSTALLED_PROGRAMS" data-special="list-installed-programs">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="LIST_INSTALLED_PROGRAMS" data-special="list-installed-programs">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="package" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Programas Instalados</span><span class="btn-desc">Desinstale e edite programas</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="netstat -ano | findstr LISTENING">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="netstat -ano | findstr LISTENING">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="network" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Portas Abertas</span><span class="btn-desc">Lista portas em escuta no sistema</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="netstat -ano">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="netstat -ano">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="activity" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Conexões Ativas</span><span class="btn-desc">Mostra todas as conexões de rede ativas</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="CONVERT_MS_LOCAL" data-special="convert-to-local">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="CONVERT_MS_LOCAL" data-special="convert-to-local">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="user-circle" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Conta Microsoft para Local</span><span class="btn-desc">Inicia o processo de conversão de conta online</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="RENAME_ADMIN" data-special="rename-admin">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="RENAME_ADMIN" data-special="rename-admin">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="user-cog" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Renomear Administrador</span><span class="btn-desc">Altera o nome da conta Administrador</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="ADD_USER" data-special="add-user">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="ADD_USER" data-special="add-user">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="user-plus" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Adicionar novo usuário local</span><span class="btn-desc">Cria uma nova conta de usuário no Windows</span></span>
-        </button>
-        <button class="tool-btn danger" data-cmd="DELETE_USER" data-special="delete-user">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn danger" data-cmd="DELETE_USER" data-special="delete-user">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="user-x" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Excluir usuário</span><span class="btn-desc">Remove uma conta local ativa do Windows</span></span>
-        </button>
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
       </div>
 
       <!-- AVANÇADO -->
       <div class="tab-content" id="tab-avancado">
-        <button class="tool-btn" data-cmd="CLEAN_TEMP_SAFE" data-special="clean-temp-safe">
+        <article class="tool-btn" data-cmd="CLEAN_TEMP_SAFE" data-special="clean-temp-safe">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="trash-2" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Limpar Arquivos Temporários</span><span class="btn-desc">Remove arquivos temporários de %TEMP% e Windows\Temp com segurança</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="MANAGE_STARTUP_FULL" data-special="manage-startup-full">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="MANAGE_STARTUP_FULL" data-special="manage-startup-full">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="list-Filter" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Gerenciador Completo de Inicialização</span><span class="btn-desc">Liste, ative, desative ou remova entradas que iniciam com o Windows</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="ADD_STARTUP_ENTRY" data-special="add-startup-entry">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="ADD_STARTUP_ENTRY" data-special="add-startup-entry">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="rocket" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Iniciar com o Windows</span><span class="btn-desc">Adiciona um programa ou serviço à inicialização automática</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="OPEN_STARTUP_APPS" data-special="startup-apps">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="OPEN_STARTUP_APPS" data-special="startup-apps">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="play-circle" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Programas de Inicialização (Nativo)</span><span class="btn-desc">Abre a janela nativa de inicialização do Windows</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="MANAGE_RESTORE_POINTS" data-special="manage-restore-points">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="MANAGE_RESTORE_POINTS" data-special="manage-restore-points">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="history" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Gerenciador de Pontos de Restauração</span><span class="btn-desc">Liste pontos existentes com data/descrição, crie ou restaure o sistema</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="REPAIR_ICON_CACHE" data-special="repair-icon-cache">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="REPAIR_ICON_CACHE" data-special="repair-icon-cache">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="refresh-cw" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Reparar Cache de Ícones &amp; Explorer</span><span class="btn-desc">Limpa iconcache/thumbcache e garante reinício do explorer.exe</span></span>
-        </button>
-        <button class="tool-btn danger" data-cmd="REMOVE_UWP_BLOATWARE" data-special="remove-uwp-bloatware">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn danger" data-cmd="REMOVE_UWP_BLOATWARE" data-special="remove-uwp-bloatware">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="package-minus" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Desinstalador de Bloatware (Apps UWP)</span><span class="btn-desc">Seleção em lote para remover Xbox, Clima, Notícias, Cortana, Skype, etc.</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="powershell -NoProfile -Command &quot;$ad = Get-NetAdapter | Where-Object { ($_.InterfaceAlias -like '*Ethernet*' -or $_.InterfaceAlias -like '*Local*') -and $_.Status -eq 'Up' } | Select-Object -First 1; if (-not $ad) { $ad = Get-NetAdapter | Where-Object { $_.InterfaceAlias -like '*Ethernet*' -or $_.InterfaceAlias -like '*Local*' } | Select-Object -First 1 }; if ($ad) { Set-DnsClientServerAddress -InterfaceIndex $ad.InterfaceIndex -ServerAddresses @('8.8.8.8','8.8.4.4'); Write-Output ('DNS do Google configurado com sucesso no adaptador: ' + $ad.InterfaceAlias) } else { Write-Output 'Nenhum adaptador Ethernet ativo encontrado no momento.' }&quot;">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="powershell -NoProfile -Command &quot;$ad = Get-NetAdapter | Where-Object { ($_.InterfaceAlias -like '*Ethernet*' -or $_.InterfaceAlias -like '*Local*') -and $_.Status -eq 'Up' } | Select-Object -First 1; if (-not $ad) { $ad = Get-NetAdapter | Where-Object { $_.InterfaceAlias -like '*Ethernet*' -or $_.InterfaceAlias -like '*Local*' } | Select-Object -First 1 }; if ($ad) { Set-DnsClientServerAddress -InterfaceIndex $ad.InterfaceIndex -ServerAddresses @('8.8.8.8','8.8.4.4'); Write-Output ('DNS do Google configurado com sucesso no adaptador: ' + $ad.InterfaceAlias) } else { Write-Output 'Nenhum adaptador Ethernet ativo encontrado no momento.' }&quot;">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="globe" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">DNS Google (Ethernet)</span><span class="btn-desc">Configura DNS 8.8.8.8 e 8.8.4.4</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="powershell -NoProfile -Command &quot;$ad = Get-NetAdapter | Where-Object { ($_.InterfaceAlias -like '*Wi-Fi*' -or $_.InterfaceAlias -like '*Wireless*' -or $_.InterfaceAlias -like '*Sem Fio*') -and $_.Status -eq 'Up' } | Select-Object -First 1; if (-not $ad) { $ad = Get-NetAdapter | Where-Object { $_.InterfaceAlias -like '*Wi-Fi*' -or $_.InterfaceAlias -like '*Wireless*' -or $_.InterfaceAlias -like '*Sem Fio*' } | Select-Object -First 1 }; if ($ad) { Set-DnsClientServerAddress -InterfaceIndex $ad.InterfaceIndex -ServerAddresses @('1.1.1.1','1.0.0.1'); Write-Output ('DNS Cloudflare configurado com sucesso no adaptador: ' + $ad.InterfaceAlias) } else { Write-Output 'Nenhum adaptador Wi-Fi ativo encontrado no momento.' }&quot;">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="powershell -NoProfile -Command &quot;$ad = Get-NetAdapter | Where-Object { ($_.InterfaceAlias -like '*Wi-Fi*' -or $_.InterfaceAlias -like '*Wireless*' -or $_.InterfaceAlias -like '*Sem Fio*') -and $_.Status -eq 'Up' } | Select-Object -First 1; if (-not $ad) { $ad = Get-NetAdapter | Where-Object { $_.InterfaceAlias -like '*Wi-Fi*' -or $_.InterfaceAlias -like '*Wireless*' -or $_.InterfaceAlias -like '*Sem Fio*' } | Select-Object -First 1 }; if ($ad) { Set-DnsClientServerAddress -InterfaceIndex $ad.InterfaceIndex -ServerAddresses @('1.1.1.1','1.0.0.1'); Write-Output ('DNS Cloudflare configurado com sucesso no adaptador: ' + $ad.InterfaceAlias) } else { Write-Output 'Nenhum adaptador Wi-Fi ativo encontrado no momento.' }&quot;">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="wifi" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">DNS Cloudflare (Wi-Fi)</span><span class="btn-desc">Configura DNS 1.1.1.1 e 1.0.0.1</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="DISM /Online /Cleanup-Image /StartComponentCleanup">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="DISM /Online /Cleanup-Image /StartComponentCleanup">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="package-x" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Limpar WinSxS</span><span class="btn-desc">Remove componentes antigos do Windows mantendo desinstalação segura de updates</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="powershell -Command &quot;Optimize-Volume -DriveLetter C -ReTrim -Verbose&quot;">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="powershell -Command &quot;Optimize-Volume -DriveLetter C -ReTrim -Verbose&quot;">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="zap" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Otimizar SSD (TRIM)</span><span class="btn-desc">Executa comando TRIM no SSD</span></span>
-        </button>
-        <button class="tool-btn danger" data-cmd="powershell -NoProfile -Command &quot;try { Enable-ComputerRestore -Drive 'C:\' -ErrorAction SilentlyContinue; Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' -Name 'SystemRestorePointCreationFrequency' -Value 0 -Type DWord -ErrorAction SilentlyContinue; Checkpoint-Computer -Description 'ThunderTools Restore Point' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; Write-Output 'Ponto de restauracao criado com sucesso.' } catch { if ($_.Exception.Message -match '1440') { Write-Output 'Ponto de restauracao recente ja existe no sistema (intervalo de seguranca do Windows).' } else { Write-Output ('Status do Ponto de Restauracao: ' + $_.Exception.Message) } }&quot;">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn danger" data-cmd="powershell -NoProfile -Command &quot;try { Enable-ComputerRestore -Drive 'C:\' -ErrorAction SilentlyContinue; Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' -Name 'SystemRestorePointCreationFrequency' -Value 0 -Type DWord -ErrorAction SilentlyContinue; Checkpoint-Computer -Description 'ThunderTools Restore Point' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; Write-Output 'Ponto de restauracao criado com sucesso.' } catch { if ($_.Exception.Message -match '1440') { Write-Output 'Ponto de restauracao recente ja existe no sistema (intervalo de seguranca do Windows).' } else { Write-Output ('Status do Ponto de Restauracao: ' + $_.Exception.Message) } }&quot;">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="save" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Criar Ponto de Restauração</span><span class="btn-desc">Cria backup do estado atual do sistema</span></span>
-        </button>
-        <button class="tool-btn" data-cmd="RENAME_PC" data-special="rename-pc">
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
+        <article class="tool-btn" data-cmd="RENAME_PC" data-special="rename-pc">
+          <button type="button" class="tool-card-trigger">
           <span class="btn-icon"><i data-lucide="monitor" style="width:22px;height:22px"></i></span>
           <span class="btn-text"><span class="btn-title">Renomear Computador</span><span class="btn-desc">Altera o nome do computador na rede</span></span>
-        </button>
+          </button>
+          <div class="tool-card-actions">
+            <div class="tool-card-utils"></div>
+            <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+          </div>
+        </article>
       </div>
 
       <!-- HISTÓRICO -->
@@ -2740,7 +2022,8 @@
     <button id="cancel-btn" class="cancel-btn"><i data-lucide="square" style="width:14px;height:14px"></i> Parar Execução</button>
   </div>
 
-  <div id="toast-container"></div>
+  <div id="toast-container" aria-live="polite" aria-atomic="false" aria-label="Notificações"></div>
+  <script src="errorTranslator.js"></script>
   <script type="module" src="renderer.js"></script>
 </body>
 </html>

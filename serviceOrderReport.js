@@ -1031,7 +1031,7 @@ function getEditorialReportCss() {
   `;
 }
 
-function wrapEditorialDocument(title, bodyHtml, { embedGoogleFonts = true } = {}) {
+function wrapEditorialDocument(title, bodyHtml, { embedGoogleFonts = false } = {}) {
   const fontLinks = embedGoogleFonts
     ? `<link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1228,6 +1228,345 @@ function buildRecordedSessionSectionHtml(recordedTests = [], recordingMeta = nul
       </div>
     </section>
   `;
+}
+
+function formatReportTimestampPt(ts) {
+  const num = Number(ts);
+  if (!Number.isFinite(num) || num <= 0) return 'Não registrado';
+  const d = new Date(num);
+  return `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+function formatChannelBadgeHtml(label, state) {
+  const st = state === 'fail' ? 'fail' : (state === 'warn' ? 'warn' : 'ok');
+  const txt = state === 'fail' ? 'Entupido' : (state === 'warn' ? 'Falhando' : 'OK');
+  return `<span class="st-tag ${st}"><span class="dot"></span>${escapeHtml(label)}: ${escapeHtml(txt)}</span>`;
+}
+
+function formatPurgeProfileName(profile) {
+  const map = {
+    standard: 'Padrão CMYK Universal',
+    'epson-ecotank': 'Epson EcoTank (Micro Piezo)',
+    'canon-megatank': 'Canon MegaTank (FINE)',
+    'hp-inktank': 'HP Ink Tank / Smart Tank',
+    'deep-clean': 'Limpeza Profunda CMYK'
+  };
+  return map[String(profile || 'standard')] || 'Padrão CMYK Universal';
+}
+
+function buildPrinterMaintenanceSectionHtml(printerReport, sectionNumber = 4) {
+  if (!printerReport || typeof printerReport !== 'object') return '';
+  const hasPrinter = Boolean(printerReport.printerName);
+  const hist = Array.isArray(printerReport.purgeHistory) ? printerReport.purgeHistory : [];
+  if (!hasPrinter && !hist.length && !printerReport.printCount) return '';
+
+  const printerTitle = printerReport.printerName || 'Não vinculada';
+  const portLabel = printerReport.portName || (printerReport.connectionHealth && printerReport.connectionHealth.portName) || 'N/D';
+  const connText = printerReport.connectionHealth && printerReport.connectionHealth.summary
+    ? printerReport.connectionHealth.summary
+    : (portLabel !== 'N/D' ? `Porta configurada: ${portLabel}` : 'Não inspecionada');
+  const lastPurgeStr = formatReportTimestampPt(printerReport.lastPurgeTimestamp);
+  const nextPurgeStr = printerReport.nextPurgeTimestamp ? formatReportTimestampPt(printerReport.nextPurgeTimestamp) : 'Imediato / Sob demanda';
+  const inkSaverTxt = printerReport.smartInkSaverEnabled !== false
+    ? (printerReport.recentPrintActivity && printerReport.recentPrintActivity.hasRecentActivity
+      ? `Ativa (uso real recente em ${formatReportTimestampPt(printerReport.recentPrintActivity.lastActivityTimestamp)})`
+      : 'Ativa (Event ID 307)')
+    : 'Desativada';
+
+  const latestCal = printerReport.latestCalibration || null;
+  const calHtml = latestCal && latestCal.channels
+    ? `${formatChannelBadgeHtml('C', latestCal.channels.c)} ${formatChannelBadgeHtml('M', latestCal.channels.m)} ${formatChannelBadgeHtml('Y', latestCal.channels.y)} ${formatChannelBadgeHtml('K', latestCal.channels.k)}${latestCal.note ? `<div style="margin-top:4px;font-size:8.4px;color:var(--ink-600);">${escapeHtml(latestCal.note)}</div>` : ''}`
+    : 'Nenhuma calibração visual registrada';
+
+  const histRows = hist.slice(0, 6).map((item, idx) => {
+    const cls = item.outcome === 'error' ? 'fail' : (item.outcome === 'aborted_offline' ? 'warn' : 'ok');
+    const lbl = item.outcome === 'smart_skip'
+      ? 'Economia 307'
+      : (item.outcome === 'aborted_offline' ? 'Offline' : (item.outcome === 'error' ? 'Falha' : 'Sucesso'));
+    return `
+      <tr>
+        <td class="mono">${idx + 1}</td>
+        <td><strong>${escapeHtml(item.printerName || printerTitle)}</strong>${item.message ? `<div style="font-size:8.3px;color:var(--ink-600);margin-top:2px;">${escapeHtml(item.message)}</div>` : ''}</td>
+        <td class="mono" style="white-space:nowrap;">${escapeHtml(formatReportTimestampPt(item.timestamp))}</td>
+        <td style="text-align:right;"><span class="st-tag ${cls}"><span class="dot"></span>${escapeHtml(lbl)}</span></td>
+      </tr>
+    `;
+  }).join('');
+
+  return `
+    <section class="section-block">
+      <div class="section-head">
+        <h2 class="section-title"><span class="sec-num">${escapeHtml(String(sectionNumber))}</span> Manutenção Preventiva de Impressão Colorida &amp; Cabeçotes CMYK</h2>
+        <span class="section-meta">${escapeHtml(printerTitle)} • ${escapeHtml(String(printerReport.printCount || 0))} impressão(ões) • ${escapeHtml(printerReport.usageDaysLabel || '0 DIAS')}</span>
+      </div>
+      <div class="spec-card" style="margin-bottom: 10px;">
+        <div class="spec-grid">
+          <div class="spec-item">
+            <span class="spec-k">Impressora Monitorada</span>
+            <span class="spec-v">${escapeHtml(printerTitle)}${printerReport.driverName ? ` (${escapeHtml(printerReport.driverName)})` : ''}</span>
+          </div>
+          <div class="spec-item">
+            <span class="spec-k">Porta &amp; Conectividade</span>
+            <span class="spec-v">${escapeHtml(connText)}</span>
+          </div>
+          <div class="spec-item">
+            <span class="spec-k">Contador de Impressões &amp; Tempo de Uso</span>
+            <span class="spec-v">${escapeHtml(String(printerReport.printCount || 0))} páginas de manutenção • ${escapeHtml(printerReport.usageDaysLabel || '0 DIAS')}</span>
+          </div>
+          <div class="spec-item">
+            <span class="spec-k">Ciclo &amp; Perfil de Cabeçote</span>
+            <span class="spec-v">A cada ${escapeHtml(String(printerReport.cycleIntervalDays || 7))} dias • ${escapeHtml(formatPurgeProfileName(printerReport.purgeProfile))}</span>
+          </div>
+          <div class="spec-item">
+            <span class="spec-k">Última Purga / Próximo Vencimento</span>
+            <span class="spec-v">${escapeHtml(lastPurgeStr)} → ${escapeHtml(nextPurgeStr)}</span>
+          </div>
+          <div class="spec-item">
+            <span class="spec-k">Economia Inteligente de Tinta</span>
+            <span class="spec-v">${escapeHtml(inkSaverTxt)}</span>
+          </div>
+          <div class="spec-item" style="grid-column: 1 / -1;">
+            <span class="spec-k">Comparativo de Qualidade CMYK (Última Verificação)</span>
+            <span class="spec-v">${calHtml}</span>
+          </div>
+        </div>
+      </div>
+      ${histRows ? `
+      <div class="audit-table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th style="width:32px;">#</th>
+              <th>Dispositivo &amp; Registro de Manutenção Preventiva</th>
+              <th style="width:125px;">Data / Hora</th>
+              <th style="width:110px;text-align:right;">Resultado</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${histRows}
+          </tbody>
+        </table>
+      </div>
+      ` : ''}
+    </section>
+  `;
+}
+
+/**
+ * 4. RELATÓRIO PREVENTIVO DEDICADO DE IMPRESSORA POR CLIENTE / LOCAÇÃO (PDF & HTML)
+ */
+function buildPrinterMaintenanceHtmlReport(printerReport = {}, extraData = {}) {
+  const now = new Date();
+  const dateStr = formatDateBr(now);
+  const timeStr = now.toLocaleTimeString('pt-BR');
+  const appVersion = String(extraData.appVersion || '2.1.3').trim();
+  const clientName = String(extraData.clientName || '').trim() || 'Cliente / Empresa Locatária';
+  const contractRef = String(extraData.contractRef || '').trim() || 'Locação / Garantia Preventiva';
+  const techName = String(extraData.techName || '').trim() || 'Equipe Técnica Thunder';
+  const protocol = String(extraData.protocol || `PRT-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`);
+
+  const brandTitle = String(printerReport.customHeaderTitle || '').trim() || 'ThunderTools Enterprise';
+  const brandLogoHtml = printerReport.customHeaderLogoDataUrl
+    ? `<img src="${escapeHtml(printerReport.customHeaderLogoDataUrl)}" alt="Logo" style="height:26px;max-width:96px;object-fit:contain;margin-bottom:4px;display:block;" />`
+    : `<span class="brand-eyebrow">${BOLT_ICON_SVG} ${escapeHtml(brandTitle)} • Relatório Preventivo CMYK</span>`;
+
+  const latestCal = printerReport.latestCalibration || null;
+  const calState = latestCal && latestCal.overallStatus === 'fail'
+    ? 'fail'
+    : (latestCal && latestCal.overallStatus === 'warn' ? 'warn' : 'ok');
+  const calHeadline = calState === 'fail'
+    ? 'Atenção: Canal CMYK com Entupimento Reportado'
+    : (calState === 'warn' ? 'Alerta: Falha Leve Detectada em Bico(s) CMYK' : 'Cabeçotes Coloridos & Ciclo Preventivo em Ordem');
+
+  const hist = Array.isArray(printerReport.purgeHistory) ? printerReport.purgeHistory : [];
+  const calLogs = Array.isArray(printerReport.calibrationLogs) ? printerReport.calibrationLogs : [];
+
+  const histRows = hist.length
+    ? hist.map((item, idx) => {
+        const cls = item.outcome === 'error' ? 'fail' : (item.outcome === 'aborted_offline' ? 'warn' : 'ok');
+        const lbl = item.outcome === 'smart_skip'
+          ? 'Economia 307'
+          : (item.outcome === 'aborted_offline' ? 'Offline' : (item.outcome === 'error' ? 'Falha' : 'Concluída'));
+        return `
+          <tr>
+            <td class="mono">${idx + 1}</td>
+            <td><strong>${escapeHtml(item.printerName || printerReport.printerName || 'Impressora')}</strong> • ${escapeHtml(item.trigger || 'manual')}</td>
+            <td>${escapeHtml(item.message || 'Purga preventiva executada com sucesso.')}</td>
+            <td class="mono" style="white-space:nowrap;">${escapeHtml(formatReportTimestampPt(item.timestamp))}</td>
+            <td style="text-align:right;"><span class="st-tag ${cls}"><span class="dot"></span>${escapeHtml(lbl)}</span></td>
+          </tr>
+        `;
+      }).join('')
+    : `<tr><td colspan="5" style="text-align:center;color:var(--ink-500);">Nenhum evento de manutenção registrado até o momento.</td></tr>`;
+
+  const calRows = calLogs.length
+    ? calLogs.map((c) => `
+        <tr>
+          <td class="mono" style="white-space:nowrap;">${escapeHtml(formatReportTimestampPt(c.timestamp))}</td>
+          <td>${escapeHtml(formatPurgeProfileName(c.profile))}</td>
+          <td>${formatChannelBadgeHtml('C', c.channels?.c)} ${formatChannelBadgeHtml('M', c.channels?.m)} ${formatChannelBadgeHtml('Y', c.channels?.y)} ${formatChannelBadgeHtml('K', c.channels?.k)}</td>
+          <td>${escapeHtml(c.note || '—')}</td>
+        </tr>
+      `).join('')
+    : '';
+
+  const photoEvidenceHtml = latestCal && latestCal.photoDataUrl
+    ? `
+      <div class="spec-card" style="margin-top:10px;">
+        <div class="spec-k" style="margin-bottom:6px;">Evidência Fotográfica Anexada (${escapeHtml(formatReportTimestampPt(latestCal.timestamp))})</div>
+        <img src="${escapeHtml(latestCal.photoDataUrl)}" alt="Foto do teste de impressão" style="max-width:100%;max-height:175px;border:1px solid #cbd5e1;border-radius:4px;object-fit:contain;" />
+      </div>
+    `
+    : '';
+
+  const bodyHtml = `
+    <header class="doc-header">
+      <div class="brand-block">
+        ${brandLogoHtml}
+        <h1 class="doc-title">RELATÓRIO PREVENTIVO DE IMPRESSORA</h1>
+        <p class="doc-subtitle">Controle de Impressões, Tempo de Uso, Calibração de Bicos CMYK &amp; Garantia de Assistência</p>
+      </div>
+      <div class="protocol-box">
+        <span class="protocol-label">Protocolo Preventivo</span>
+        <span class="protocol-number">${escapeHtml(protocol)}</span>
+        <span class="protocol-dates">Emissão: <strong>${escapeHtml(dateStr)}</strong> às ${escapeHtml(timeStr)}</span>
+        <span class="status-pill ${calState}"><span class="dot"></span>${escapeHtml(printerReport.statusLabel || 'Monitorado')}</span>
+      </div>
+    </header>
+
+    <section class="context-strip">
+      <div class="ctx-cell">
+        <span class="ctx-label">Cliente / Empresa</span>
+        <span class="ctx-value">${escapeHtml(clientName)}</span>
+        <span class="ctx-sub">${escapeHtml(contractRef)}</span>
+      </div>
+      <div class="ctx-cell">
+        <span class="ctx-label">Impressora Auditada</span>
+        <span class="ctx-value">${escapeHtml(printerReport.printerName || 'Não selecionada')}</span>
+        <span class="ctx-sub">${escapeHtml(printerReport.portName || 'Porta automática')}</span>
+      </div>
+      <div class="ctx-cell">
+        <span class="ctx-label">Técnico Responsável</span>
+        <span class="ctx-value">${escapeHtml(techName)}</span>
+        <span class="ctx-sub">Especialista ThunderTools</span>
+      </div>
+      <div class="ctx-cell">
+        <span class="ctx-label">Perfil Ativo</span>
+        <span class="ctx-value">${escapeHtml(formatPurgeProfileName(printerReport.purgeProfile))}</span>
+        <span class="ctx-sub">Ciclo a cada ${escapeHtml(String(printerReport.cycleIntervalDays || 7))} dias</span>
+      </div>
+    </section>
+
+    <section class="exec-grid">
+      <div class="verdict-card ${calState}">
+        <div>
+          <div class="verdict-header">
+            <span class="verdict-title">Parecer Técnico do Cabeçote</span>
+            <span class="ctx-sub">${escapeHtml(printerReport.smartInkSaverEnabled !== false ? 'Economia 307 Ativa' : 'Modo Fixo')}</span>
+          </div>
+          <div class="verdict-headline">${escapeHtml(calHeadline)}</div>
+        </div>
+        <p class="verdict-body">
+          ${escapeHtml(extraData.notes || (latestCal && latestCal.note) || 'Acompanhamento determinístico de injetores CMYK e integridade do serviço de impressão Spooler concluído.')}
+        </p>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">Total de Impressões</span>
+          <span class="kpi-num ok">${escapeHtml(String(printerReport.printCount || 0))}</span>
+          <span class="kpi-sub">Páginas contabilizadas</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Tempo de Uso Monitorado</span>
+          <span class="kpi-num">${escapeHtml(printerReport.usageDaysLabel || '0 DIAS')}</span>
+          <span class="kpi-sub">Desde a vinculação</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Última Purga / Atividade</span>
+          <span class="kpi-num" style="font-size:13px;">${escapeHtml(formatReportTimestampPt(printerReport.lastPurgeTimestamp))}</span>
+          <span class="kpi-sub">Próxima: ${escapeHtml(printerReport.nextPurgeTimestamp ? formatReportTimestampPt(printerReport.nextPurgeTimestamp) : 'Imediata')}</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Registros Auditados</span>
+          <span class="kpi-num ok">${hist.length}</span>
+          <span class="kpi-sub">${calLogs.length} calibração(ões) CMYK</span>
+        </div>
+      </div>
+    </section>
+
+    ${buildPrinterMaintenanceSectionHtml(printerReport, 1)}
+    ${photoEvidenceHtml}
+
+    ${calRows ? `
+    <section class="section-block" style="margin-top:12px;">
+      <div class="section-head">
+        <h2 class="section-title"><span class="sec-num">2</span> Histórico de Calibrações Visuais (Canais C • M • Y • K)</h2>
+        <span class="section-meta">${calLogs.length} registro(s)</span>
+      </div>
+      <div class="audit-table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th style="width:115px;">Data / Hora</th>
+              <th style="width:140px;">Perfil</th>
+              <th style="width:230px;">Status dos Canais CMYK</th>
+              <th>Observação Técnica</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${calRows}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    ` : ''}
+
+    <section class="section-block" style="margin-top:12px;">
+      <div class="section-head">
+        <h2 class="section-title"><span class="sec-num">${calRows ? '3' : '2'}</span> Histórico Completo de Purgas &amp; Economia Inteligente</h2>
+        <span class="section-meta">Eventos auditados (${hist.length})</span>
+      </div>
+      <div class="audit-table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th style="width:30px;">#</th>
+              <th style="width:170px;">Dispositivo &amp; Gatilho</th>
+              <th>Detalhes da Execução</th>
+              <th style="width:115px;">Data / Hora</th>
+              <th style="width:95px;text-align:right;">Resultado</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${histRows}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="signatures">
+      <div class="sig-box">
+        <div class="sig-line"></div>
+        <div class="sig-name">${escapeHtml(techName)}</div>
+        <div class="sig-role">Técnico Responsável • ${escapeHtml(brandTitle)}</div>
+      </div>
+      <div class="sig-box">
+        <div class="sig-line"></div>
+        <div class="sig-name">${escapeHtml(clientName)}</div>
+        <div class="sig-role">Cliente / Responsável pelo Contrato</div>
+      </div>
+    </section>
+
+    <footer class="doc-footer">
+      <span><strong>ThunderTools v${escapeHtml(appVersion)}</strong> • Relatório Preventivo de Impressora</span>
+      <span>Protocolo <strong>${escapeHtml(protocol)}</strong></span>
+    </footer>
+  `;
+
+  return wrapEditorialDocument(`Relatório Preventivo de Impressora — ${protocol}`, bodyHtml, {
+    embedGoogleFonts: extraData.embedGoogleFonts !== false
+  });
 }
 
 /**
@@ -1649,6 +1988,8 @@ function buildServiceOrderHtmlReport(hwData = {}, diagData = {}, extraData = {})
       </div>
     </section>
 
+    ${buildPrinterMaintenanceSectionHtml(extraData.printerMaintenanceReport || null, 4)}
+
     <!-- 7. RECOMENDAÇÕES PREVENTIVAS & TERMO DE GARANTIA -->
     <section class="closing-grid">
       <div class="info-panel">
@@ -1969,6 +2310,8 @@ function buildSimplifiedHealthHtmlReport(hwData = {}, diagData = {}, extraData =
     </section>
 
     ${recordedSectionHtml}
+
+    ${buildPrinterMaintenanceSectionHtml(extraData.printerMaintenanceReport || null, recordedTests.length > 0 ? 4 : 3)}
 
     <section class="closing-grid">
       <div class="info-panel">
@@ -2392,6 +2735,8 @@ function buildTechnicalDossierHtmlReport(hwData = {}, diagData = {}, extraData =
 
     ${recordedSectionHtml}
 
+    ${buildPrinterMaintenanceSectionHtml(extraData.printerMaintenanceReport || null, recordedTests.length > 0 ? 7 : 6)}
+
     ${techName ? `
     <section class="signatures">
       <div class="sig-box">
@@ -2421,5 +2766,7 @@ function buildTechnicalDossierHtmlReport(hwData = {}, diagData = {}, extraData =
 module.exports = {
   buildServiceOrderHtmlReport,
   buildSimplifiedHealthHtmlReport,
-  buildTechnicalDossierHtmlReport
+  buildTechnicalDossierHtmlReport,
+  buildPrinterMaintenanceHtmlReport,
+  buildPrinterMaintenanceSectionHtml
 };

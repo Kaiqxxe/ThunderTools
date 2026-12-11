@@ -25,6 +25,8 @@ const AGENT_MAX_RESTARTS = 3
 // aba Início está visível (modo completo) ou não (modo econômico).
 const AGENT_SCRIPT = String.raw`
 $ErrorActionPreference = 'SilentlyContinue'
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $flag = $env:TT_DASH_FLAG
 $skipNet = 'isatap|Teredo|Loopback|Pseudo|vEthernet|Hyper-V|Virtual|VMware|VirtualBox|WAN Miniport|6to4'
 $i = 0
@@ -74,41 +76,47 @@ while ($true) {
     $full = $false
   }
   $o = @{ full = $full }
-  if ($full) {
-    # Contadores BRUTOS (acumulados). As classes "Formatted" retornam 0 em consultas
-    # avulsas; o Node calcula a taxa pelo delta entre duas amostras.
-    $o.ts = [double]([DateTime]::UtcNow.Ticks / 10000)
-    $d = Get-CimInstance Win32_PerfRawData_PerfDisk_LogicalDisk -Filter "Name='C:'"
-    if ($d) { $o.diskBytes = [double]$d.DiskBytesPersec }
+  try {
+    if ($full) {
+      # Contadores BRUTOS (acumulados). As classes "Formatted" retornam 0 em consultas
+      # avulsas; o Node calcula a taxa pelo delta entre duas amostras.
+      $o.ts = [double]([DateTime]::UtcNow.Ticks / 10000)
+      $d = Get-CimInstance Win32_PerfRawData_PerfDisk_LogicalDisk -Filter "Name='C:'"
+      if ($d) { $o.diskBytes = [double]$d.DiskBytesPersec }
 
-    $n = @(Get-CimInstance Win32_PerfRawData_Tcpip_NetworkInterface | Where-Object { $_.Name -notmatch $skipNet })
-    if ($n.Count -gt 0) {
-      $o.rx = [double](($n | Measure-Object -Property BytesReceivedPersec -Sum).Sum)
-      $o.tx = [double](($n | Measure-Object -Property BytesSentPersec -Sum).Sum)
+      $n = @(Get-CimInstance Win32_PerfRawData_Tcpip_NetworkInterface | Where-Object { $_.Name -notmatch $skipNet })
+      if ($n.Count -gt 0) {
+        $o.rx = [double](($n | Measure-Object -Property BytesReceivedPersec -Sum).Sum)
+        $o.tx = [double](($n | Measure-Object -Property BytesSentPersec -Sum).Sum)
+      }
+
+      if (($i % 15) -eq 0 -or [string]::IsNullOrEmpty($cachedAdapter)) {
+        $ad = (Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1).Name
+        if ($ad) { $cachedAdapter = $ad }
+      }
+      if ($cachedAdapter) { $o.netAdapter = $cachedAdapter }
+
+      $m = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
+      if ($m) {
+        $o.cacheBytes = [double]$m.StandbyCacheNormalPriorityBytes + [double]$m.StandbyCacheReserveBytes + [double]$m.StandbyCacheCoreBytes + [double]$m.ModifiedPageListBytes
+      }
+
+      $procs = [System.Diagnostics.Process]::GetProcesses()
+      try {
+        $o.procCount = $procs.Count
+        $o.top = @($procs | Where-Object { $_.Id -ne 0 -and $_.ProcessName -ne 'Idle' } |
+          Sort-Object WorkingSet64 -Descending | Select-Object -First 3 |
+          ForEach-Object { @{ name = $_.ProcessName; pid = $_.Id; mb = [math]::Round($_.WorkingSet64 / 1MB) } })
+      } finally {
+        foreach ($pr in $procs) { try { $pr.Dispose() } catch {} }
+      }
     }
-
-    if (($i % 15) -eq 0 -or [string]::IsNullOrEmpty($cachedAdapter)) {
-      $ad = (Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1).Name
-      if ($ad) { $cachedAdapter = $ad }
+    $tempEvery = if ($full) { 5 } else { 2 }
+    if (($i % $tempEvery) -eq 0) {
+      $t = Get-TTCpuTemp
+      if ($t) { $o.temp = [int]$t.c; $o.tempSrc = $t.src } else { $o.tempSrc = 'none' }
     }
-    if ($cachedAdapter) { $o.netAdapter = $cachedAdapter }
-
-    $m = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
-    if ($m) {
-      $o.cacheBytes = [double]$m.StandbyCacheNormalPriorityBytes + [double]$m.StandbyCacheReserveBytes + [double]$m.StandbyCacheCoreBytes + [double]$m.ModifiedPageListBytes
-    }
-
-    $p = @(Get-Process)
-    $o.procCount = $p.Count
-    $o.top = @($p | Where-Object { $_.Id -ne 0 -and $_.ProcessName -ne 'Idle' } |
-      Sort-Object WorkingSet64 -Descending | Select-Object -First 3 |
-      ForEach-Object { @{ name = $_.ProcessName; pid = $_.Id; mb = [math]::Round($_.WorkingSet64 / 1MB) } })
-  }
-  $tempEvery = if ($full) { 5 } else { 2 }
-  if (($i % $tempEvery) -eq 0) {
-    $t = Get-TTCpuTemp
-    if ($t) { $o.temp = [int]$t.c; $o.tempSrc = $t.src } else { $o.tempSrc = 'none' }
-  }
+  } catch {}
   $i++
   [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 4))
   [Console]::Out.Flush()
@@ -168,7 +176,7 @@ function createTelemetry({ getWindow, log = () => {} }) {
           '-InputFormat', 'None',
           '-ExecutionPolicy', 'Bypass',
           '-Command',
-          'Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" -Property DeviceID,VolumeName | Select-Object DeviceID, VolumeName | ConvertTo-Json -Compress'
+          '$utf8NoBom=[System.Text.UTF8Encoding]::new($false); $OutputEncoding=$utf8NoBom; [Console]::OutputEncoding=$utf8NoBom; Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" -Property DeviceID,VolumeName | Select-Object DeviceID, VolumeName | ConvertTo-Json -Compress'
         ],
         { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }
       )
@@ -182,7 +190,7 @@ function createTelemetry({ getWindow, log = () => {} }) {
         volumeLabelsPs = null
         if (stopped) return
         try {
-          const parsed = JSON.parse(buf.trim())
+          const parsed = JSON.parse(buf.replace(/^\ufeff/, '').trim())
           const list = Array.isArray(parsed) ? parsed : [parsed]
           volumeLabels.clear()
           for (const item of list) {
@@ -355,7 +363,7 @@ function createTelemetry({ getWindow, log = () => {} }) {
     log(`Iniciando instalação do driver PawnIO: ${setupExe}`)
 
     return new Promise((resolve) => {
-      const child = spawn(setupExe, ['-install', '-silent'], { windowsHide: true })
+      const child = spawn(setupExe, ['-install', '-silent'], { windowsHide: true, stdio: 'ignore' })
       child.on('close', (code) => {
         log(`PawnIO setup finalizado com código: ${code}`)
         if (code === 0 || code === 3010 || code === 183) {
@@ -364,8 +372,9 @@ function createTelemetry({ getWindow, log = () => {} }) {
         } else {
           // Se falhou direta (ex: sem elevação), tenta via PowerShell Start-Process -Verb RunAs
           log('Instalação direta falhou, solicitando elevação...')
-          const psCmd = `Start-Process -FilePath '${setupExe.replace(/'/g, "''")}' -ArgumentList '-install -silent' -Verb RunAs -Wait`
-          const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psCmd], { windowsHide: true })
+          const safeSetupExe = setupExe.replace(/\0/g, '').replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')
+          const psCmd = `Start-Process -FilePath '${safeSetupExe}' -ArgumentList '-install -silent' -Verb RunAs -Wait`
+          const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-ExecutionPolicy', 'Bypass', '-Command', psCmd], { windowsHide: true, stdio: 'ignore' })
           ps.on('close', (psCode) => {
             log(`Instalação elevada finalizada com código: ${psCode}`)
             restartSensorsHelper()
@@ -537,7 +546,7 @@ function createTelemetry({ getWindow, log = () => {} }) {
     if (stopped || agent || process.platform !== 'win32') return
     writeFlag()
     const encoded = Buffer.from(AGENT_SCRIPT, 'utf16le').toString('base64')
-    agent = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
+    agent = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
       windowsHide: true,
       env: { ...process.env, TT_DASH_FLAG: flagPath },
       stdio: ['ignore', 'pipe', 'ignore']

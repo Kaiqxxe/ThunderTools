@@ -1,0 +1,8 @@
+{
+  "sftpHost": "181.191.200.76",
+  "sftpPort": 2222,
+  "sftpUser": "thundertools",
+  "sftpPass": "PREENCHA_EM_.secrets/deploy.json_OU_ENV_TT_SFTP_PASS",
+  "remotePublicHtml": "/thundertools/public_html",
+  "siteUrl": "https://thundertools.app.br"
+}

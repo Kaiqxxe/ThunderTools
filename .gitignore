@@ -3,6 +3,8 @@ node_modules/
 
 # Builds e empacotamento
 dist/
+dist-agent/
+dist-agent-v2/
 build/_tmp_*
 
 # Logs e arquivos de depuração
@@ -37,3 +39,7 @@ website/storage/
 # Segredos locais da Thunder IA e cofre criptografado gerado no build (nunca versionar!)
 .secrets/
 aiVault.generated.js
+
+# Pacotes locais e backups antigos
+dist-agent*/
+*-CUSTOMHEADER.js

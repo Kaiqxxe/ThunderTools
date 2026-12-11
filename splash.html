@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self' 'unsafe-inline';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; script-src 'self';" />
   <title>ThunderTools</title>
   <link rel="stylesheet" href="assets/fonts/fonts.css" />
   <style>
@@ -198,11 +198,13 @@
 
     .progress-fill {
       height: 100%;
-      width: 24%;
+      width: 100%;
+      transform-origin: left center;
+      transform: scaleX(0.24);
       border-radius: 999px;
       background: linear-gradient(90deg, #4f46e5 0%, #6366f1 55%, #a5b4fc 100%);
       box-shadow: 0 0 12px rgba(99, 102, 241, 0.7);
-      transition: width 0.35s ease;
+      transition: transform 0.35s ease;
       position: relative;
     }
 
@@ -301,40 +303,6 @@
     </div>
   </div>
 
-  <script>
-    window.setSplashStatus = function (text, pct) {
-      const statusEl = document.getElementById('splash-status');
-      const pctEl = document.getElementById('splash-pct');
-      const barEl = document.getElementById('splash-bar');
-      if (statusEl && typeof text === 'string' && text.trim()) {
-        statusEl.textContent = text;
-      }
-      if (typeof pct === 'number' && Number.isFinite(pct)) {
-        const clamped = Math.max(5, Math.min(100, Math.round(pct)));
-        if (pctEl) pctEl.textContent = clamped + '%';
-        if (barEl) barEl.style.width = clamped + '%';
-      }
-    };
-
-    window.setSplashVersion = function (ver) {
-      const el = document.getElementById('splash-version');
-      if (el && ver) el.textContent = 'v' + String(ver).replace(/^v/i, '');
-    };
-
-    // Progresso suave automático caso o carregamento leve mais de 500ms
-    const autoSteps = [
-      { delay: 420, text: 'Carregando módulos de diagnóstico...', pct: 52 },
-      { delay: 980, text: 'Preparando telemetria e interface...', pct: 78 }
-    ];
-    autoSteps.forEach((step) => {
-      setTimeout(() => {
-        const barEl = document.getElementById('splash-bar');
-        const current = barEl ? parseInt(barEl.style.width || '24', 10) : 24;
-        if (current < step.pct) {
-          window.setSplashStatus(step.text, step.pct);
-        }
-      }, step.delay);
-    });
-  </script>
+  <script src="splash.js"></script>
 </body>
 </html>

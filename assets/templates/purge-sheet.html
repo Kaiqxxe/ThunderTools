@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>ThunderTools — Purge &amp; Calibration Matrix (A4)</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 10mm;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+      color-adjust: exact !important;
+    }
+
+    html, body {
+      width: 190mm;
+      height: 276mm;
+      background: #FFFFFF !important;
+      color: #0B0F19 !important;
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+      overflow: hidden;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+
+    .sheet {
+      width: 190mm;
+      height: 276mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border: 0.35mm solid #0F172A;
+      padding: 4.5mm 5mm;
+      background: #FFFFFF !important;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    @media print {
+      html, body {
+        width: auto;
+        height: auto;
+        background: transparent !important;
+        overflow: visible;
+      }
+      .sheet {
+        background: transparent !important;
+      }
+    }
+
+    /* ── CABEÇALHO VETORIAL & METADADOS ── */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 0.4mm solid #0F172A;
+      padding-bottom: 3mm;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 3mm;
+    }
+
+    .brand-crest {
+      width: 11mm;
+      height: 11mm;
+      flex-shrink: 0;
+      display: block;
+      object-fit: contain;
+      background: #FFFFFF !important;
+    }
+
+    .brand-title {
+      font-size: 13pt;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      color: #000000;
+      line-height: 1.05;
+      text-transform: uppercase;
+    }
+
+    .brand-subtitle {
+      font-size: 7.5pt;
+      font-weight: 600;
+      letter-spacing: 0.7px;
+      color: #334155;
+      text-transform: uppercase;
+      margin-top: 0.8mm;
+    }
+
+    .meta-box {
+      text-align: right;
+      font-size: 6.9pt;
+      line-height: 1.38;
+      color: #1E293B;
+      font-family: Consolas, 'Courier New', monospace;
+    }
+
+    .meta-box strong {
+      color: #000000;
+      font-weight: 700;
+    }
+
+    /* ── SEÇÕES TÉCNICAS ── */
+    .section {
+      display: flex;
+      flex-direction: column;
+      gap: 1.8mm;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      border-left: 1.2mm solid #000000;
+      padding-left: 2mm;
+    }
+
+    .section-title {
+      font-size: 8pt;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: #000000;
+    }
+
+    .section-code {
+      font-size: 6.5pt;
+      font-family: Consolas, 'Courier New', monospace;
+      color: #475569;
+    }
+
+    /* ── 1. CANAIS 100% PUROS (DISPARO DE INJETORES INDIVIDUAIS) ── */
+    .pure-channels {
+      display: flex;
+      flex-direction: column;
+      gap: 2.2mm;
+    }
+
+    .channel-row {
+      display: grid;
+      grid-template-columns: 24mm 1fr 42mm;
+      align-items: center;
+      gap: 2.5mm;
+      height: 11.5mm;
+    }
+
+    .channel-label {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      border: 0.25mm solid #CBD5E1;
+      height: 100%;
+      padding: 0 2mm;
+      background: #F8FAFC !important;
+    }
+
+    .channel-name {
+      font-size: 7.5pt;
+      font-weight: 800;
+      color: #000000;
+      letter-spacing: 0.4px;
+    }
+
+    .channel-hex {
+      font-size: 6.2pt;
+      font-family: Consolas, 'Courier New', monospace;
+      color: #334155;
+    }
+
+    .channel-bar {
+      height: 100%;
+      width: 100%;
+      border: 0.2mm solid #CBD5E1;
+    }
+
+    .bar-cyan    { background-color: #00FFFF !important; }
+    .bar-magenta { background-color: #FF00FF !important; }
+    .bar-yellow  { background-color: #FFFF00 !important; }
+    .bar-black   { background-color: #000000 !important; }
+
+    .nozzle-comb {
+      height: 100%;
+      width: 100%;
+      border: 0.2mm solid #CBD5E1;
+      display: block;
+    }
+
+    /* ── 2. ESCALA DE VOLTAGEM / TENSÃO (20% A 100%) ── */
+    .voltage-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 1.8mm;
+    }
+
+    .voltage-row {
+      display: grid;
+      grid-template-columns: 18mm repeat(5, 1fr);
+      gap: 1.8mm;
+      align-items: center;
+      height: 10mm;
+    }
+
+    .voltage-tag {
+      font-size: 7pt;
+      font-weight: 800;
+      font-family: Consolas, 'Courier New', monospace;
+      color: #000000;
+    }
+
+    .voltage-cell {
+      height: 100%;
+      border: 0.2mm solid #CBD5E1;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 0.8mm 1.2mm;
+      font-size: 6pt;
+      font-weight: 700;
+      font-family: Consolas, 'Courier New', monospace;
+    }
+
+    /* Rampas sólidas determinísticas (sem alpha) para disparo previsível no RIP/GDI */
+    .c-20  { background: #CCFFFF !important; color: #003333; }
+    .c-40  { background: #99FFFF !important; color: #003333; }
+    .c-60  { background: #66FFFF !important; color: #002222; }
+    .c-80  { background: #33FFFF !important; color: #002222; }
+    .c-100 { background: #00FFFF !important; color: #000000; }
+
+    .m-20  { background: #FFCCFF !important; color: #330033; }
+    .m-40  { background: #FF99FF !important; color: #330033; }
+    .m-60  { background: #FF66FF !important; color: #220022; }
+    .m-80  { background: #FF33FF !important; color: #FFFFFF; }
+    .m-100 { background: #FF00FF !important; color: #FFFFFF; }
+
+    .y-20  { background: #FFFFCC !important; color: #333300; }
+    .y-40  { background: #FFFF99 !important; color: #333300; }
+    .y-60  { background: #FFFF66 !important; color: #222200; }
+    .y-80  { background: #FFFF33 !important; color: #000000; }
+    .y-100 { background: #FFFF00 !important; color: #000000; }
+
+    .k-20  { background: #CCCCCC !important; color: #000000; }
+    .k-40  { background: #999999 !important; color: #000000; }
+    .k-60  { background: #666666 !important; color: #FFFFFF; }
+    .k-80  { background: #333333 !important; color: #FFFFFF; }
+    .k-100 { background: #000000 !important; color: #FFFFFF; }
+
+    /* ── 3. SOBREPOSIÇÃO MULTICANAL (M+Y, C+Y, C+M, C+M+Y) ── */
+    .multichannel-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 2.5mm;
+      height: 19mm;
+    }
+
+    .multi-card {
+      border: 0.25mm solid #0F172A;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+
+    .multi-swatch {
+      flex: 1;
+      width: 100%;
+    }
+
+    .sw-red       { background: #FF0000 !important; }
+    .sw-green     { background: #00FF00 !important; }
+    .sw-blue      { background: #0000FF !important; }
+    .sw-composite-img { display: block; width: 100%; height: 100%; object-fit: fill; }
+
+    .multi-caption {
+      background: #FFFFFF !important;
+      border-top: 0.2mm solid #0F172A;
+      padding: 0.9mm 1.6mm;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 6.4pt;
+      font-weight: 700;
+      font-family: Consolas, 'Courier New', monospace;
+      color: #000000;
+    }
+
+    /* ── 4. MATRIZ DE REGISTRO / ALINHAMENTO DE BICOS ── */
+    .alignment-box {
+      border: 0.3mm solid #000000;
+      padding: 2mm;
+      background: #FFFFFF !important;
+    }
+
+    .alignment-svg {
+      width: 100%;
+      height: 44mm;
+      display: block;
+    }
+
+    /* ── RODAPÉ & ASSINATURA TÉCNICA ── */
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 0.35mm solid #0F172A;
+      padding-top: 2.2mm;
+      font-size: 6.8pt;
+      color: #1E293B;
+    }
+
+    .footer-sign {
+      display: flex;
+      align-items: center;
+      gap: 2mm;
+      font-weight: 800;
+      color: #000000;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+
+    .footer-mono {
+      font-family: Consolas, 'Courier New', monospace;
+      font-size: 6.4pt;
+      color: #334155;
+    }
+
+    /* ── PERFIL ESPECIAL / LIMPEZA PROFUNDA (COMPACTAÇÃO DETERMINÍSTICA A4 1 PÁGINA) ── */
+    body.profile-has-extra .channel-row { height: 9.2mm; }
+    body.profile-has-extra .voltage-row { height: 7.8mm; }
+    body.profile-has-extra .multichannel-grid { height: 14.5mm; }
+    body.profile-has-extra .alignment-svg { height: 33mm; }
+    body.profile-has-extra .section { gap: 1.2mm; }
+    body.profile-deep-clean .channel-row { height: 12.2mm; }
+    body.profile-deep-clean .voltage-row { height: 7.2mm; }
+    body.profile-deep-clean .multichannel-grid { height: 13mm; }
+    body.profile-deep-clean .alignment-svg { height: 29mm; }
+
+    .profile-cal-box {
+      border: 0.3mm solid #0F172A;
+      background: #FFFFFF !important;
+      padding: 1.8mm 2.2mm;
+    }
+    .profile-cal-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 2.2mm;
+    }
+    .profile-cal-card {
+      border: 0.2mm solid #94A3B8;
+      background: #FFFFFF !important;
+      padding: 1.2mm;
+    }
+    .profile-cal-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 6.3pt;
+      font-weight: 800;
+      font-family: Consolas, 'Courier New', monospace;
+      color: #000000;
+      margin-bottom: 1mm;
+    }
+    .profile-cal-svg {
+      width: 100%;
+      height: 15mm;
+      display: block;
+    }
+    .deep-fill-bar {
+      width: 100%;
+      height: 14mm;
+      border: 0.2mm solid #0F172A;
+    }
+  </style>
+</head>
+<body class="__TT_PROFILE_BODY_CLASS__">
+  <main class="sheet">
+    <!-- CABEÇALHO OFICIAL -->
+    <header class="header">
+      <div class="brand">
+        <img id="tt-header-logo" class="brand-crest" src="__TT_HEADER_LOGO_SRC__" alt="" />
+        <div>
+          <div class="brand-title">__TT_HEADER_TITLE__ • Teste &amp; Impressão colorida</div>
+          <div class="brand-subtitle">Manutenção Preventiva CMYK • Perfil: <span id="meta-profile">__TT_PROFILE_LABEL__</span></div>
+        </div>
+      </div>
+      <div class="meta-box">
+        <div><strong>DATA/HORA:</strong> <span id="meta-datetime">--/--/---- --:--:--</span></div>
+        <div><strong>DISPOSITIVO:</strong> <span id="meta-printer">__TT_PRINTER__</span></div>
+        <div><strong>IMPRESSÕES:</strong> <span id="meta-prints">__TT_PRINT_COUNT__</span> • <strong>USO:</strong> <span id="meta-usage-days">__TT_USAGE_DAYS__</span></div>
+        <div><strong>CICLO PREVENTIVO:</strong> <span id="meta-cycle">__TT_CYCLE_DAYS__ DIAS</span> • REV 2.1</div>
+      </div>
+    </header>
+
+    <!-- 1. CANAIS 100% PUROS -->
+    <section class="section">
+      <div class="section-header">
+        <span class="section-title">01. Canais Primários 100% Puros — Purga Direta &amp; Escada de Injetores</span>
+        <span class="section-code">CMYK-100 / NOZZLE-STAIRCASE</span>
+      </div>
+      <div class="pure-channels">
+        <!-- CIANO -->
+        <div class="channel-row">
+          <div class="channel-label">
+            <span class="channel-name">CIANO (C)</span>
+            <span class="channel-hex">#00FFFF • 100%</span>
+          </div>
+          <div class="channel-bar bar-cyan"></div>
+          <svg class="nozzle-comb" viewBox="0 0 160 44" preserveAspectRatio="none">
+            <rect width="160" height="44" fill="#FFFFFF"/>
+            <g stroke="#00FFFF" stroke-width="1.6">
+              <line x1="4" y1="6" x2="22" y2="6"/><line x1="22" y1="12" x2="40" y2="12"/><line x1="40" y1="18" x2="58" y2="18"/><line x1="58" y1="24" x2="76" y2="24"/><line x1="76" y1="30" x2="94" y2="30"/><line x1="94" y1="36" x2="112" y2="36"/>
+              <line x1="48" y1="6" x2="66" y2="6"/><line x1="66" y1="12" x2="84" y2="12"/><line x1="84" y1="18" x2="102" y2="18"/><line x1="102" y1="24" x2="120" y2="24"/><line x1="120" y1="30" x2="138" y2="30"/><line x1="138" y1="36" x2="156" y2="36"/>
+              <line x1="92" y1="6" x2="110" y2="6"/><line x1="110" y1="12" x2="128" y2="12"/><line x1="128" y1="18" x2="146" y2="18"/><line x1="6" y1="24" x2="24" y2="24"/><line x1="24" y1="30" x2="42" y2="30"/><line x1="42" y1="36" x2="60" y2="36"/>
+            </g>
+          </svg>
+        </div>
+
+        <!-- MAGENTA -->
+        <div class="channel-row">
+          <div class="channel-label">
+            <span class="channel-name">MAGENTA (M)</span>
+            <span class="channel-hex">#FF00FF • 100%</span>
+          </div>
+          <div class="channel-bar bar-magenta"></div>
+          <svg class="nozzle-comb" viewBox="0 0 160 44" preserveAspectRatio="none">
+            <rect width="160" height="44" fill="#FFFFFF"/>
+            <g stroke="#FF00FF" stroke-width="1.6">
+              <line x1="4" y1="6" x2="22" y2="6"/><line x1="22" y1="12" x2="40" y2="12"/><line x1="40" y1="18" x2="58" y2="18"/><line x1="58" y1="24" x2="76" y2="24"/><line x1="76" y1="30" x2="94" y2="30"/><line x1="94" y1="36" x2="112" y2="36"/>
+              <line x1="48" y1="6" x2="66" y2="6"/><line x1="66" y1="12" x2="84" y2="12"/><line x1="84" y1="18" x2="102" y2="18"/><line x1="102" y1="24" x2="120" y2="24"/><line x1="120" y1="30" x2="138" y2="30"/><line x1="138" y1="36" x2="156" y2="36"/>
+              <line x1="92" y1="6" x2="110" y2="6"/><line x1="110" y1="12" x2="128" y2="12"/><line x1="128" y1="18" x2="146" y2="18"/><line x1="6" y1="24" x2="24" y2="24"/><line x1="24" y1="30" x2="42" y2="30"/><line x1="42" y1="36" x2="60" y2="36"/>
+            </g>
+          </svg>
+        </div>
+
+        <!-- AMARELO -->
+        <div class="channel-row">
+          <div class="channel-label">
+            <span class="channel-name">AMARELO (Y)</span>
+            <span class="channel-hex">#FFFF00 • 100%</span>
+          </div>
+          <div class="channel-bar bar-yellow"></div>
+          <svg class="nozzle-comb" viewBox="0 0 160 44" preserveAspectRatio="none">
+            <rect width="160" height="44" fill="#FFFFFF"/>
+            <g stroke="#FFFF00" stroke-width="2.1">
+              <line x1="4" y1="6" x2="22" y2="6"/><line x1="22" y1="12" x2="40" y2="12"/><line x1="40" y1="18" x2="58" y2="18"/><line x1="58" y1="24" x2="76" y2="24"/><line x1="76" y1="30" x2="94" y2="30"/><line x1="94" y1="36" x2="112" y2="36"/>
+              <line x1="48" y1="6" x2="66" y2="6"/><line x1="66" y1="12" x2="84" y2="12"/><line x1="84" y1="18" x2="102" y2="18"/><line x1="102" y1="24" x2="120" y2="24"/><line x1="120" y1="30" x2="138" y2="30"/><line x1="138" y1="36" x2="156" y2="36"/>
+              <line x1="92" y1="6" x2="110" y2="6"/><line x1="110" y1="12" x2="128" y2="12"/><line x1="128" y1="18" x2="146" y2="18"/><line x1="6" y1="24" x2="24" y2="24"/><line x1="24" y1="30" x2="42" y2="30"/><line x1="42" y1="36" x2="60" y2="36"/>
+            </g>
+          </svg>
+        </div>
+
+        <!-- PRETO PURO -->
+        <div class="channel-row">
+          <div class="channel-label">
+            <span class="channel-name">PRETO (K)</span>
+            <span class="channel-hex">#000000 • 100%</span>
+          </div>
+          <div class="channel-bar bar-black"></div>
+          <svg class="nozzle-comb" viewBox="0 0 160 44" preserveAspectRatio="none">
+            <rect width="160" height="44" fill="#FFFFFF"/>
+            <g stroke="#000000" stroke-width="1.3">
+              <line x1="4" y1="6" x2="22" y2="6"/><line x1="22" y1="12" x2="40" y2="12"/><line x1="40" y1="18" x2="58" y2="18"/><line x1="58" y1="24" x2="76" y2="24"/><line x1="76" y1="30" x2="94" y2="30"/><line x1="94" y1="36" x2="112" y2="36"/>
+              <line x1="48" y1="6" x2="66" y2="6"/><line x1="66" y1="12" x2="84" y2="12"/><line x1="84" y1="18" x2="102" y2="18"/><line x1="102" y1="24" x2="120" y2="24"/><line x1="120" y1="30" x2="138" y2="30"/><line x1="138" y1="36" x2="156" y2="36"/>
+              <line x1="92" y1="6" x2="110" y2="6"/><line x1="110" y1="12" x2="128" y2="12"/><line x1="128" y1="18" x2="146" y2="18"/><line x1="6" y1="24" x2="24" y2="24"/><line x1="24" y1="30" x2="42" y2="30"/><line x1="42" y1="36" x2="60" y2="36"/>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. ESCALA DE VOLTAGEM / TENSÃO -->
+    <section class="section">
+      <div class="section-header">
+        <span class="section-title">02. Escala de Voltagem / Tensão de Gota (20% • 40% • 60% • 80% • 100%)</span>
+        <span class="section-code">DROP-MODULATION STEP RAMP</span>
+      </div>
+      <div class="voltage-grid">
+        <div class="voltage-row">
+          <span class="voltage-tag">C • CIANO</span>
+          <div class="voltage-cell c-20">C 20%</div>
+          <div class="voltage-cell c-40">C 40%</div>
+          <div class="voltage-cell c-60">C 60%</div>
+          <div class="voltage-cell c-80">C 80%</div>
+          <div class="voltage-cell c-100">C 100%</div>
+        </div>
+        <div class="voltage-row">
+          <span class="voltage-tag">M • MAGENTA</span>
+          <div class="voltage-cell m-20">M 20%</div>
+          <div class="voltage-cell m-40">M 40%</div>
+          <div class="voltage-cell m-60">M 60%</div>
+          <div class="voltage-cell m-80">M 80%</div>
+          <div class="voltage-cell m-100">M 100%</div>
+        </div>
+        <div class="voltage-row">
+          <span class="voltage-tag">Y • AMARELO</span>
+          <div class="voltage-cell y-20">Y 20%</div>
+          <div class="voltage-cell y-40">Y 40%</div>
+          <div class="voltage-cell y-60">Y 60%</div>
+          <div class="voltage-cell y-80">Y 80%</div>
+          <div class="voltage-cell y-100">Y 100%</div>
+        </div>
+        <div class="voltage-row">
+          <span class="voltage-tag">K • PRETO</span>
+          <div class="voltage-cell k-20">K 20%</div>
+          <div class="voltage-cell k-40">K 40%</div>
+          <div class="voltage-cell k-60">K 60%</div>
+          <div class="voltage-cell k-80">K 80%</div>
+          <div class="voltage-cell k-100">K 100%</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. SOBREPOSIÇÃO MULTICANAL -->
+    <section class="section">
+      <div class="section-header">
+        <span class="section-title">03. Sobreposição Multicanal — Mistura Secundária &amp; Cobertura Simultânea</span>
+        <span class="section-code">RGB OVERPRINT MIX</span>
+      </div>
+      <div class="multichannel-grid">
+        <div class="multi-card">
+          <div class="multi-swatch sw-red"></div>
+          <div class="multi-caption"><span>VERMELHO</span><span>M + Y</span></div>
+        </div>
+        <div class="multi-card">
+          <div class="multi-swatch sw-green"></div>
+          <div class="multi-caption"><span>VERDE</span><span>C + Y</span></div>
+        </div>
+        <div class="multi-card">
+          <div class="multi-swatch sw-blue"></div>
+          <div class="multi-caption"><span>AZUL</span><span>C + M</span></div>
+        </div>
+        <div class="multi-card">
+          <img class="multi-swatch sw-composite-img" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAABCAIAAAC+O+cgAAACgElEQVR42gXBAwAQAAAAoLZt27Zt27Zt27Zt27Zt27ZR/vEnoF+B/QjqW3BfQvoU2oew3oX3JqJXkb2I6ll0T2J6FNuDuO7FdyehW4ndSOpacldSupTahbTOpXcmo1OZncjqWHZHcjqU24G89uW3p6Bdhe0oaltxW0raVNqGstaVt6aiVZWtqGpZdUtqWlTbgrrm1TenoVmNzWhqWnNTWprU2oS2xrU3pqNRnY3oalh3Q3oa1NuAvvr112egXoP1GKrbcF1G6jRah7HajddmolaTtZiq2XRNZmo0W4O56s1XZ6Fai9VYqtpyVVaqtFqFtcqtV2ajUpuV2KrYdkV2KrRbgb3y7ZfnoFyH5Tgq23FZTsp0Woaz0p2X5qJUl6W4Ktl1SW5KdFuCu+LdF+ehWI/FeCrac1FeivRahLfCvRfmo1Cfhfgq2HdBfgr0W4C//A3gdyA/g/gezNcQPofyMYz34byN4HUkL6N4Hs3TGB7H8jCO+/HcTeB2IjeTuJ7M1RQup3IxjfPpnM3gdCYnsziezdEcDudyMI/9+ewtYHchO4vYXszWEjaXsrGM9eWsrWB1JSurWF7N0hoW17Kwjvn1zG1gdiMzm5jezNQWJrcysY3x7YztYHQnI7sY3s3QHgb3MrCP/v30HaD3ID2H6D5M1xE6j9JxjPbjtJ2g9SQtp2g+TdMZGs/ScI7689RdoPYiNZeovkzVFSqvUnGN8uuU3aD0JiW3KL5N0R0K71Jwj/z75D0g9yE5j8h+TNYTMp+S8Yz056S9IPUlKa9Ifk3SGxLfkvCO+PfEfSD2IzGfiP5M1BcivxLxjfDvhP0g9Cchvwj+TdAfAv8S8A///gMY8v8BldiuzAAAAABJRU5ErkJggg==" alt="Gradiente R-G-B" />
+          <div class="multi-caption"><span>GRADIENTE</span><span>R→G→B</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. MATRIZ DE REGISTRO E ALINHAMENTO -->
+    <section class="section">
+      <div class="section-header">
+        <span class="section-title">04. Matriz de Registro, Linearidade Bidirecional &amp; Inspeção de Bicos Tortos</span>
+        <span class="section-code">VERNIER MICRO-GRID 0.25PT / 0.5PT / 1.0PT</span>
+      </div>
+      <div class="alignment-box">
+        <svg class="alignment-svg" viewBox="0 0 720 165" xmlns="http://www.w3.org/2000/svg">
+          <rect x="0" y="0" width="720" height="165" fill="#FFFFFF"/>
+
+          <!-- Bloco Esquerdo: Pente Vertical de Micro-Linhas (Conferência Bidirecional) -->
+          <text x="8" y="13" font-family="Consolas, monospace" font-size="8.5" font-weight="bold" fill="#000000">A. EIXO VERTICAL (0.5pt / PASSO 6px)</text>
+          <g stroke="#000000" stroke-width="0.7">
+            <line x1="10" y1="20" x2="10" y2="92"/><line x1="16" y1="20" x2="16" y2="92"/><line x1="22" y1="20" x2="22" y2="92"/><line x1="28" y1="20" x2="28" y2="92"/>
+            <line x1="34" y1="20" x2="34" y2="92"/><line x1="40" y1="20" x2="40" y2="92"/><line x1="46" y1="20" x2="46" y2="92"/><line x1="52" y1="20" x2="52" y2="92"/>
+            <line x1="58" y1="20" x2="58" y2="92"/><line x1="64" y1="20" x2="64" y2="92"/><line x1="70" y1="20" x2="70" y2="92"/><line x1="76" y1="20" x2="76" y2="92"/>
+            <line x1="82" y1="20" x2="82" y2="92"/><line x1="88" y1="20" x2="88" y2="92"/><line x1="94" y1="20" x2="94" y2="92"/><line x1="100" y1="20" x2="100" y2="92"/>
+            <line x1="106" y1="20" x2="106" y2="92"/><line x1="112" y1="20" x2="112" y2="92"/><line x1="118" y1="20" x2="118" y2="92"/><line x1="124" y1="20" x2="124" y2="92"/>
+            <line x1="130" y1="20" x2="130" y2="92"/><line x1="136" y1="20" x2="136" y2="92"/><line x1="142" y1="20" x2="142" y2="92"/><line x1="148" y1="20" x2="148" y2="92"/>
+            <line x1="154" y1="20" x2="154" y2="92"/><line x1="160" y1="20" x2="160" y2="92"/><line x1="166" y1="20" x2="166" y2="92"/><line x1="172" y1="20" x2="172" y2="92"/>
+            <line x1="178" y1="20" x2="178" y2="92"/><line x1="184" y1="20" x2="184" y2="92"/><line x1="190" y1="20" x2="190" y2="92"/><line x1="196" y1="20" x2="196" y2="92"/>
+            <line x1="202" y1="20" x2="202" y2="92"/><line x1="208" y1="20" x2="208" y2="92"/><line x1="214" y1="20" x2="214" y2="92"/><line x1="220" y1="20" x2="220" y2="92"/>
+          </g>
+
+          <!-- Bloco Central: Micro-Linhas Horizontais (Avanço de Papel & Deflexão) -->
+          <text x="242" y="13" font-family="Consolas, monospace" font-size="8.5" font-weight="bold" fill="#000000">B. EIXO HORIZONTAL (AVANÇO / DEFLEXÃO)</text>
+          <g stroke="#000000" stroke-width="0.7">
+            <line x1="242" y1="22" x2="476" y2="22"/><line x1="242" y1="28" x2="476" y2="28"/><line x1="242" y1="34" x2="476" y2="34"/>
+            <line x1="242" y1="40" x2="476" y2="40"/><line x1="242" y1="46" x2="476" y2="46"/><line x1="242" y1="52" x2="476" y2="52"/>
+            <line x1="242" y1="58" x2="476" y2="58"/><line x1="242" y1="64" x2="476" y2="64"/><line x1="242" y1="70" x2="476" y2="70"/>
+            <line x1="242" y1="76" x2="476" y2="76"/><line x1="242" y1="82" x2="476" y2="82"/><line x1="242" y1="88" x2="476" y2="88"/>
+          </g>
+
+          <!-- Bloco Direito: Alvos Concêntricos & Registro CMYK -->
+          <text x="498" y="13" font-family="Consolas, monospace" font-size="8.5" font-weight="bold" fill="#000000">C. REGISTRO CONCÊNTRICO CMYK</text>
+          <!-- Alvo Preto -->
+          <g transform="translate(545, 56)" fill="none" stroke="#000000" stroke-width="0.8">
+            <circle cx="0" cy="0" r="28"/><circle cx="0" cy="0" r="18"/><circle cx="0" cy="0" r="8"/>
+            <line x1="-34" y1="0" x2="34" y2="0"/><line x1="0" y1="-34" x2="0" y2="34"/>
+          </g>
+          <!-- Alvo Multicanal Sobreposto -->
+          <g transform="translate(650, 56)" fill="none" stroke-width="0.9">
+            <circle cx="0" cy="0" r="26" stroke="#000000"/>
+            <circle cx="0" cy="0" r="18" stroke="#00FFFF"/>
+            <circle cx="0" cy="0" r="11" stroke="#FF00FF"/>
+            <line x1="-32" y1="0" x2="32" y2="0" stroke="#000000"/>
+            <line x1="0" y1="-32" x2="0" y2="32" stroke="#000000"/>
+            <line x1="-22" y1="-22" x2="22" y2="22" stroke="#00FFFF"/>
+            <line x1="22" y1="-22" x2="-22" y2="22" stroke="#FF00FF"/>
+          </g>
+
+          <!-- Faixa Inferior: Régua Vernier & Malha Cruzada Fina -->
+          <line x1="8" y1="106" x2="712" y2="106" stroke="#000000" stroke-width="0.9"/>
+          <g stroke="#000000" stroke-width="0.65">
+            <!-- Escala superior fixa (passo 10) -->
+            <line x1="20" y1="106" x2="20" y2="124"/><line x1="40" y1="106" x2="40" y2="120"/><line x1="60" y1="106" x2="60" y2="120"/><line x1="80" y1="106" x2="80" y2="120"/><line x1="100" y1="106" x2="100" y2="124"/>
+            <line x1="120" y1="106" x2="120" y2="120"/><line x1="140" y1="106" x2="140" y2="120"/><line x1="160" y1="106" x2="160" y2="120"/><line x1="180" y1="106" x2="180" y2="120"/><line x1="200" y1="106" x2="200" y2="124"/>
+            <line x1="220" y1="106" x2="220" y2="120"/><line x1="240" y1="106" x2="240" y2="120"/><line x1="260" y1="106" x2="260" y2="120"/><line x1="280" y1="106" x2="280" y2="120"/><line x1="300" y1="106" x2="300" y2="124"/>
+            <line x1="320" y1="106" x2="320" y2="120"/><line x1="340" y1="106" x2="340" y2="120"/><line x1="360" y1="106" x2="360" y2="124"/><line x1="380" y1="106" x2="380" y2="120"/><line x1="400" y1="106" x2="400" y2="120"/>
+            <line x1="420" y1="106" x2="420" y2="120"/><line x1="440" y1="106" x2="440" y2="120"/><line x1="460" y1="106" x2="460" y2="124"/><line x1="480" y1="106" x2="480" y2="120"/><line x1="500" y1="106" x2="500" y2="120"/>
+            <line x1="520" y1="106" x2="520" y2="120"/><line x1="540" y1="106" x2="540" y2="124"/><line x1="560" y1="106" x2="560" y2="120"/><line x1="580" y1="106" x2="580" y2="120"/><line x1="600" y1="106" x2="600" y2="120"/>
+            <line x1="620" y1="106" x2="620" y2="124"/><line x1="640" y1="106" x2="640" y2="120"/><line x1="660" y1="106" x2="660" y2="120"/><line x1="680" y1="106" x2="680" y2="120"/><line x1="700" y1="106" x2="700" y2="124"/>
+          </g>
+          <!-- Diagonais de linearidade -->
+          <g stroke="#000000" stroke-width="0.6">
+            <line x1="20" y1="132" x2="180" y2="158"/><line x1="180" y1="132" x2="20" y2="158"/>
+            <line x1="200" y1="132" x2="360" y2="158"/><line x1="360" y1="132" x2="200" y2="158"/>
+            <line x1="380" y1="132" x2="540" y2="158"/><line x1="540" y1="132" x2="380" y2="158"/>
+            <line x1="560" y1="132" x2="700" y2="158"/><line x1="700" y1="132" x2="560" y2="158"/>
+          </g>
+          <text x="360" y="129" text-anchor="middle" font-family="Consolas, monospace" font-size="7.5" fill="#000000">-5   -4   -3   -2   -1    0   +1   +2   +3   +4   +5</text>
+        </svg>
+      </div>
+    </section>
+
+    <div id="tt-profile-slot">__TT_PROFILE_SECTION_HTML__</div>
+
+    <!-- RODAPÉ E ASSINATURA -->
+    <footer class="footer">
+      <div class="footer-sign">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M13 2L4 14H12L11 22L20 10H12L13 2Z" fill="#000000"/>
+        </svg>
+        <span>__TT_FOOTER_BRAND__ Diagnostics Engine • Assinatura Oficial de Purga CMYK</span>
+      </div>
+      <div class="footer-mono" id="meta-signature">TT-CORE // SILENT-PRINT-WORKER // WIN32-SPOOLER-GUARD</div>
+    </footer>
+  </main>
+
+  <script>
+    (function populateMetadata() {
+      try {
+        var params = new URLSearchParams(window.location.search || '');
+        var tsRaw = Number(params.get('ts'));
+        var dateObj = (Number.isFinite(tsRaw) && tsRaw > 0) ? new Date(tsRaw) : new Date();
+        var formatted = dateObj.toLocaleDateString('pt-BR', {
+          day: '2-digit', month: '2-digit', year: 'numeric'
+        }) + ' ' + dateObj.toLocaleTimeString('pt-BR', {
+          hour: '2-digit', minute: '2-digit', second: '2-digit'
+        });
+
+        var dtEl = document.getElementById('meta-datetime');
+        if (dtEl) dtEl.textContent = formatted;
+
+        var printer = params.get('printer');
+        var prtEl = document.getElementById('meta-printer');
+        if (prtEl && printer && printer.trim()) {
+          prtEl.textContent = printer.trim().slice(0, 42);
+        }
+
+        var cycle = params.get('cycle');
+        var cycEl = document.getElementById('meta-cycle');
+        if (cycEl && cycle) {
+          cycEl.textContent = cycle + ' DIAS';
+        }
+
+        // Reserva: se o Main Process não injetou o cabeçalho (abertura direta
+        // do arquivo, sem os tokens substituídos), volta ao padrão ThunderTools.
+        var titleEl = document.querySelector('.brand-title');
+        if (titleEl && titleEl.textContent.indexOf('__TT_') !== -1) {
+          titleEl.textContent = 'ThunderTools • Purge & Calibration Matrix';
+        }
+        var footEl = document.querySelector('.footer-sign span');
+        if (footEl && footEl.textContent.indexOf('__TT_') !== -1) {
+          footEl.textContent = 'ThunderTools Diagnostics Engine • Assinatura Oficial de Purga CMYK';
+        }
+        var logoImg = document.getElementById('tt-header-logo');
+        if (logoImg && logoImg.getAttribute('src') && logoImg.getAttribute('src').indexOf('__TT_') !== -1) {
+          logoImg.src = './purge-crest.png';
+        }
+        var prtEl2 = document.getElementById('meta-printer');
+        if (prtEl2 && prtEl2.textContent.indexOf('__TT_') !== -1) {
+          prtEl2.textContent = 'PADRÃO DO SISTEMA';
+        }
+        var cycEl2 = document.getElementById('meta-cycle');
+        if (cycEl2 && cycEl2.textContent.indexOf('__TT_') !== -1) {
+          cycEl2.textContent = '7 DIAS';
+        }
+        var printsEl = document.getElementById('meta-prints');
+        if (printsEl && printsEl.textContent.indexOf('__TT_') !== -1) {
+          printsEl.textContent = '0';
+        }
+        var usageEl = document.getElementById('meta-usage-days');
+        if (usageEl && usageEl.textContent.indexOf('__TT_') !== -1) {
+          usageEl.textContent = '0 DIAS';
+        }
+        var profileEl = document.getElementById('meta-profile');
+        if (profileEl && profileEl.textContent.indexOf('__TT_') !== -1) {
+          profileEl.textContent = 'PADRÃO CMYK';
+        }
+        if (document.body.className.indexOf('__TT_') !== -1) {
+          document.body.className = '';
+        }
+        var profileSlot = document.getElementById('tt-profile-slot');
+        if (profileSlot && profileSlot.textContent.indexOf('__TT_') !== -1) {
+          profileSlot.innerHTML = '';
+        }
+
+        // Achata SVG customizado para bitmap opaco (sem canal alpha / SMask no GDI)
+        // e garante decodificação completa de todas as imagens antes da impressão.
+        window.__ttPurgeReady = (async function prepareImagesForPrint() {
+          try {
+            if (logoImg) {
+              var srcVal = logoImg.getAttribute('src') || '';
+              if (srcVal.indexOf('data:image/svg+xml') === 0) {
+                await new Promise(function (resolve) {
+                  var tmp = new Image();
+                  tmp.onload = function () {
+                    try {
+                      var cw = Math.max(192, Math.min(512, tmp.naturalWidth || 264));
+                      var ch = Math.max(192, Math.min(512, tmp.naturalHeight || 264));
+                      var canvas = document.createElement('canvas');
+                      canvas.width = cw;
+                      canvas.height = ch;
+                      var ctx = canvas.getContext('2d', { alpha: false });
+                      if (ctx) {
+                        ctx.fillStyle = '#FFFFFF';
+                        ctx.fillRect(0, 0, cw, ch);
+                        ctx.drawImage(tmp, 0, 0, cw, ch);
+                        logoImg.src = canvas.toDataURL('image/jpeg', 1.0);
+                      }
+                    } catch (_) {}
+                    resolve();
+                  };
+                  tmp.onerror = function () { resolve(); };
+                  tmp.src = srcVal;
+                });
+              }
+            }
+            var imgs = Array.prototype.slice.call(document.querySelectorAll('img'));
+            await Promise.all(imgs.map(function (im) {
+              if (typeof im.decode === 'function') {
+                return im.decode().catch(function () {});
+              }
+              return Promise.resolve();
+            }));
+            if (document.fonts && document.fonts.ready) {
+              await document.fonts.ready.catch(function () {});
+            }
+          } catch (_) {}
+        })();
+      } catch (_) {}
+    })();
+  </script>
+</body>
+</html>

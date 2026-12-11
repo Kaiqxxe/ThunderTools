@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; script-src 'self';" />
+  <title>Atualização do ThunderTools</title>
+  <link rel="stylesheet" href="assets/fonts/fonts.css" />
+  <link rel="stylesheet" href="updateModal.css" />
+</head>
+<body>
+  <div class="upd-viewport">
+    <main class="upd-card" role="dialog" aria-modal="true" aria-labelledby="upd-title">
+      <div class="upd-drag-strip">
+        <div class="upd-brand">
+          <img src="assets/app-icon-256.png" alt="" class="upd-brand-icon" draggable="false" />
+          <span>Central de Atualizações • ThunderTools</span>
+        </div>
+        <button type="button" class="upd-close-btn" id="upd-close-x" title="Fechar (Esc)" aria-label="Fechar janela">
+          <i data-lucide="x" style="width:15px;height:15px"></i>
+        </button>
+      </div>
+
+      <header class="upd-header">
+        <div class="upd-icon-box" id="upd-icon-box">
+          <i id="upd-hero-icon" data-lucide="sparkles" style="width:22px;height:22px"></i>
+        </div>
+        <div class="upd-header-text">
+          <div class="upd-title-row">
+            <h1 class="upd-title" id="upd-title">Verificando atualizações...</h1>
+            <span class="upd-pill" id="upd-badge">Aguarde</span>
+          </div>
+          <div class="upd-subtitle" id="upd-subtitle">Consultando servidor oficial da Auron Sistemas.</div>
+        </div>
+      </header>
+
+      <div class="upd-hint is-hidden" id="upd-hint"></div>
+
+      <section class="upd-notes-box is-hidden" id="upd-notes-box" aria-label="Novidades desta versão">
+        <div class="upd-notes-heading" id="upd-notes-heading">O que foi modificado nesta versão</div>
+        <ul class="upd-notes-list" id="upd-notes-list"></ul>
+      </section>
+
+      <div class="upd-progress-box is-hidden" id="upd-progress-box">
+        <div class="upd-progress-meta">
+          <span id="upd-progress-msg">Preparando atualização...</span>
+          <span id="upd-progress-pct">0%</span>
+        </div>
+        <div class="upd-progress-track">
+          <div class="upd-progress-fill" id="upd-progress-fill"></div>
+        </div>
+      </div>
+
+      <div class="upd-error-box is-hidden" id="upd-error-box"></div>
+
+      <footer class="upd-footer">
+        <button type="button" class="upd-btn secondary" id="upd-btn-recheck">
+          <i data-lucide="refresh-cw" style="width:14px;height:14px"></i>
+          <span>Verificar Novamente</span>
+        </button>
+        <div class="upd-footer-right">
+          <button type="button" class="upd-btn secondary is-hidden" id="upd-btn-cancel">Cancelar</button>
+          <button type="button" class="upd-btn secondary" id="upd-close-btn">Agora não</button>
+          <button type="button" class="upd-btn primary is-hidden" id="upd-btn-primary"></button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <script src="assets/vendor/lucide.min.js"></script>
+  <script src="updateModal.js"></script>
+</body>
+</html>

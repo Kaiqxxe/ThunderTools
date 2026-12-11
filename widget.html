@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; script-src 'self';" />
+  <title>ThunderTools Widget</title>
+  <link rel="stylesheet" href="assets/fonts/fonts.css" />
+  <link rel="stylesheet" href="widget.css" />
+</head>
+<body>
+  <div id="widget-shell" class="widget-shell" data-status="idle">
+    <div class="top-accent" aria-hidden="true"></div>
+
+    <!-- BARRA DE CONTROLE SUPERIOR -->
+    <header class="top-bar">
+      <div class="brand-and-tabs">
+        <img src="assets/app-icon-256.png" alt="" class="brand-logo" width="19" height="19" draggable="false" />
+        <nav class="tab-switcher" role="tablist" aria-label="Visualizações do Widget ThunderTools">
+          <button
+            type="button"
+            id="tab-btn-print"
+            class="w-tab-btn active"
+            data-wtab="print"
+            role="tab"
+            aria-selected="true"
+            aria-controls="pane-print"
+            tabindex="0"
+          >Impressão</button>
+          <button
+            type="button"
+            id="tab-btn-system"
+            class="w-tab-btn"
+            data-wtab="system"
+            role="tab"
+            aria-selected="false"
+            aria-controls="pane-system"
+            tabindex="-1"
+          >Sistema</button>
+          <button
+            type="button"
+            id="tab-btn-agent"
+            class="w-tab-btn"
+            data-wtab="agent"
+            role="tab"
+            aria-selected="false"
+            aria-controls="pane-agent"
+            tabindex="-1"
+          >Agente<span id="w-agent-tab-dot" class="tab-alert-dot" hidden aria-hidden="true"></span></button>
+        </nav>
+      </div>
+
+      <div class="header-right">
+        <div id="engine-pill" class="engine-status" title="Motor Preventivo ThunderTools (TT-CORE)">
+          <span id="engine-led" class="engine-led" aria-hidden="true"></span>
+          <span id="engine-label" class="engine-label">TT-CORE</span>
+        </div>
+
+        <div class="window-actions">
+          <button
+            type="button"
+            id="w-btn-settings"
+            class="icon-ctrl-btn"
+            title="Abrir painel completo de Manutenção Preventiva"
+            aria-label="Abrir configurações de manutenção de impressão"
+          >
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+          <button
+            type="button"
+            id="w-btn-hide"
+            class="icon-ctrl-btn close-variant"
+            title="Ocultar Widget da Área de Trabalho (pode ser reativado no app ou na bandeja)"
+            aria-label="Ocultar Widget"
+          >
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- VIEWPORT ÚNICO MULTI-ABA -->
+    <main class="tab-viewport">
+      <!-- ABA 1: IMPRESSÃO -->
+      <section id="pane-print" class="w-pane active" role="tabpanel" aria-labelledby="tab-btn-print">
+        <div class="printer-header-row">
+          <button type="button" id="w-printer-trigger" class="printer-identity" title="Trocar de impressora diretamente pelo Widget">
+            <svg class="printer-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 6 2 18 2 18 9"></polyline>
+              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+              <rect x="6" y="14" width="12" height="8"></rect>
+            </svg>
+            <span id="w-printer-name" class="printer-name muted">Nenhuma impressora vinculada</span>
+            <svg class="printer-chevron" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+
+          <div class="badge-row">
+            <span id="w-auto-badge" class="auto-badge" hidden>AUTO</span>
+            <span id="w-hw-pill" class="hw-pill neutral">
+              <span id="w-hw-dot" class="hw-dot" aria-hidden="true"></span>
+              <span id="w-hw-text">Sem vínculo</span>
+            </span>
+            <button
+              type="button"
+              id="w-btn-hw-refresh"
+              class="hw-refresh-btn"
+              hidden
+              title="Reconsultar status físico da impressora (WMI)"
+              aria-label="Atualizar status da impressora"
+            >
+              <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="cycle-body-row">
+          <div class="cycle-status-box">
+            <div id="w-cycle-headline" class="cycle-headline">Configuração Pendente</div>
+            <div id="w-cycle-subtext" class="cycle-subtext" role="status" aria-live="polite">Vincule a impressora colorida no painel</div>
+          </div>
+
+          <button type="button" id="w-btn-link" class="action-btn primary">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+            </svg>
+            <span>Vincular</span>
+          </button>
+
+          <button type="button" id="w-btn-resume" class="action-btn primary" hidden title="Retomar verificação periódica de impressora colorida">
+            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="5 3 19 12 5 21 5 3"></polygon>
+            </svg>
+            <span>Retomar</span>
+          </button>
+
+          <button type="button" id="w-btn-print" class="action-btn" hidden title="Disparar purga preventiva 100% silenciosa">
+            <span id="w-btn-print-icon" class="btn-icon-wrap" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+              </svg>
+            </span>
+            <span id="w-btn-print-label">Purgar</span>
+          </button>
+        </div>
+
+        <div class="cycle-rail-row">
+          <div class="cycle-track" title="Progresso do ciclo preventivo">
+            <div id="w-cycle-fill" class="cycle-fill"></div>
+          </div>
+          <span id="w-cycle-pct" class="cycle-pct">—</span>
+        </div>
+      </section>
+
+      <!-- ABA 2: AGENTE DE FILA -->
+      <section id="pane-agent" class="w-pane agent-pane" role="tabpanel" aria-labelledby="tab-btn-agent" hidden>
+        <div class="agent-pane-heading">
+          <button type="button" id="w-agent-config-link" class="agent-pane-label-btn" title="Abrir painel do Agente de Spooler e Impressoras">
+            <span class="agent-lead-slot" aria-hidden="true">
+              <span class="agent-idle-dot"></span>
+              <svg id="w-agent-alert-icon" class="agent-alert-icon" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" hidden>
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"></path>
+                <line x1="12" y1="9" x2="12" y2="13"></line>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+              </svg>
+            </span>
+            <span id="w-agent-config-text">Agente de Spooler</span>
+          </button>
+          <div class="agent-heading-right">
+            <button type="button" id="w-agent-switch-btn" class="agent-switch-printer-btn" title="Trocar impressora monitorada pelo Widget">
+              <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="17 1 21 5 17 9"></polyline>
+                <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+                <polyline points="7 23 3 19 7 15"></polyline>
+                <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+              </svg>
+              <span>Trocar</span>
+            </button>
+            <span id="w-agent-status-pill" class="hw-pill neutral">
+              <span class="hw-dot" aria-hidden="true"></span>
+              <span id="w-agent-status-text">Iniciando</span>
+            </span>
+          </div>
+        </div>
+        <div class="agent-pane-copy">
+          <div id="w-agent-headline" class="cycle-headline">Monitoramento da fila</div>
+          <div id="w-agent-message" class="cycle-subtext" role="status" aria-live="polite">Aguardando diagnóstico...</div>
+        </div>
+        <div class="agent-pane-actions">
+          <div class="agent-pane-secondary-actions">
+            <button type="button" id="w-agent-check" class="agent-view-btn" title="Verificar serviço Spooler e fila agora">
+              <span class="w-btn-stack">
+                <span data-label-state="idle">Verificar</span>
+                <span data-label-state="busy" data-hidden>Checando…</span>
+              </span>
+            </button>
+            <button type="button" id="w-agent-ia-btn" class="agent-view-btn ia-variant" title="Diagnosticar erro de impressão e resolver automaticamente via ThunderIA" hidden>
+              <span class="w-btn-stack">
+                <span data-label-state="idle">ThunderIA</span>
+                <span data-label-state="busy" data-hidden>Analisando…</span>
+              </span>
+            </button>
+            <button type="button" id="w-agent-view-toggle" class="agent-view-btn" title="Ver detalhes do que ocasiona o erro" hidden>Saber mais</button>
+          </div>
+          <button type="button" id="w-agent-action" class="action-btn" hidden>
+            <span class="w-btn-stack">
+              <span id="w-agent-action-idle" data-label-state="idle">Corrigir</span>
+              <span id="w-agent-action-busy" data-label-state="busy">Corrigindo…</span>
+            </span>
+          </button>
+        </div>
+        <div id="w-ia-scan-card" class="w-ia-loading-card" hidden aria-live="polite">
+          <div class="w-ia-spinner-ring" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="w-ia-spin-svg">
+              <path d="M21 12a9 9 0 1 1-6.219-8.56"></path>
+            </svg>
+          </div>
+          <div class="w-ia-loading-copy">
+            <div class="w-ia-loading-title-row">
+              <span class="w-ia-loading-title">Analisando com a ThunderIA</span>
+              <span class="w-ia-loading-badge">IA</span>
+            </div>
+            <div id="w-ia-scan-status" class="w-ia-loading-status">Consultando Spooler, fila e portas…</div>
+            <div class="w-ia-loading-bar"><span class="w-ia-loading-bar-fill"></span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ABA 3: SISTEMA -->
+      <section id="pane-system" class="w-pane" role="tabpanel" aria-labelledby="tab-btn-system" hidden>
+        <div class="metrics-cards">
+          <div class="metric-card" id="w-card-cpu">
+            <div class="metric-top">
+              <span class="metric-label">
+                <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+                  <rect x="9" y="9" width="6" height="6"></rect>
+                </svg>
+                CPU
+              </span>
+              <span id="w-cpu-val" class="metric-val">0%</span>
+            </div>
+            <div class="metric-meter">
+              <div id="w-cpu-bar" class="metric-meter-fill"></div>
+            </div>
+          </div>
+
+          <div class="metric-card" id="w-card-ram">
+            <div class="metric-top">
+              <span class="metric-label">
+                <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                  <polyline points="2 17 12 22 22 17"></polyline>
+                  <polyline points="2 12 12 17 22 12"></polyline>
+                </svg>
+                RAM
+              </span>
+              <span id="w-ram-val" class="metric-val">0%</span>
+            </div>
+            <div class="metric-meter">
+              <div id="w-ram-bar" class="metric-meter-fill"></div>
+            </div>
+          </div>
+
+          <div class="metric-card" id="w-card-disk" title="Espaço livre no volume principal do Windows (C:)">
+            <div class="metric-top">
+              <span class="metric-label">
+                <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="22" y1="12" x2="2" y2="12"></line>
+                  <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path>
+                </svg>
+                C:
+              </span>
+              <span id="w-disk-val" class="metric-val">--G</span>
+            </div>
+            <div class="metric-meter">
+              <div id="w-disk-bar" class="metric-meter-fill emerald"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sys-status-strip">
+          <span class="uptime-group">
+            <svg viewBox="0 0 24 24" width="10.5" height="10.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polyline points="12 6 12 12 16 14"></polyline>
+            </svg>
+            <span id="w-uptime">Uptime 0.0h</span>
+          </span>
+          <button type="button" id="w-spooler-pill" class="spooler-pill ok" title="Clique para gerenciar o serviço Spooler">
+            <span class="spooler-dot" aria-hidden="true"></span>
+            <span id="w-spooler-text">Spooler Ativo</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- GAVETA INLINE: TROCAR DE IMPRESSORA PELO WIDGET -->
+    <div id="w-printer-drawer" class="w-drawer" role="dialog" aria-label="Selecionar impressora" hidden>
+      <div class="w-drawer-head">
+        <span class="w-drawer-title">Trocar Impressora Monitorada</span>
+        <div class="w-drawer-head-btns">
+          <button type="button" id="w-drawer-refresh-printers" class="icon-ctrl-btn" title="Atualizar lista de impressoras">
+            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+          </button>
+          <button type="button" id="w-drawer-close-printers" class="icon-ctrl-btn close-variant" title="Fechar lista" aria-label="Fechar">
+            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div id="w-printer-drawer-list" class="w-drawer-body">
+        <div class="w-drawer-empty">Consultando impressoras do Windows…</div>
+      </div>
+    </div>
+
+    <!-- GAVETA INLINE: DIAGNÓSTICO E CORREÇÃO THUNDERIA -->
+    <div id="w-ia-drawer" class="w-drawer" role="dialog" aria-label="Detalhes do diagnóstico ThunderIA" hidden>
+      <div class="w-drawer-head">
+        <span id="w-ia-drawer-title" class="w-drawer-title">Diagnóstico ThunderIA</span>
+        <button type="button" id="w-ia-drawer-close" class="icon-ctrl-btn close-variant" title="Fechar detalhes" aria-label="Fechar">
+          <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div id="w-ia-drawer-body" class="w-drawer-body w-ia-steps"></div>
+      <div class="w-drawer-foot">
+        <button type="button" id="w-ia-drawer-fix" class="action-btn primary" hidden>Corrigir Agora via IA</button>
+        <button type="button" id="w-ia-drawer-ok" class="agent-view-btn">Fechar</button>
+      </div>
+    </div>
+
+    <!-- ÁREA DE ARRASTE NATIVA -->
+    <footer class="drag-footer" title="Arraste para mover o Widget na Área de Trabalho">
+      <div class="drag-grip-bar" aria-hidden="true"></div>
+    </footer>
+  </div>
+
+  <script src="errorTranslator.js"></script>
+  <script src="widgetRenderer.js"></script>
+</body>
+</html>

@@ -32,11 +32,29 @@ foreach ($artifactsCfg as $key => $meta) {
     ];
 }
 
+$patchCfg = $release['patch'] ?? [];
+$patchSizeBytes = (int)($patchCfg['size_bytes'] ?? 0);
+$patchSizeLabel = $patchSizeBytes > 0
+    ? ($patchSizeBytes < 1048576
+        ? round($patchSizeBytes / 1024) . ' KB'
+        : str_replace('.', ',', number_format($patchSizeBytes / 1048576, 2, '.', '')) . ' MB')
+    : '';
+
 echo json_encode([
     'ok' => true,
     'engine' => $stats['engine'],
     'version' => (string)($release['version'] ?? '2.1.0'),
     'releaseDate' => (string)($release['release_date'] ?? ''),
+    'notes' => is_array($release['notes'] ?? null) ? array_values($release['notes']) : [],
+    'patch' => [
+        'available' => !empty($patchCfg['available']) && !empty($patchCfg['url']),
+        'filename' => (string)($patchCfg['filename'] ?? ''),
+        'sizeBytes' => $patchSizeBytes,
+        'sizeLabel' => $patchSizeLabel,
+        'sha256Gz' => strtolower(trim((string)($patchCfg['sha256_gz'] ?? ''))),
+        'sha256Asar' => strtolower(trim((string)($patchCfg['sha256_asar'] ?? ''))),
+        'url' => (string)($patchCfg['url'] ?? ''),
+    ],
     'total' => $total,
     'artifacts' => $artifactsOut,
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

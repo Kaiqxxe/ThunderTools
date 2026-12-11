@@ -80,7 +80,10 @@ function main() {
   fs.writeFileSync(PATCH_OUT_PATH, gzBuf);
 
   const today = new Date().toISOString().slice(0, 10);
-  const releaseUrl = `https://github.com/Kaiqxxe/ThunderTools/releases/download/Execut%C3%A1vel/${PATCH_FILENAME}`;
+  const baseArg = process.argv.find(a => a.startsWith('--base-url='));
+  const rawBase = baseArg ? baseArg.slice('--base-url='.length) : (process.env.TT_RELEASE_BASE_URL || 'https://thundertools.app.br/releases');
+  const releaseBase = String(rawBase).trim().replace(/\/+$/, '');
+  const releaseUrl = `${releaseBase}/${PATCH_FILENAME}`;
 
   const manifestSnippet = {
     version: VERSION,

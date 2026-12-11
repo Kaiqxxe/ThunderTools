@@ -93,7 +93,7 @@ export function showDriverBackupModal(ctx = {}) {
       <div class="driver-create-banner" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(15, 23, 42, 0.75) 100%); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 12px; padding: 14px 18px; margin-bottom: 14px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
           <div style="min-width: 0; flex: 1;">
-            <div style="font-size: 14px; font-weight: 700; color: #ecfdf5; display: flex; align-items: center; gap: 8px;">
+            <div class="tt-driver-title" style="font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px;">
               <i data-lucide="folder-plus" style="width:16px;height:16px;color:#34d399"></i>
               <span>Criar Novo Backup Completo do Sistema</span>
             </div>
@@ -588,7 +588,7 @@ $manifestFile = Join-Path $dest 'manifest.json'
         saveCustomPath(res.Path);
         await scanBackups();
 
-        backupStepMsg.innerHTML = `<span style="color:#34d399; font-weight:700;">✔ Backup finalizado com sucesso! (${res.DriverCount} drivers salvos em ${res.FolderName})</span>`;
+        backupStepMsg.innerHTML = `<span class="tt-exec-status is-ok" style="font-weight:700;">✔ Backup finalizado com sucesso! (${Number(res.DriverCount) || 0} drivers salvos em ${escapeHtml(res.FolderName)})</span>`;
       } else {
         throw new Error('Nenhum driver de terceiros foi exportado ou ocorreu um erro de permissão.');
       }

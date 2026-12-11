@@ -1,6 +1,6 @@
 {
   "name": "thundertools",
-  "version": "2.1.3",
+  "version": "2.1.5",
   "description": "ThunderTools — Diagnóstico, Telemetria e Manutenção Segura para Windows",
   "homepage": "https://thundertools.app.br",
   "author": {
@@ -15,7 +15,10 @@
     "assets:installer": "node -e \"const {spawnSync}=require('child_process');const e=require('electron');const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;process.exit(spawnSync(e,['scripts/build-installer-assets.js'],{env,stdio:'inherit'}).status??1)\"",
     "dist:installer": "node scripts/build-custom-installer.js",
     "dist:patch": "node scripts/build-patch.js",
-    "dist": "node scripts/seal-ai-key.js --require-key && electron-builder && node scripts/build-custom-installer.js"
+    "dist": "node scripts/seal-ai-key.js --require-key && electron-builder && node scripts/build-custom-installer.js",
+    "release": "node scripts/publish-release.js",
+    "release:patch": "node scripts/publish-release.js --patch-only",
+    "deploy:site": "node scripts/publish-release.js --site-only"
   },
   "devDependencies": {
     "electron": "^28.0.0",
@@ -27,20 +30,56 @@
     "productName": "ThunderTools",
     "copyright": "Copyright © 2026 ThunderTools (thundertools.app.br)",
     "files": [
-      "*.js",
+      "main.js",
+      "preload.js",
+      "widgetPreload.js",
+      "updateModalPreload.js",
+      "renderer.js",
+      "widgetRenderer.js",
+      "updateModal.js",
+      "dashboardController.js",
+      "proFeatures.js",
+      "aiDiagnosticsTab.js",
+      "printerMaintenanceTab.js",
+      "printerMaintenanceService.js",
+      "monitor-agent.js",
+      "telemetry.js",
+      "thunderStore.js",
+      "errorTranslator.js",
+      "printerReachability.js",
+      "autoUpdater.js",
+      "geminiService.js",
+      "aiVault.generated.js",
+      "serviceOrderReport.js",
+      "reportRecorder.js",
+      "driverBackupModal.js",
+      "networkInfoModal.js",
+      "pingModal.js",
+      "ramInfoModal.js",
+      "speedTestModal.js",
+      "spoolerAgentSettingsModal.js",
+      "modalManager.js",
+      "splash.js",
       "index.html",
       "splash.html",
+      "widget.html",
+      "updateModal.html",
+      "shell.css",
       "index.css",
+      "widget.css",
+      "updateModal.css",
       "icon.ico",
       "assets/**",
-      "src/components/dashboard/dashboard.css"
+      "src/components/dashboard/dashboard.css",
+      "src/types/**/*.d.ts"
     ],
     "extraResources": [
       {
         "from": "resources/sensors",
         "to": "sensors",
         "filter": [
-          "**/*"
+          "**/*",
+          "!**/*.pdb"
         ]
       }
     ],

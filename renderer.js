@@ -1,5 +1,6 @@
 import { initDashboardController, updateDashboardMetrics } from './dashboardController.js';
 import { showRamInfoModal } from './ramInfoModal.js';
+import { initAccessibleModals } from './modalManager.js';
 import reportRecorder from './reportRecorder.js';
 import {
   initGlobalSearch,
@@ -40,6 +41,24 @@ async function ensureAiDiagnosticsTabInitialized() {
   initAiDiagnosticsTab({ toast, addToHistory, showServiceOrderModal });
 }
 window.ensureThunderIaReady = ensureAiDiagnosticsTabInitialized;
+
+let _printerMaintModulePromise = null;
+async function openPrinterMaintenanceWindow(focusPrinter = false) {
+  if (!_printerMaintModulePromise) _printerMaintModulePromise = import('./printerMaintenanceTab.js');
+  const mod = await _printerMaintModulePromise;
+  await mod.showPrinterMaintenanceModal({ toast, addToHistory, focusPrinter });
+}
+
+let _spoolerAgentSettingsModulePromise = null;
+async function openSpoolerAgentSettingsModal() {
+  if (!_spoolerAgentSettingsModulePromise) _spoolerAgentSettingsModulePromise = import('./spoolerAgentSettingsModal.js');
+  const mod = await _spoolerAgentSettingsModulePromise;
+  await mod.showSpoolerAgentSettingsModal();
+}
+
+if (window.api && typeof window.api.onOpenSpoolerAgentSettings === 'function') {
+  window.api.onOpenSpoolerAgentSettings(() => openSpoolerAgentSettingsModal());
+}
 
 const container = document.getElementById('toast-container')
 const AUTO_CLOSE = 8000
@@ -197,12 +216,15 @@ function updateFavoriteButtons() {
         infoBtn.className = 'btn-more-info'
         infoBtn.type = 'button'
         infoBtn.title = 'Mais informações'
+        infoBtn.setAttribute('aria-label', `Mais informações sobre ${title || 'ferramenta'}`)
         infoBtn.innerHTML = '<i data-lucide="info" style="width:14px;height:14px"></i>'
         infoBtn.addEventListener('click', (ev) => {
           ev.stopPropagation()
           showToolInfoModal(infoDetails.title || title || 'Mais informações', infoDetails)
         })
-        btn.appendChild(infoBtn)
+        const utilsSlot = btn.querySelector('.tool-card-utils')
+        if (utilsSlot) utilsSlot.appendChild(infoBtn)
+        else btn.appendChild(infoBtn)
         const parentTab = btn.closest('.tab-content')
         if (parentTab && parentTab.dataset.iconsHydrated === 'true') {
           createLucideIcons(infoBtn)
@@ -212,11 +234,9 @@ function updateFavoriteButtons() {
     
     const favBtn = btn.querySelector('.btn-favorite')
     if (favBtn) {
-      if (favSet.has(cmd)) {
-        favBtn.classList.add('active')
-      } else {
-        favBtn.classList.remove('active')
-      }
+      const isFav = favSet.has(cmd)
+      favBtn.classList.toggle('active', isFav)
+      favBtn.setAttribute('aria-pressed', isFav ? 'true' : 'false')
     }
   })
 }
@@ -227,6 +247,15 @@ function resolveLegacyIconName(name) {
   return name ? (LEGACY_ICON_ALIASES[name] || name) : name
 }
 
+function renderSafeIconMarkup(iconValue, fallbackName = 'zap') {
+  const raw = String(iconValue || '').trim()
+  if (/^assets\/[a-z0-9_\/.-]+\.(?:png|jpg|jpeg|webp|svg)$/i.test(raw) && !raw.includes('..')) {
+    return `<img src="${escapeHtml(raw)}" alt="">`
+  }
+  const safeLucide = /^[a-z0-9-]+$/i.test(raw) ? resolveLegacyIconName(raw) : fallbackName
+  return `<i data-lucide="${escapeHtml(safeLucide)}"></i>`
+}
+
 function renderHistory() {
   const historyList = document.getElementById('history-list')
   if (!historyList) return
@@ -234,7 +263,7 @@ function renderHistory() {
   const history = getHistory()
   
   if (history.length === 0) {
-    historyList.innerHTML = '<div style="text-align: center; padding: 40px; color: #7e8694; font-family: "Mostica Sans", Poppins, sans-serif; width: 100%;">Nenhum comando executado ainda</div>'
+    historyList.innerHTML = '<div style="text-align: center; padding: 40px; color: #7e8694; font-family: Poppins, sans-serif; width: 100%;">Nenhum comando executado ainda</div>'
     return
   }
   
@@ -249,18 +278,16 @@ function renderHistory() {
     
     const statusClass = item.success === 'cancelled' ? 'warning' : (item.success ? 'success' : 'error');
     const statusLabel = item.success === 'cancelled' ? '🟡 Cancelado' : (item.success ? '🟢 Sucesso' : '🔴 Erro');
+    const fallbackIcon = item.success === 'cancelled' ? 'ban' : (item.success ? 'check' : 'x');
 
     return `
       <div class="history-item" style="display: flex; align-items: center; gap: 12px;">
         <div class="history-item-icon" style="flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
-          ${(item.icon && (item.icon.includes('/') || item.icon.includes('.')))
-            ? `<img src="${item.icon}" style="width:18px;height:18px">` 
-            : `<i data-lucide="${resolveLegacyIconName(item.icon) || (item.success === 'cancelled' ? 'ban' : (item.success ? 'check' : 'x'))}" style="width:18px;height:18px"></i>`}
-          
+          ${renderSafeIconMarkup(item.icon, fallbackIcon)}
         </div>
         <div class="history-item-content" style="flex: 1;">
-          <div class="history-item-title">${item.title}</div>
-          <div class="history-item-time">${timeStr}</div>
+          <div class="history-item-title">${escapeHtml(item.title)}</div>
+          <div class="history-item-time">${escapeHtml(timeStr)}</div>
         </div>
         <div class="history-item-status ${statusClass}">
           ${statusLabel}
@@ -285,22 +312,28 @@ function renderFavorites() {
   
   favoritesList.innerHTML = favorites.map(fav => {
     const inferredSpecial = fav.special || (fav.cmd === 'ADD_STARTUP_ENTRY' ? 'add-startup-entry' : '');
-    const specialAttr = inferredSpecial ? ` data-special="${inferredSpecial.replace(/"/g, '&quot;')}"` : '';
+    const specialAttr = inferredSpecial ? ` data-special="${escapeHtml(inferredSpecial)}"` : '';
+    const safeCmd = escapeHtml(fav.cmd);
+    const safeTitle = escapeHtml(fav.title);
+    const safeDesc = escapeHtml(fav.desc);
     return `
-    <div class="tool-btn" data-cmd="${fav.cmd.replace(/"/g, '&quot;')}"${specialAttr} style="width: calc(50% - 6px); cursor: pointer; position: relative;">
-      <span class="btn-icon">
-        ${(fav.icon.includes('/') || fav.icon.includes('.'))
-          ? `<img src="${fav.icon}">` 
-          : `<i data-lucide="${fav.icon}"></i>`}
-      </span>
-      <span class="btn-text">
-        <span class="btn-title">${fav.title}</span>
-        <span class="btn-desc">${fav.desc}</span>
-      </span>
-      <button class="remove-favorite" data-cmd="${fav.cmd.replace(/"/g, '&quot;')}" title="Remover dos favoritos" style="position: absolute; top: 10px; right: 10px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); color: #fca5a5; border-radius: 4px; padding: 4px; cursor: pointer; transition: all 0.2s; z-index: 20; display: flex; align-items: center; justify-content: center;">
-        <i data-lucide="x" style="width:12px;height:12px"></i>
+    <article class="tool-btn" data-cmd="${safeCmd}"${specialAttr} style="width: calc(50% - 6px);">
+      <button type="button" class="tool-card-trigger">
+        <span class="btn-icon">${renderSafeIconMarkup(fav.icon, 'star')}</span>
+        <span class="btn-text">
+          <span class="btn-title">${safeTitle}</span>
+          <span class="btn-desc">${safeDesc}</span>
+        </span>
       </button>
-    </div>
+      <div class="tool-card-actions">
+        <div class="tool-card-utils">
+          <button type="button" class="remove-favorite" data-cmd="${safeCmd}" title="Remover dos favoritos" aria-label="Remover ${safeTitle} dos favoritos">
+            <i data-lucide="x" style="width:13px;height:13px"></i>
+          </button>
+        </div>
+        <span class="tool-card-run-hint" aria-hidden="true">Executar →</span>
+      </div>
+    </article>
   `;
   }).join('')
   
@@ -789,8 +822,8 @@ function showDetailsModal(title, output, formattedMsg, cmd = '', icon = '') {
 
       <div class="details-modal-footer">
         <div class="details-footer-tip">
-          <i data-lucide="keyboard" style="width:14px;height:14px;color:#818cf8"></i>
-          Pressione <b style="color:#cbd5e1">Esc</b> para fechar ou clique no ícone ao lado de um campo para copiar
+          <i data-lucide="keyboard" style="width:14px;height:14px;"></i>
+          Pressione <kbd class="tt-kbd">Esc</kbd> para fechar ou clique no ícone ao lado de um campo para copiar
         </div>
         <div style="display: flex; gap: 10px;">
           <button class="modal-btn secondary" id="modal-copy-details" style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 8px 16px;">
@@ -911,8 +944,8 @@ function showInstalledProgramsModal(programs) {
 
       <div class="details-modal-header" style="margin-bottom: 12px;">
         <div class="details-header-lead">
-          <div class="details-header-icon-box" style="background: linear-gradient(135deg, rgba(168, 85, 247, 0.22) 0%, rgba(99, 102, 241, 0.18) 100%); border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">
-            <i data-lucide="package" style="width:22px;height:22px"></i>
+          <div class="details-header-icon-box">
+            <i data-lucide="package" style="width:20px;height:20px"></i>
           </div>
           <div class="details-header-text">
             <div class="details-modal-title">
@@ -925,10 +958,10 @@ function showInstalledProgramsModal(programs) {
       </div>
       
       <!-- Toolbar com pesquisa e filtros modernos -->
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; background: rgba(0, 0, 0, 0.2); border: 1px solid rgba(255, 255, 255, 0.05); padding: 10px 14px; border-radius: 12px;">
+      <div class="tt-dlg-box" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; padding: 10px 14px; border-radius: 12px;">
         <div style="position: relative; flex: 1; min-width: 220px;">
           <i data-lucide="search" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: #94a3b8; pointer-events: none;"></i>
-          <input type="text" id="program-search" placeholder="Pesquisar programa ou desenvolvedor..." style="width: 100%; padding: 8px 12px 8px 36px; border-radius: 8px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(99, 102, 241, 0.25); color: #f8fafc; font-size: 13px; outline: none; transition: all 0.2s;" autocomplete="off">
+          <input type="text" id="program-search" class="tt-dlg-input" placeholder="Pesquisar programa ou desenvolvedor..." style="width: 100%; padding: 8px 12px 8px 36px; border-radius: 8px; font-size: 13px; outline: none;" autocomplete="off">
         </div>
         <div style="display: flex; gap: 8px;" class="filter-buttons">
           <button class="modal-btn primary filter-btn active" id="filter-newest" style="padding: 7px 14px; font-size: 12px; height: auto;">Mais Recentes</button>
@@ -1042,15 +1075,15 @@ function showInstalledProgramsModal(programs) {
       const disabledBtnStyle = 'opacity: 0.35; cursor: not-allowed; pointer-events: none;';
       
       return `
-        <div class="program-item" style="display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; background: rgba(255, 255, 255, 0.02); border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.06); gap: 16px; transition: background 0.2s ease;">
+        <div class="program-item tt-program-row" style="display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; border-radius: 9px; border-width: 1px; border-style: solid; gap: 16px;">
           <div style="flex: 1; min-width: 0;">
-            <div style="font-weight: 600; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px;" title="${escapeHtml(p.DisplayName)}">
+            <div class="tt-program-title" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px;" title="${escapeHtml(p.DisplayName)}">
               ${escapeHtml(p.DisplayName)}
             </div>
-            <div style="font-size: 11px; color: #94a3b8; margin-top: 3px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-              <span style="color: #cbd5e1; background: rgba(99, 102, 241, 0.12); padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(99, 102, 241, 0.2);">${dateText}</span>
-              ${versionText ? `<span style="color: #94a3b8;">${escapeHtml(versionText)}</span>` : ''}
-              ${pubText ? `<span style="color: #64748b;">${escapeHtml(pubText)}</span>` : ''}
+            <div class="tt-dlg-muted" style="font-size: 11px; margin-top: 3px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <span style="color: var(--dlg-body); background: rgba(99, 102, 241, 0.12); padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(99, 102, 241, 0.2);">${dateText}</span>
+              ${versionText ? `<span>${escapeHtml(versionText)}</span>` : ''}
+              ${pubText ? `<span>${escapeHtml(pubText)}</span>` : ''}
             </div>
           </div>
           
@@ -1166,7 +1199,8 @@ function getTheme() {
 function setTheme(theme) {
   localStorage.setItem(THEME_KEY, theme)
   document.body.setAttribute('data-theme', theme)
-  
+  window.api?.setTitleBarTheme?.(theme)
+
   const icon = document.querySelector('#theme-toggle i')
   if (icon) {
     icon.setAttribute('data-lucide', theme === 'dark' ? 'sun' : 'moon')
@@ -1289,9 +1323,11 @@ window.api.onSystemStats((data) => {
   ramEl.textContent = `${data.ram}%`
   if (diskEl) diskEl.textContent = (data.temp !== null && data.temp !== undefined) ? `${data.temp}°C` : '—'
   
-  // Atualiza barras com cores dinâmicas
-  cpuBar.style.width = `${data.cpu}%`
-  ramBar.style.width = `${data.ram}%`
+  // Atualiza barras via transform scaleX (compositor-only, zero reflow)
+  const cpuPct = Math.max(0, Math.min(100, Number(data.cpu || 0)))
+  const ramPct = Math.max(0, Math.min(100, Number(data.ram || 0)))
+  cpuBar.style.transform = `scaleX(${(cpuPct / 100).toFixed(3)})`
+  ramBar.style.transform = `scaleX(${(ramPct / 100).toFixed(3)})`
   
   // CPU
   cpuBar.className = 'stat-bar-fill'
@@ -1301,7 +1337,7 @@ window.api.onSystemStats((data) => {
 
   if (data.cpu >= 90) cpuEl.style.color = '#ef4444'
   else if (data.cpu >= 75) cpuEl.style.color = '#f59e0b'
-  else cpuEl.style.color = '#e0e0e0'
+  else cpuEl.style.color = ''
   
   // RAM
   ramBar.className = 'stat-bar-fill'
@@ -1311,12 +1347,12 @@ window.api.onSystemStats((data) => {
 
   if (data.ram >= 90) ramEl.style.color = '#ef4444'
   else if (data.ram >= 75) ramEl.style.color = '#f59e0b'
-  else ramEl.style.color = '#e0e0e0'
+  else ramEl.style.color = ''
 
   if (diskEl && data.temp !== null && data.temp !== undefined) {
     if (data.temp >= 80) diskEl.style.color = '#ef4444'
     else if (data.temp >= 68) diskEl.style.color = '#f59e0b'
-    else diskEl.style.color = '#e0e0e0'
+    else diskEl.style.color = ''
   }
 })
 
@@ -1971,42 +2007,169 @@ function getSteps(cmd) {
 
 // â”€â”€ Toast â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-function toast(type, title, msg) {
+function stopToastTimer(el) {
+  const st = el && el._ttToastTimer;
+  if (!st) return;
+  if (st.timeoutId) {
+    clearTimeout(st.timeoutId);
+    st.timeoutId = null;
+  }
+}
+
+function pauseToastTimer(el) {
+  const st = el && el._ttToastTimer;
+  if (!st || st.isPaused || st.durationMs <= 0) return;
+  stopToastTimer(el);
+  const elapsed = st.startedAt ? (Date.now() - st.startedAt) : 0;
+  st.remainingMs = Math.max(600, st.remainingMs - elapsed);
+  st.isPaused = true;
+  el.classList.add('is-paused');
+}
+
+function resumeToastTimer(el) {
+  const st = el && el._ttToastTimer;
+  if (!st || st.durationMs <= 0 || st.isHovered || st.isFocused) return;
+  if (!el.isConnected || el.classList.contains('hide')) return;
+  st.isPaused = false;
+  el.classList.remove('is-paused');
+  st.startedAt = Date.now();
+  stopToastTimer(el);
+  st.timeoutId = setTimeout(() => dismiss(el), st.remainingMs);
+}
+
+function bindToastInteractionPause(el) {
+  if (!el || el._ttPauseBound) return;
+  el._ttPauseBound = true;
+  el.addEventListener('mouseenter', () => {
+    const st = el._ttToastTimer;
+    if (!st) return;
+    st.isHovered = true;
+    pauseToastTimer(el);
+  });
+  el.addEventListener('mouseleave', () => {
+    const st = el._ttToastTimer;
+    if (!st) return;
+    st.isHovered = false;
+    resumeToastTimer(el);
+  });
+  el.addEventListener('focusin', () => {
+    const st = el._ttToastTimer;
+    if (!st) return;
+    st.isFocused = true;
+    pauseToastTimer(el);
+  });
+  el.addEventListener('focusout', (e) => {
+    const st = el._ttToastTimer;
+    if (!st) return;
+    if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+    st.isFocused = false;
+    resumeToastTimer(el);
+  });
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      dismiss(el);
+    }
+  });
+}
+
+function scheduleToastAutoClose(el, durationMs) {
+  stopToastTimer(el);
+  const prev = el._ttToastTimer;
+  el._ttToastTimer = {
+    durationMs: durationMs > 0 ? durationMs : 0,
+    remainingMs: durationMs > 0 ? durationMs : 0,
+    startedAt: Date.now(),
+    timeoutId: null,
+    isPaused: false,
+    isHovered: Boolean(prev && prev.isHovered),
+    isFocused: Boolean(prev && prev.isFocused)
+  };
+  bindToastInteractionPause(el);
+  const st = el._ttToastTimer;
+  if (st.durationMs <= 0) {
+    el.classList.remove('is-paused');
+    return;
+  }
+  if (st.isHovered || st.isFocused) {
+    st.isPaused = true;
+    el.classList.add('is-paused');
+    return;
+  }
+  el.classList.remove('is-paused');
+  st.timeoutId = setTimeout(() => dismiss(el), st.remainingMs);
+}
+
+function enforceToastStackCap(maxVisible = 4) {
+  if (!container) return;
+  const active = Array.from(container.querySelectorAll('.toast:not(.hide)'));
+  let excess = active.length - (maxVisible - 1);
+  if (excess <= 0) return;
+  for (const item of active) {
+    if (excess <= 0) break;
+    if (item.classList.contains('loading')) continue;
+    dismiss(item);
+    excess -= 1;
+  }
+}
+
+function toast(type, title, msg, options = {}) {
   const validTypes = ['success', 'error', 'warning', 'info', 'loading'];
   const safeType = validTypes.includes(type) ? type : 'info';
+  const opts = (options && typeof options === 'object') ? options : {};
+
+  if (opts.id) {
+    const existing = container.querySelector(`[data-toast-id="${CSS.escape(String(opts.id))}"]`);
+    if (existing) {
+      stopToastTimer(existing);
+      existing.remove();
+    }
+  }
+
+  enforceToastStackCap(4);
+
   const el = document.createElement('div')
   el.className = `toast ${safeType}`
+  if (opts.id) el.setAttribute('data-toast-id', String(opts.id));
+
+  const hasClickHandler = typeof opts.onClick === 'function';
+  const hasActionBtn = Boolean(opts.actionLabel && typeof opts.onAction === 'function') || Boolean(opts.actionLabel && hasClickHandler);
+  if (hasClickHandler) {
+    el.classList.add('toast-clickable');
+    el.tabIndex = 0;
+    el.setAttribute('role', 'button');
+  } else {
+    el.setAttribute('role', (safeType === 'error' || safeType === 'warning') ? 'alert' : 'status');
+  }
+
+  const durationMs = safeType === 'loading'
+    ? 0
+    : (typeof opts.duration === 'number' && opts.duration >= 0 ? opts.duration : AUTO_CLOSE);
 
   const iconContent = safeType === 'loading'
     ? '<span class="spinner"></span>'
     : (SVG[safeType] || SVG.info || SVG.success || '');
 
-  // Adiciona a definição da animação e a classe CSS diretamente no HTML do toast
+  const actionHtml = hasActionBtn
+    ? `<div class="toast-action-row"><button type="button" class="toast-action-btn">${escapeHtml(opts.actionLabel)}</button></div>`
+    : '';
+
   el.innerHTML = `
-    <style>
-      @keyframes pulse-cancel {
-        70% { transform: scale(1.02); box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
-        100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
-      }
-      .toast-cancel-btn:hover {
-        background: rgba(239, 68, 68, 0.35) !important;
-        color: #ffffff !important;
-        border-color: rgba(239, 68, 68, 0.8) !important;
-        box-shadow: 0 0 15px rgba(239, 68, 68, 0.5) !important;
-      }
-    </style>
     <div class="toast-icon">${iconContent}</div>
     <div class="toast-body">
-      <div class="toast-title">${title || ''}</div>
+      <div class="toast-title">${escapeHtml(title || '')}</div>
       <div class="toast-msg">${formatNotificationMessage(msg)}</div>
+      ${actionHtml}
     </div>
     ${safeType === 'loading'
-      ? `<button class="toast-cancel-btn cancel-btn-premium" title="Cancelar comando" style="background: rgba(239, 68, 68, 0.15); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 6px; padding: 5px 10px; font-size: 10px; font-weight: 800; cursor: pointer; margin-left: 10px; white-space: nowrap; animation: pulse-cancel 2s infinite; text-shadow: 0 0 5px rgba(239, 68, 68, 0.3); transition: all 0.2s; backdrop-filter: blur(4px);">CANCELAR</button>`
-      : `<button class="toast-close" title="Fechar"><i data-lucide="x" style="width:14px;height:14px"></i></button>`}
-    <div class="toast-bar" ${safeType !== 'loading' ? `style="animation-duration:${AUTO_CLOSE}ms"` : ''}></div>
+      ? `<button type="button" class="toast-cancel-btn cancel-btn-premium" title="Cancelar comando">Cancelar</button>`
+      : `<button type="button" class="toast-close" title="Fechar" aria-label="Fechar notificação"><i data-lucide="x" style="width:14px;height:14px"></i></button>`}
+    ${durationMs > 0 ? `<div class="toast-bar" style="animation-duration:${durationMs}ms"></div>` : ''}
   `
-  const btn = el.querySelector('.toast-cancel-btn, .toast-close')
-  btn.addEventListener('click', () => {
+
+  const closeBtn = el.querySelector('.toast-cancel-btn, .toast-close')
+  closeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
     if (el.classList.contains('loading')) {
       window.api.cancelCommand();
       isCommandRunning = false;
@@ -2014,13 +2177,36 @@ function toast(type, title, msg) {
     }
     dismiss(el);
   })
+
+  if (hasActionBtn) {
+    const actBtn = el.querySelector('.toast-action-btn');
+    actBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const fn = typeof opts.onAction === 'function' ? opts.onAction : opts.onClick;
+      if (typeof fn === 'function') fn(el);
+    });
+  }
+
+  if (hasClickHandler) {
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('.toast-close, .toast-cancel-btn, .toast-action-btn')) return;
+      opts.onClick(el);
+    });
+    el.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('.toast-close, .toast-cancel-btn, .toast-action-btn')) {
+        e.preventDefault();
+        opts.onClick(el);
+      }
+    });
+  }
+
   container.appendChild(el)
-  createLucideIcons()
-  if (safeType !== 'loading') setTimeout(() => dismiss(el), AUTO_CLOSE)
+  createLucideIcons(el)
+  scheduleToastAutoClose(el, durationMs)
   return el
 }
 
-window.toast = function (arg1, arg2, arg3) {
+window.toast = function (arg1, arg2, arg3, arg4) {
   const validTypes = ['success', 'error', 'warning', 'info', 'loading'];
   const defaultTitles = {
     success: 'Operação Concluída',
@@ -2089,12 +2275,15 @@ window.toast = function (arg1, arg2, arg3) {
     }
   }
 
-  return toast(resolvedType, resolvedTitle, resolvedMsg);
+  const passedOpts = (arg4 && typeof arg4 === 'object') ? arg4 : undefined;
+  return toast(resolvedType, resolvedTitle, resolvedMsg, passedOpts);
 };
 
 function dismiss(el) {
+  if (!el || el.classList.contains('hide')) return;
+  stopToastTimer(el);
   el.classList.add('hide')
-  setTimeout(() => el.remove(), 400)
+  setTimeout(() => el.remove(), 240)
 }
 
 function updateToast(el, type, title, html) {
@@ -2102,41 +2291,57 @@ function updateToast(el, type, title, html) {
 
   const validTypes = ['success', 'error', 'warning', 'info', 'loading'];
   const safeType = validTypes.includes(type) ? type : 'info';
-  el.className = `toast ${safeType}`
-  
-  // Se parou de carregar, remove o botão "CANCELAR" e coloca o "X" para fechar
+  const isClickable = el.classList.contains('toast-clickable');
+  el.className = `toast ${safeType}${isClickable ? ' toast-clickable' : ''}`;
+  if (!isClickable) {
+    el.setAttribute('role', (safeType === 'error' || safeType === 'warning') ? 'alert' : 'status');
+  }
+
+  // Se parou de carregar, remove o botão "Cancelar" e coloca o "X" para fechar
   const cancelBtn = el.querySelector('.toast-cancel-btn')
   if (cancelBtn && safeType !== 'loading') {
     const closeBtn = document.createElement('button')
+    closeBtn.type = 'button'
     closeBtn.className = 'toast-close'
     closeBtn.title = 'Fechar'
+    closeBtn.setAttribute('aria-label', 'Fechar notificação')
     closeBtn.innerHTML = '<i data-lucide="x" style="width:14px;height:14px"></i>'
-    closeBtn.addEventListener('click', () => dismiss(el))
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      dismiss(el);
+    })
     cancelBtn.replaceWith(closeBtn)
-    createLucideIcons(); // Garante que o novo ícone Lucide seja renderizado
   } else {
     const closeBtn = el.querySelector('.toast-close');
     if (closeBtn) closeBtn.title = 'Fechar';
   }
 
   // Detecta se precisa expandir (mais de 4 linhas ou mais de 200 caracteres)
-  const lineCount = (html.match(/<br>/gi) || []).length + 1
-  const charCount = html.replace(/<[^>]*>/g, '').length
+  const safeHtml = String(html || '');
+  const lineCount = (safeHtml.match(/<br>/gi) || []).length + 1
+  const charCount = safeHtml.replace(/<[^>]*>/g, '').length
   if (lineCount > 4 || charCount > 200) {
     el.classList.add('expanded')
   }
-  
+
   el.querySelector('.toast-icon').innerHTML = safeType === 'loading'
     ? '<span class="spinner"></span>'
     : (SVG[safeType] || SVG.info || SVG.success || '');
   el.querySelector('.toast-title').textContent = title
-  el.querySelector('.toast-msg').innerHTML = formatNotificationMessage(html)
-  createLucideIcons()
-  const bar = el.querySelector('.toast-bar')
-  bar.style.animation = 'none'
-  bar.offsetHeight
-  bar.style.animation = `shrink ${AUTO_CLOSE}ms linear forwards`
-  setTimeout(() => dismiss(el), AUTO_CLOSE)
+  el.querySelector('.toast-msg').innerHTML = formatNotificationMessage(safeHtml)
+  createLucideIcons(el)
+  let bar = el.querySelector('.toast-bar')
+  if (!bar && safeType !== 'loading') {
+    bar = document.createElement('div');
+    bar.className = 'toast-bar';
+    el.appendChild(bar);
+  }
+  if (bar && safeType !== 'loading') {
+    bar.style.animation = 'none'
+    bar.offsetHeight
+    bar.style.animation = `shrink ${AUTO_CLOSE}ms linear forwards`
+  }
+  scheduleToastAutoClose(el, safeType === 'loading' ? 0 : AUTO_CLOSE)
 }
 
 // â”€â”€ Tabs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -2156,19 +2361,6 @@ function createServiceProgressWindow(title, initialMessage, cmd = '') {
   el.className = 'service-progress-window expanded running'
   el.dataset.cmd = String(cmd || '').trim().toLowerCase()
   el.innerHTML = `
-    <style>
-      @keyframes pulse-cancel {
-        0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); }
-        70% { transform: scale(1.02); box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
-        100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
-      }
-      .cancel-btn-premium:hover {
-        background: rgba(239, 68, 68, 0.35) !important;
-        color: #ffffff !important;
-        border-color: rgba(239, 68, 68, 0.8) !important;
-        box-shadow: 0 0 15px rgba(239, 68, 68, 0.5) !important;
-      }
-    </style>
     <div class="service-progress-main">
       <div class="service-progress-icon"><span class="spinner"></span></div>
       <div class="service-progress-body">
@@ -2179,19 +2371,19 @@ function createServiceProgressWindow(title, initialMessage, cmd = '') {
           <div class="service-progress-percent">0%</div>
         </div>
         <div class="service-progress-track" aria-hidden="true">
-          <div class="service-progress-fill" style="width: 0%"></div>
+          <div class="service-progress-fill"></div>
         </div>
         <div class="service-progress-log">${escapeHtml(initialMessage || 'Aguardando retorno do Windows...')}</div>
         <label class="service-progress-sound">
           <input type="checkbox">
           <span>Avisar com som ao terminar</span>
         </label>
-        <div class="service-progress-footer" style="border-top: 1px solid rgba(255,255,255,0.06); margin-top: 15px; padding-top: 12px;">
-          <button class="service-progress-close cancel-btn-premium" title="Cancelar comando" style="background: rgba(239, 68, 68, 0.12); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 8px; padding: 10px; font-size: 11px; font-weight: 800; cursor: pointer; animation: pulse-cancel 2s infinite; text-shadow: 0 0 5px rgba(239, 68, 68, 0.3); transition: all 0.2s; backdrop-filter: blur(4px); width: 100%; display: block; text-align: center; letter-spacing: 1px;">CANCELAR</button>
+        <div class="service-progress-footer">
+          <button type="button" class="service-progress-close service-progress-cancel-btn cancel-btn-premium" title="Cancelar comando">Cancelar</button>
         </div>
       </div>
       <div class="service-progress-actions">
-        <button class="service-progress-toggle" title="Ocultar"><i data-lucide="minimize-2"></i></button>
+        <button type="button" class="service-progress-toggle" title="Ocultar" aria-label="Ocultar janela de progresso"><i data-lucide="minimize-2"></i></button>
       </div>
     </div>
   `
@@ -2229,7 +2421,7 @@ function createServiceProgressWindow(title, initialMessage, cmd = '') {
   const setPercent = value => {
     if (!Number.isFinite(value)) return
     currentPercent = Math.max(currentPercent, Math.max(0, Math.min(100, Math.round(value))))
-    fill.style.width = `${currentPercent}%`
+    fill.style.transform = `scaleX(${(currentPercent / 100).toFixed(3)})`
     percent.textContent = `${currentPercent}%`
   }
 
@@ -2272,10 +2464,8 @@ function createServiceProgressWindow(title, initialMessage, cmd = '') {
     if (!finished) { // Se o comando ainda estiver rodando e o usuário clicar em fechar, cancelar.
       cancelling = true
       close.disabled = true;
-      close.style.opacity = '0.6';
-      close.style.cursor = 'wait';
-      close.textContent = 'CANCELANDO...';
-      fill.style.background = 'linear-gradient(90deg, #f59e0b, #d97706)';
+      close.textContent = 'Cancelando...';
+      fill.classList.add('is-cancelling');
       window.api.cancelCommand(); // Envia o sinal de cancelamento para o processo principal
       isCommandRunning = false;
       updateGlobalCancelButtonState();
@@ -2285,10 +2475,32 @@ function createServiceProgressWindow(title, initialMessage, cmd = '') {
     setTimeout(() => {
       restoreExistingRepairDock()
       el.remove()
-    }, 250)
+    }, 220)
   })
 
-  createLucideIcons()
+  createLucideIcons(el)
+
+  let isProgressHovered = false
+  const scheduleProgressDismiss = () => {
+    clearTimeout(dismissTimer)
+    if (!finished || isProgressHovered) return
+    dismissTimer = setTimeout(() => {
+      el.classList.add('hide')
+      setTimeout(() => {
+        restoreExistingRepairDock()
+        el.remove()
+      }, 220)
+    }, AUTO_CLOSE + 4000)
+  }
+
+  el.addEventListener('mouseenter', () => {
+    isProgressHovered = true
+    clearTimeout(dismissTimer)
+  })
+  el.addEventListener('mouseleave', () => {
+    isProgressHovered = false
+    if (finished) scheduleProgressDismiss()
+  })
 
   return {
     element: el,
@@ -2306,53 +2518,79 @@ function createServiceProgressWindow(title, initialMessage, cmd = '') {
       el.classList.toggle('error', !success)
       icon.innerHTML = success ? SVG.success : SVG.error
       setPercent(success ? 100 : currentPercent)
+      fill.classList.remove('is-cancelling');
       fill.style.background = '';
-      // Finaliza o estado do botÃ£o e remove classes de animaÃ§Ã£o/hover de cancelamento
       close.disabled = false;
       close.classList.remove('cancel-btn-premium');
-      close.style.animation = "none";
-      close.style.background = success ? "rgba(34, 197, 94, 0.2)" : "rgba(239, 68, 68, 0.2)";
-      close.style.borderColor = success ? "rgba(34, 197, 94, 0.5)" : "rgba(239, 68, 68, 0.5)";
-      close.style.color = "#ffffff";
-      close.style.boxShadow = "none";
-      close.style.opacity = "1";
-      close.style.cursor = "pointer";
-      close.textContent = 'FECHAR';
+      close.classList.add(success ? 'is-done-ok' : 'is-done-err');
+      close.textContent = 'Fechar';
       close.title = 'Fechar';
-      setMessage(message || (success ? 'Operacao concluida com sucesso.' : 'A operacao nao foi concluida.'))
+      setMessage(message || (success ? 'Operação concluída com sucesso.' : 'A operação não foi concluída.'))
       playDoneSound(success)
-      close.title = 'Fechar'
-      createLucideIcons()
-      dismissTimer = setTimeout(() => {
-        el.classList.add('hide')
-        setTimeout(() => {
-          restoreExistingRepairDock()
-          el.remove()
-        }, 250)
-      }, AUTO_CLOSE + 4000)
+      createLucideIcons(el)
+      scheduleProgressDismiss()
     }
   }
 }
 
-document.querySelectorAll('.tab-btn').forEach(btn => {
+function activateAppTab(tabKey, options = {}) {
+  const btn = document.querySelector(`.tab-btn[data-tab="${tabKey}"]`);
+  if (!btn) return;
+
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    const active = b === btn;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', active ? 'true' : 'false');
+    b.setAttribute('tabindex', active ? '0' : '-1');
+  });
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+
+  const tabId = `tab-${tabKey}`;
+  const targetTab = document.getElementById(tabId);
+  if (targetTab) {
+    targetTab.classList.add('active');
+    hydrateTabIcons(targetTab);
+  }
+
+  if (tabKey === 'historico') renderHistory();
+  if (tabKey === 'favoritos') renderFavorites();
+  if (tabKey === 'programas') initProgramsBatchController({ toast, addToHistory });
+  if (tabKey === 'ia-diagnostico') ensureAiDiagnosticsTabInitialized();
+  if (tabKey === 'impressao' && options.openMaintenanceModal) {
+    openPrinterMaintenanceWindow(Boolean(options.focusPrinter));
+  }
+}
+
+const sidebarTabButtons = Array.from(document.querySelectorAll('.tab-btn'));
+sidebarTabButtons.forEach((btn, idx) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'))
-    document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'))
-    btn.classList.add('active')
-    const tabId = `tab-${btn.dataset.tab}`
-    const targetTab = document.getElementById(tabId)
-    if (targetTab) {
-      targetTab.classList.add('active')
-      hydrateTabIcons(targetTab)
+    activateAppTab(btn.dataset.tab);
+  });
+  btn.addEventListener('keydown', (ev) => {
+    let nextIdx = -1;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowRight') nextIdx = (idx + 1) % sidebarTabButtons.length;
+    else if (ev.key === 'ArrowUp' || ev.key === 'ArrowLeft') nextIdx = (idx - 1 + sidebarTabButtons.length) % sidebarTabButtons.length;
+    else if (ev.key === 'Home') nextIdx = 0;
+    else if (ev.key === 'End') nextIdx = sidebarTabButtons.length - 1;
+    if (nextIdx >= 0) {
+      ev.preventDefault();
+      const targetBtn = sidebarTabButtons[nextIdx];
+      targetBtn.focus();
+      activateAppTab(targetBtn.dataset.tab);
     }
-    
-    // Renderizar histórico/favoritos/IA/programas ao abrir
-    if (btn.dataset.tab === 'historico') renderHistory()
-    if (btn.dataset.tab === 'favoritos') renderFavorites()
-    if (btn.dataset.tab === 'programas') initProgramsBatchController({ toast, addToHistory })
-    if (btn.dataset.tab === 'ia-diagnostico') ensureAiDiagnosticsTabInitialized()
-  })
-})
+  });
+});
+
+if (window.api && window.api.printerMaintenance && typeof window.api.printerMaintenance.onNavigateTab === 'function') {
+  window.api.printerMaintenance.onNavigateTab((tabName) => {
+    if (tabName) {
+      activateAppTab(tabName, {
+        openMaintenanceModal: tabName === 'impressao',
+        focusPrinter: tabName === 'impressao'
+      });
+    }
+  });
+}
 
 // â”€â”€ BotÃµes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -2368,8 +2606,8 @@ function transitionModalToExecution(overlay, title, initialStatus) {
   modal.innerHTML = `
     <div class="details-modal-header" style="margin-bottom: 14px;">
       <div class="details-header-lead">
-        <div class="details-header-icon-box" id="exec-icon-box" style="background: linear-gradient(135deg, rgba(99, 102, 241, 0.22) 0%, rgba(56, 189, 248, 0.18) 100%); border-color: rgba(99, 102, 241, 0.4); color: #818cf8;">
-          <i data-lucide="loader-2" class="spinner" style="width:22px;height:22px"></i>
+        <div class="details-header-icon-box" id="exec-icon-box">
+          <i data-lucide="loader-2" class="spinner" style="width:20px;height:20px"></i>
         </div>
         <div class="details-header-text">
           <div class="details-modal-title">
@@ -2381,7 +2619,7 @@ function transitionModalToExecution(overlay, title, initialStatus) {
       </div>
     </div>
 
-    <div id="modal-log-area" style="background: rgba(0, 0, 0, 0.35); padding: 14px 16px; border-radius: 10px; color: #cbd5e1; font-family: 'Consolas', 'Cascadia Code', monospace; font-size: 12px; max-height: 220px; overflow-y: auto; border: 1px solid rgba(99, 102, 241, 0.25); margin: 6px 0 16px; white-space: pre-wrap; display: none; line-height: 1.6; box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.5);"></div>
+    <div id="modal-log-area" class="tt-dlg-box" style="padding: 14px 16px; font-family: 'Consolas', 'Cascadia Code', monospace; font-size: 12px; max-height: 220px; overflow-y: auto; margin: 6px 0 16px; white-space: pre-wrap; display: none; line-height: 1.6;"></div>
 
     <div class="details-modal-footer" style="padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.06); display: flex; align-items: center; justify-content: flex-end;">
       <button class="modal-btn primary" id="modal-close-btn" disabled style="padding: 8px 22px; font-size: 12.5px;">Aguarde...</button>
@@ -2397,13 +2635,14 @@ function transitionModalToExecution(overlay, title, initialStatus) {
 
   return {
     setStatus: (msg, success) => {
-      statusEl.innerHTML = msg;
-      statusEl.style.color = success ? '#86efac' : '#fca5a5';
+      statusEl.textContent = String(msg || '');
+      statusEl.classList.remove('is-ok', 'is-err');
+      statusEl.classList.add('tt-exec-status', success ? 'is-ok' : 'is-err');
       if (statusPill) {
         statusPill.textContent = success ? 'Concluído' : 'Falha';
-        statusPill.style.color = success ? '#86efac' : '#fca5a5';
-        statusPill.style.background = success ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)';
-        statusPill.style.borderColor = success ? 'rgba(16, 185, 129, 0.35)' : 'rgba(239, 68, 68, 0.35)';
+        statusPill.style.color = success ? 'var(--dlg-ok-fg)' : 'var(--dlg-danger-fg)';
+        statusPill.style.background = success ? 'rgba(16, 185, 129, 0.15)' : 'var(--dlg-danger-bg)';
+        statusPill.style.borderColor = success ? 'rgba(16, 185, 129, 0.35)' : 'var(--dlg-danger-border)';
       }
       if (iconBox) {
         iconBox.innerHTML = `<i data-lucide="${success ? 'check-circle-2' : 'alert-triangle'}" style="width:22px;height:22px;color:${success ? '#34d399' : '#f87171'}"></i>`;
@@ -2445,8 +2684,8 @@ function showInputModal(title, description, placeholder, callback, inputType = '
 
       <div class="details-modal-header" style="margin-bottom: 14px;">
         <div class="details-header-lead">
-          <div class="details-header-icon-box" style="background: linear-gradient(135deg, rgba(99, 102, 241, 0.22) 0%, rgba(56, 189, 248, 0.18) 100%); border-color: rgba(99, 102, 241, 0.4); color: #818cf8;">
-            <i data-lucide="${iconName}" style="width:22px;height:22px"></i>
+          <div class="details-header-icon-box">
+            <i data-lucide="${iconName}" style="width:20px;height:20px"></i>
           </div>
           <div class="details-header-text">
             <div class="details-modal-title">
@@ -2462,7 +2701,7 @@ function showInputModal(title, description, placeholder, callback, inputType = '
         <input type="${inputType}" class="modal-input modal-input-field" placeholder="${escapeHtml(placeholder)}" autocomplete="off" style="margin-bottom: 0;">
       </div>
 
-      <div class="details-modal-footer" style="margin-top: 4px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.06); display: flex; align-items: center; justify-content: flex-end; gap: 10px;">
+      <div class="details-modal-footer" style="margin-top: 4px; padding-top: 14px; display: flex; align-items: center; justify-content: flex-end; gap: 10px;">
         <button class="modal-btn secondary btn-cancel" style="padding: 8px 18px; font-size: 12.5px;">Cancelar</button>
         <button class="modal-btn primary btn-confirm" style="padding: 8px 22px; font-size: 12.5px;">Confirmar</button>
       </div>
@@ -2470,7 +2709,7 @@ function showInputModal(title, description, placeholder, callback, inputType = '
   `;
   
   document.body.appendChild(overlay);
-  createLucideIcons();
+  createLucideIcons(overlay);
   
   const input = overlay.querySelector('.modal-input-field');
   const confirmBtn = overlay.querySelector('.btn-confirm');
@@ -2478,6 +2717,7 @@ function showInputModal(title, description, placeholder, callback, inputType = '
   const xClose = overlay.querySelector('#input-modal-x-close');
   
   input.focus();
+  input.addEventListener('input', () => input.classList.remove('is-invalid'));
   
   const close = () => {
     overlay.remove();
@@ -2495,7 +2735,7 @@ function showInputModal(title, description, placeholder, callback, inputType = '
       document.removeEventListener('keydown', onKeyDown);
       callback(value, overlay);
     } else {
-      input.style.borderColor = 'rgba(239, 68, 68, 0.6)';
+      input.classList.add('is-invalid');
       input.focus();
     }
   });
@@ -2739,8 +2979,8 @@ function showChoiceModal(title, description, options, callback, oldOverlay = nul
 
       <div class="details-modal-header" style="margin-bottom: 14px;">
         <div class="details-header-lead">
-          <div class="details-header-icon-box" style="background: linear-gradient(135deg, rgba(99, 102, 241, 0.22) 0%, rgba(168, 85, 247, 0.18) 100%); border-color: rgba(99, 102, 241, 0.4); color: #a5b4fc;">
-            <i data-lucide="${iconName}" style="width:22px;height:22px"></i>
+          <div class="details-header-icon-box">
+            <i data-lucide="${iconName}" style="width:20px;height:20px"></i>
           </div>
           <div class="details-header-text">
             <div class="details-modal-title">
@@ -2752,23 +2992,24 @@ function showChoiceModal(title, description, options, callback, oldOverlay = nul
         </div>
       </div>
 
-      <div class="choice-options-grid" style="display: flex; flex-direction: column; gap: 9px; margin: 8px 0 16px; max-height: 50vh; overflow-y: auto;">
+      <div class="choice-options-grid" style="display: flex; flex-direction: column; gap: 8px; margin: 8px 0 16px; max-height: 50vh; overflow-y: auto;">
         ${options.map((opt, idx) => `
-          <button type="button" class="choice-btn ${opt.primary ? 'modal-btn primary' : 'modal-btn secondary'}" data-index="${idx}" style="padding: 12px 18px; border-radius: 10px; font-size: 13.5px; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; transition: all 0.2s ease;">
+          <button type="button" class="choice-btn ${opt.primary ? 'modal-btn primary' : 'modal-btn secondary'}" data-index="${idx}" style="padding: 11px 16px; border-radius: 9px; font-size: 13px; display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; text-align: left;">
             <span>${escapeHtml(opt.label)}</span>
-            <i data-lucide="${opt.primary ? 'chevron-right' : 'x'}" style="width: 15px; height: 15px; opacity: 0.7;"></i>
           </button>
         `).join('')}
       </div>
 
-      <div class="details-modal-footer" style="padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.06); display: flex; align-items: center; justify-content: space-between;">
-        <span style="font-size: 11.5px; color: #94a3b8;">Escolha uma das opções acima para continuar</span>
+      <div class="details-modal-footer" style="padding-top: 12px; display: flex; align-items: center; justify-content: space-between;">
+        <span class="tt-dlg-muted" style="font-size: 11.5px;">Selecione uma opção para continuar</span>
         <button class="modal-btn secondary" id="choice-cancel-btn" style="padding: 6px 16px; font-size: 12px;">Cancelar</button>
       </div>
     </div>
   `;
   document.body.appendChild(overlay);
-  createLucideIcons();
+  createLucideIcons(overlay);
+  const firstChoiceFocus = overlay.querySelector('.choice-btn.primary, .choice-btn, #choice-cancel-btn');
+  if (firstChoiceFocus) firstChoiceFocus.focus();
 
   const close = () => {
     overlay.remove();
@@ -2809,21 +3050,21 @@ function showDeleteUserModal(users, currentUser, callback) {
 
       <div class="details-modal-header" style="margin-bottom: 12px;">
         <div class="details-header-lead">
-          <div class="details-header-icon-box" style="background: linear-gradient(135deg, rgba(239, 68, 68, 0.22) 0%, rgba(185, 28, 28, 0.18) 100%); border-color: rgba(239, 68, 68, 0.4); color: #f87171;">
-            <i data-lucide="user-x" style="width:22px;height:22px"></i>
+          <div class="details-header-icon-box is-danger">
+            <i data-lucide="user-x" style="width:20px;height:20px"></i>
           </div>
           <div class="details-header-text">
             <div class="details-modal-title">
               <span>Excluir Usuário Local</span>
-              <span class="details-count-pill" style="color: #fca5a5; background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.3);">Ação Crítica</span>
+              <span class="details-count-pill is-danger">Ação Crítica</span>
             </div>
             <div class="details-modal-desc">Selecione uma conta local ativa para remover permanentemente do sistema:</div>
           </div>
         </div>
       </div>
 
-      <div style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #fecaca; border-radius: 10px; padding: 12px 14px; font-size: 12px; line-height: 1.6; margin-bottom: 14px; display: flex; gap: 10px; align-items: flex-start;">
-        <i data-lucide="alert-octagon" style="width: 18px; height: 18px; color: #ef4444; flex-shrink: 0; margin-top: 2px;"></i>
+      <div class="tt-dlg-danger-panel" style="margin-bottom: 14px; display: flex; gap: 10px; align-items: flex-start;">
+        <i data-lucide="alert-octagon" style="width: 18px; height: 18px; flex-shrink: 0; margin-top: 2px;"></i>
         <div>
           <b>Atenção:</b> Esta ação remove o perfil e pode revogar o acesso a arquivos locais associados. Contas padrão do Windows e o usuário em uso (<b>${escapeHtml(currentUser || 'atual')}</b>) estão protegidos.
         </div>
@@ -2831,25 +3072,25 @@ function showDeleteUserModal(users, currentUser, callback) {
 
       <div id="delete-user-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow-y: auto; margin-bottom: 14px; scrollbar-gutter: stable;">
         ${users.map((user, idx) => `
-          <label class="delete-user-option" style="display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; background: rgba(0,0,0,0.25); cursor: pointer; transition: all 0.2s ease;">
+          <label class="delete-user-option tt-del-user-row" style="display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-width: 1px; border-style: solid; border-radius: 10px; cursor: pointer;">
             <input type="radio" name="delete-user" value="${escapeHtml(user.name)}" ${idx === 0 ? 'checked' : ''} style="margin-top: 3px; accent-color: #ef4444;">
             <span style="display: flex; flex-direction: column; gap: 3px;">
-              <span style="color: #f8fafc; font-weight: 600; font-size: 13.5px;">${escapeHtml(user.name)}</span>
-              ${user.fullName ? `<span style="color: #94a3b8; font-size: 12px;">${escapeHtml(user.fullName)}</span>` : ''}
-              ${user.description ? `<span style="color: #64748b; font-size: 11px; line-height: 1.4;">${escapeHtml(user.description)}</span>` : ''}
+              <span class="tt-del-user-name" style="font-size: 13.5px;">${escapeHtml(user.name)}</span>
+              ${user.fullName ? `<span class="tt-dlg-muted" style="font-size: 12px;">${escapeHtml(user.fullName)}</span>` : ''}
+              ${user.description ? `<span class="tt-dlg-muted" style="font-size: 11px; line-height: 1.4;">${escapeHtml(user.description)}</span>` : ''}
             </span>
           </label>
         `).join('')}
       </div>
 
-      <label style="display: flex; gap: 10px; align-items: center; color: #cbd5e1; font-size: 12px; line-height: 1.5; margin-bottom: 16px; cursor: pointer; padding: 8px 12px; background: rgba(0,0,0,0.18); border-radius: 8px; border: 1px solid rgba(255,255,255,0.05);">
+      <label class="tt-dlg-box" style="display: flex; gap: 10px; align-items: center; font-size: 12px; line-height: 1.5; margin-bottom: 16px; cursor: pointer; padding: 8px 12px;">
         <input type="checkbox" id="delete-user-aware" style="accent-color: #ef4444; width: 15px; height: 15px;">
         <span>Estou ciente de que esta ação é permanente e irreversível.</span>
       </label>
 
-      <div class="details-modal-footer" style="padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.06); display: flex; align-items: center; justify-content: flex-end; gap: 10px;">
+      <div class="details-modal-footer" style="padding-top: 12px; display: flex; align-items: center; justify-content: flex-end; gap: 10px;">
         <button class="modal-btn secondary" id="delete-user-cancel" style="padding: 8px 18px; font-size: 12.5px;">Cancelar</button>
-        <button class="modal-btn primary" id="delete-user-confirm" disabled style="background: linear-gradient(135deg, #dc2626, #991b1b); opacity: 0.55; padding: 8px 22px; font-size: 12.5px; display: flex; align-items: center; gap: 6px;">
+        <button class="modal-btn primary tt-btn-solid-danger" id="delete-user-confirm" disabled style="opacity: 0.55; padding: 8px 22px; font-size: 12.5px; display: flex; align-items: center; gap: 6px;">
           <i data-lucide="trash-2" style="width: 14px; height: 14px;"></i> Excluir Usuário
         </button>
       </div>
@@ -2909,6 +3150,14 @@ function getToolMoreInfoDetails(cmd, title) {
   const source = `${title || ''} ${cmd || ''}`.toLowerCase()
 
   // --- IMPRESSÃO ---
+  if (source.includes('printer_head_maintenance') || source.includes('cabeçotes')) {
+    return {
+      title: 'Manutenção Preventiva de Cabeçotes Coloridos & Widget',
+      whatItDoes: 'Evita o entupimento e ressecamento de cabeçotes CMYK (jato de tinta/tanque) disparando purgas 100% silenciosas em intervalos determinísticos, integrado a um Widget Multi-Aba na Área de Trabalho. O botão "Widget: Ativo/Inativo" no próprio card liga ou desliga os alertas do widget (Online/Offline, purga vencida e spooler) sem abrir esta janela.',
+      howItWorks: 'Checa o hardware em tempo real via WMI (Win32_Printer) para nunca travar a fila caso a impressora esteja Offline, e renderiza a Matriz Oficial CMYK A4 ou arquivo personalizado em uma janela oculta.',
+      recommendation: 'Ideal para impressoras tanque de tinta coloridas que passam dias sem imprimir todas as cores primárias.'
+    }
+  }
   if (source.includes('printers\\*') || source.includes('limpar fila') || source.includes('limpar_fila')) {
     return {
       title: 'Limpar Fila de Impressão',
@@ -3420,43 +3669,40 @@ function showToolInfoModal(title, bodyOrDetails) {
   let contentHtml = '';
   if (bodyOrDetails && typeof bodyOrDetails === 'object') {
     const isDestructive = !!bodyOrDetails.isDestructive;
-    const warningColor = isDestructive ? '#f87171' : '#fbbf24';
     const warningIcon = isDestructive ? 'alert-octagon' : 'alert-triangle';
-    const warningBg = isDestructive ? 'rgba(239, 68, 68, 0.08)' : 'rgba(245, 158, 11, 0.06)';
-    const warningBorder = isDestructive ? 'rgba(239, 68, 68, 0.25)' : 'rgba(245, 158, 11, 0.2)';
-    const warningDivider = isDestructive ? 'rgba(239, 68, 68, 0.18)' : 'rgba(245, 158, 11, 0.14)';
     const warningTitle = isDestructive ? 'Ação Destrutiva / Riscos' : 'Recomendação / Orientações';
+    const warnVariantClass = isDestructive ? 'is-danger' : 'is-warn';
 
     contentHtml = `
-      <div class="info-modal-layout" style="display: flex; flex-direction: column; gap: 14px; overflow-y: auto; max-height: 55vh; padding-right: 4px; scrollbar-gutter: stable;">
-        <div class="info-section">
-          <div class="info-section-title" style="display: flex; align-items: center; gap: 8px; color: #818cf8; font-weight: 600; font-size: 13.5px; margin-bottom: 6px;">
-            <i data-lucide="help-circle" style="width: 16px; height: 16px;"></i> O que faz
+      <div class="info-modal-layout tt-info-stack">
+        <div class="info-section tt-info-section is-what">
+          <div class="info-section-title tt-info-title">
+            <i data-lucide="help-circle" style="width: 15px; height: 15px;"></i> O que faz
           </div>
-          <div class="info-section-content" style="color: #f1f5f9; font-size: 13px; line-height: 1.6; background: rgba(99, 102, 241, 0.07); border: 1px solid rgba(99, 102, 241, 0.22); padding: 13px 16px; border-radius: 10px;">
+          <div class="info-section-content tt-info-content">
             ${bodyOrDetails.whatItDoes || 'Não especificado.'}
           </div>
         </div>
         
-        <div class="info-section">
-          <div class="info-section-title" style="display: flex; align-items: center; gap: 8px; color: #34d399; font-weight: 600; font-size: 13.5px; margin-bottom: 6px;">
-            <i data-lucide="settings" style="width: 16px; height: 16px;"></i> Como funciona
+        <div class="info-section tt-info-section is-how">
+          <div class="info-section-title tt-info-title">
+            <i data-lucide="settings" style="width: 15px; height: 15px;"></i> Como funciona
           </div>
-          <div class="info-section-content" style="color: #f1f5f9; font-size: 13px; line-height: 1.6; background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.18); padding: 13px 16px; border-radius: 10px;">
+          <div class="info-section-content tt-info-content">
             ${bodyOrDetails.howItWorks || 'Não especificado.'}
           </div>
         </div>
         
-        <div class="info-section">
-          <div class="info-section-title" style="display: flex; align-items: center; gap: 8px; color: ${warningColor}; font-weight: 600; font-size: 13.5px; margin-bottom: 6px;">
-            <i data-lucide="${warningIcon}" style="width: 16px; height: 16px;"></i> ${warningTitle}
+        <div class="info-section tt-info-section ${warnVariantClass}">
+          <div class="info-section-title tt-info-title">
+            <i data-lucide="${warningIcon}" style="width: 15px; height: 15px;"></i> ${warningTitle}
           </div>
-          <div class="info-section-content" style="color: #f1f5f9; font-size: 13px; line-height: 1.6; background: ${warningBg}; border: 1px solid ${warningBorder}; padding: 13px 16px; border-radius: 10px;">
-            <div style="color: #e2e8f0;">${bodyOrDetails.recommendation || 'Não especificado.'}</div>
+          <div class="info-section-content tt-info-content">
+            <div>${bodyOrDetails.recommendation || 'Não especificado.'}</div>
             ${bodyOrDetails.consequences ? `
-              <div style="border-top: 1px solid ${warningDivider}; margin-top: 10px; padding-top: 10px;">
-                <span style="font-weight: 700; color: ${warningColor}; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">Consequências:</span>
-                <div style="color: #f8fafc; font-weight: 500; margin-top: 4px;">${bodyOrDetails.consequences}</div>
+              <div class="tt-info-consequences">
+                <span class="tt-info-conseq-label">Consequências</span>
+                <div class="tt-info-conseq-body">${bodyOrDetails.consequences}</div>
               </div>
             ` : ''}
           </div>
@@ -3465,7 +3711,7 @@ function showToolInfoModal(title, bodyOrDetails) {
     `;
   } else {
     contentHtml = `
-      <div style="background: rgba(0,0,0,0.3); border: 1px solid rgba(99, 102, 241, 0.22); border-radius: 12px; padding: 18px 20px; color: #f1f5f9; line-height: 1.7; font-size: 13px; max-height: 55vh; overflow-y: auto;">
+      <div class="tt-info-plain">
         ${bodyOrDetails || 'Nenhuma informação adicional disponível.'}
       </div>
     `;
@@ -3479,8 +3725,8 @@ function showToolInfoModal(title, bodyOrDetails) {
 
       <div class="details-modal-header" style="margin-bottom: 14px;">
         <div class="details-header-lead">
-          <div class="details-header-icon-box" style="background: linear-gradient(135deg, rgba(99, 102, 241, 0.22) 0%, rgba(56, 189, 248, 0.18) 100%); border-color: rgba(99, 102, 241, 0.4); color: #818cf8;">
-            <i data-lucide="info" style="width:22px;height:22px"></i>
+          <div class="details-header-icon-box">
+            <i data-lucide="info" style="width:20px;height:20px"></i>
           </div>
           <div class="details-header-text">
             <div class="details-modal-title">
@@ -3494,9 +3740,9 @@ function showToolInfoModal(title, bodyOrDetails) {
 
       ${contentHtml}
 
-      <div class="details-modal-footer" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.06); display: flex; align-items: center; justify-content: space-between;">
-        <div class="details-footer-tip" style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #94a3b8;">
-          <i data-lucide="shield-check" style="width:14px;height:14px;color:#34d399"></i>
+      <div class="details-modal-footer" style="margin-top: 14px; padding-top: 12px; display: flex; align-items: center; justify-content: space-between;">
+        <div class="details-footer-tip" style="display: flex; align-items: center; gap: 6px; font-size: 11.5px;">
+          <i data-lucide="shield-check" style="width:14px;height:14px;"></i>
           Diretrizes oficiais ThunderTools
         </div>
         <button class="modal-btn primary" id="tool-info-close" style="padding: 8px 24px; font-size: 12.5px;">Fechar</button>
@@ -3526,13 +3772,201 @@ function showToolInfoModal(title, bodyOrDetails) {
   })
 }
 
+// ── Botão do Widget de alertas da impressora no card de Manutenção Preventiva ──
+// O widget já existe (widget.html / widgetRenderer.js) e já avisa: ponto Online/
+// Offline, "Requer Manutenção" quando a purga vence, alerta no subtexto e status
+// do spooler na aba SISTEMA. O que faltava era a escolha rápida no próprio card,
+// sem precisar abrir o modal. O estado vive em settings.widgetEnabled
+// (thunderStore.js) e o serviço (printerMaintenanceService.applySettingsUpdate)
+// abre/fecha a janela do widget ao mudar.
+let _printerWidgetToggleSubscribed = false
+
+function syncPrinterWidgetToggle(enabled) {
+  const on = Boolean(enabled)
+  document.querySelectorAll('.btn-widget-toggle').forEach((toggleBtn) => {
+    // A troca de rótulo é só pela classe `active`: os dois rótulos já estão
+    // empilhados no HTML e o CSS mostra um e esconde o outro — a largura da
+    // pílula nunca muda, então a descrição do card não requebra.
+    toggleBtn.classList.toggle('active', on)
+    toggleBtn.setAttribute('aria-pressed', on ? 'true' : 'false')
+    toggleBtn.title = on
+      ? 'Widget de alertas da impressora ativado — clique para desativar. Ele avisa Online/Offline, purga vencida e spooler.'
+      : 'Widget de alertas da impressora desativado — clique para ativar. Ele avisa Online/Offline, purga vencida e spooler.'
+  })
+}
+
+async function refreshPrinterWidgetToggle() {
+  const pmApi = window.api && window.api.printerMaintenance
+  if (!pmApi || typeof pmApi.getState !== 'function') return
+  try {
+    const state = await pmApi.getState()
+    if (state && state.settings) syncPrinterWidgetToggle(state.settings.widgetEnabled)
+  } catch (_) {}
+  // Mantém o botão do card sincronizado quando o valor muda no modal ou na tray.
+  if (!_printerWidgetToggleSubscribed && typeof pmApi.onStateUpdate === 'function') {
+    _printerWidgetToggleSubscribed = true
+    try {
+      pmApi.onStateUpdate((payload) => {
+        if (payload && payload.settings) syncPrinterWidgetToggle(payload.settings.widgetEnabled)
+      })
+    } catch (_) {}
+  }
+}
+
+/**
+ * Linha de estado vivo do card "Configurações de Impressão & Agente".
+ * A linha já existe no HTML com texto padrão de uma linha — aqui só o
+ * texto e o tom do ponto mudam, sem alterar o tamanho do card.
+ * @param {{ status?: string; severity?: string; reason?: { short?: string }; diagnostic?: { printerName?: string; jobs?: unknown[] } }} state
+ */
+function syncPrinterAgentCardStatus(state) {
+  const lineEl = document.querySelector('[data-special="printer-agent-settings"] .btn-live')
+  const textEl = document.querySelector('[data-special="printer-agent-settings"] .btn-live-text')
+  if (!lineEl || !textEl) return
+  const diag = (state && state.diagnostic) || {}
+  const jobs = Array.isArray(diag.jobs) ? diag.jobs : []
+  const reasonShort = state && state.reason && state.reason.short
+    ? String(state.reason.short).replace(/\.\s*$/, '')
+    : ''
+  let text = 'Spooler ativo · Fila vazia'
+  let tone = 'ok'
+  if (state && state.simple === 'Agente desativado.') {
+    text = 'Agente desativado'
+    tone = ''
+  } else if (diag.spoolerRunning === false) {
+    text = 'Spooler parado · Clique para corrigir'
+    tone = 'err'
+  } else if (diag.winprintHealthy === false) {
+    text = 'Erro Spooler (winprint) · Reparar'
+    tone = 'err'
+  } else if (!diag.printerName) {
+    text = 'Spooler ativo · Nenhuma impressora vinculada'
+    tone = ''
+  } else if (state && state.status === 'alert') {
+    tone = state.severity === 'warning' ? 'warn' : 'err'
+    const reason = reasonShort || 'Falha na fila'
+    text = jobs.length > 0
+      ? jobs.length + (jobs.length === 1 ? ' trabalho na fila · ' : ' trabalhos na fila · ') + reason
+      : reason
+  } else if (jobs.length > 0) {
+    text = jobs.length + (jobs.length === 1 ? ' trabalho aguardando · ' : ' trabalhos aguardando · ') + (reasonShort || 'Aguardando a vez')
+  }
+  textEl.textContent = text
+  lineEl.classList.remove('ok', 'warn', 'err')
+  if (tone) lineEl.classList.add(tone)
+}
+
+let _printerAgentCardSubscribed = false
+
+function refreshPrinterAgentCardStatus() {
+  const api = window.api
+  if (!api || typeof api.getSpoolerAgentState !== 'function') return
+  api.getSpoolerAgentState().then((state) => {
+    if (state) syncPrinterAgentCardStatus(state)
+  }).catch(() => {})
+  // Mantém a linha do card sincronizada com o agente (15 s + a cada mudança).
+  if (!_printerAgentCardSubscribed && typeof api.onSpoolerAgentUpdate === 'function') {
+    _printerAgentCardSubscribed = true
+    try {
+      api.onSpoolerAgentUpdate((state) => {
+        if (state) syncPrinterAgentCardStatus(state)
+      })
+    } catch (_) {}
+  }
+}
+
+function attachPrinterWidgetToggle(btn) {
+  // A pílula já existe no HTML estático do card (span com role="button" —
+  // um <button> aninhado seria fechado pelo parser e quebraria o card).
+  // Aqui só ligamos o clique/teclado, uma vez.
+  const toggleBtn = btn.querySelector('.btn-widget-toggle')
+  if (!toggleBtn || toggleBtn.dataset.wired === 'true') return
+  toggleBtn.dataset.wired = 'true'
+  let toggleBusy = false
+  const runToggle = async () => {
+    const pmApi = window.api && window.api.printerMaintenance
+    if (!pmApi || typeof pmApi.updateSettings !== 'function' || toggleBusy) return
+    const nextEnabled = !toggleBtn.classList.contains('active')
+    toggleBusy = true
+    toggleBtn.classList.add('busy')
+    toggleBtn.setAttribute('aria-disabled', 'true')
+    try {
+      const res = await pmApi.updateSettings({ widgetEnabled: nextEnabled })
+      const enabled = res && res.state && res.state.settings
+        ? Boolean(res.state.settings.widgetEnabled)
+        : nextEnabled
+      syncPrinterWidgetToggle(enabled)
+      if (res && res.success === false) {
+        toast('error', 'Falha ao Alterar o Widget', (res && res.error) || 'Não foi possível atualizar a preferência do Widget. Tente novamente.')
+        return
+      }
+      toast(
+        'info',
+        enabled ? 'Widget de Alertas Ativo' : 'Widget de Alertas Desativado',
+        enabled
+          ? 'O Widget vai avisar na Área de Trabalho quando a impressora ficar Offline, a purga vencer ou o spooler parar.'
+          : 'O Widget de Desktop foi fechado. Você pode reativar aqui mesmo quando quiser.'
+      )
+    } catch (err) {
+      toast('error', 'Falha ao Alterar o Widget', 'Não foi possível atualizar a preferência do Widget. Tente novamente.')
+    } finally {
+      toggleBusy = false
+      toggleBtn.classList.remove('busy')
+      toggleBtn.removeAttribute('aria-disabled')
+    }
+  }
+  toggleBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation()
+    ev.preventDefault()
+    runToggle()
+  })
+  // O span com role="button" não ativa por teclado sozinho como um <button>.
+  toggleBtn.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.stopPropagation()
+      ev.preventDefault()
+      if (ev.key === 'Enter') runToggle()
+    }
+  })
+  toggleBtn.addEventListener('keyup', (ev) => {
+    if (ev.key === ' ') {
+      ev.stopPropagation()
+      ev.preventDefault()
+      runToggle()
+    }
+  })
+  refreshPrinterWidgetToggle()
+}
+
+function getCardTriggerButton(card) {
+  if (!card) return null
+  return card.matches('button') ? card : card.querySelector('.tool-card-trigger')
+}
+
+function isToolCardDisabled(card) {
+  if (!card) return false
+  if (card.getAttribute('aria-disabled') === 'true' || card.classList.contains('is-disabled')) return true
+  const trigger = getCardTriggerButton(card)
+  return Boolean(trigger ? trigger.disabled : card.disabled)
+}
+
+function setToolCardDisabled(card, disabled) {
+  if (!card) return
+  const flag = Boolean(disabled)
+  const trigger = getCardTriggerButton(card)
+  if (trigger && trigger !== card) trigger.disabled = flag
+  else if (card.tagName === 'BUTTON') card.disabled = flag
+  card.setAttribute('aria-disabled', flag ? 'true' : 'false')
+  card.classList.toggle('is-disabled', flag)
+  card.style.pointerEvents = flag ? 'none' : ''
+}
+
 function attachToolButtonListeners() {
   document.querySelectorAll('.tool-btn').forEach(btn => {
     const cmd = btn.dataset.cmd
     if (!cmd) return
     
     // Verifica se os listeners já foram anexados para evitar duplicatas no mesmo elemento.
-    // A lógica de clonagem/substituição anterior não funcionava como esperado.
     if (btn.dataset.hasListeners === 'true') {
       return;
     }
@@ -3560,20 +3994,33 @@ function attachToolButtonListeners() {
         }
       }
       
+      const cardTitle = btn.querySelector('.btn-title')?.textContent || ''
       const favBtn = document.createElement('button')
+      favBtn.type = 'button'
       favBtn.className = 'btn-favorite'
+      favBtn.title = 'Adicionar aos favoritos'
+      favBtn.setAttribute('aria-label', `Favoritar ${cardTitle}`)
+      favBtn.setAttribute('aria-pressed', 'false')
       favBtn.dataset.cmd = cmd
-      favBtn.dataset.title = btn.querySelector('.btn-title')?.textContent || ''
+      favBtn.dataset.title = cardTitle
       favBtn.dataset.desc = btn.querySelector('.btn-desc')?.textContent || ''
       favBtn.dataset.icon = icon
       if (btn.dataset.special) favBtn.dataset.special = btn.dataset.special
       favBtn.innerHTML = '<i data-lucide="star" style="width:14px;height:14px"></i>'
       
-      btn.appendChild(favBtn)
+      const utilsSlot = btn.querySelector('.tool-card-utils')
+      if (utilsSlot) utilsSlot.appendChild(favBtn)
+      else btn.appendChild(favBtn)
       const parentTab = btn.closest('.tab-content')
       if (parentTab && parentTab.dataset.iconsHydrated === 'true') {
         createLucideIcons(favBtn)
       }
+    }
+
+    // Botão de escolha do Widget de alertas só no card original de Impressão
+    // (não na cópia da aba Favoritos): liga/desliga sem abrir o modal.
+    if (!btn.closest('#favorites-list') && btn.dataset.special === 'printer-head-maintenance') {
+      attachPrinterWidgetToggle(btn)
     }
     
     // Listener para o botão de remoção rápida na aba de favoritos
@@ -3598,8 +4045,8 @@ function attachToolButtonListeners() {
 
     // Adicionar novo listener
     btn.addEventListener('click', async (e) => {
-      // Garante que o clique não foi no botão de favorito/remover ou se o botão principal está desabilitado
-      if (e.target.closest('.btn-favorite') || e.target.closest('.remove-favorite') || btn.disabled) {
+      // Garante que o clique não foi em controles irmãos nem no card desabilitado
+      if (e.target.closest('.btn-favorite') || e.target.closest('.remove-favorite') || e.target.closest('.btn-widget-toggle') || e.target.closest('.btn-more-info') || e.target.closest('.tt-prog-batch-check') || isToolCardDisabled(btn)) {
         return
       }
       
@@ -3632,12 +4079,15 @@ function attachToolButtonListeners() {
           infoBtn.className = 'btn-more-info'
           infoBtn.type = 'button'
           infoBtn.title = 'Mais informações'
+          infoBtn.setAttribute('aria-label', `Mais informações sobre ${title || 'ferramenta'}`)
           infoBtn.innerHTML = '<i data-lucide="info" style="width:14px;height:14px"></i>'
           infoBtn.addEventListener('click', (ev) => {
             ev.stopPropagation()
             showToolInfoModal(infoDetails.title || title || 'Mais informações', infoDetails)
           })
-          btn.appendChild(infoBtn)
+          const utilsSlot = btn.querySelector('.tool-card-utils')
+          if (utilsSlot) utilsSlot.appendChild(infoBtn)
+          else btn.appendChild(infoBtn)
           createLucideIcons()
         }
       }
@@ -3712,8 +4162,8 @@ function attachToolButtonListeners() {
 
               <div class="details-modal-header" style="margin-bottom: 14px;">
                 <div class="details-header-lead">
-                  <div class="details-header-icon-box" style="background: linear-gradient(135deg, rgba(99, 102, 241, 0.22) 0%, rgba(56, 189, 248, 0.18) 100%); border-color: rgba(99, 102, 241, 0.4); color: #818cf8;">
-                    <i data-lucide="pie-chart" style="width:22px;height:22px"></i>
+                  <div class="details-header-icon-box">
+                    <i data-lucide="pie-chart" style="width:20px;height:20px"></i>
                   </div>
                   <div class="details-header-text">
                     <div class="details-modal-title">
@@ -3945,15 +4395,13 @@ function attachToolButtonListeners() {
       }
 
       if (special === 'delete-user') {
-        btn.disabled = true
-        btn.style.opacity = '0.6'
+        setToolCardDisabled(btn, true)
 
         const tLoad = toast('loading', title, 'Buscando usuários ativos...')
         const listResult = await window.api.listDeletableUsers()
         dismiss(tLoad)
 
-        btn.disabled = false
-        btn.style.opacity = '1'
+        setToolCardDisabled(btn, false)
 
         if (!listResult.success) {
           toast('error', title, `Não foi possível listar usuários.<br><small>${escapeHtml(listResult.output || 'Execute o ThunderTools como Administrador.')}</small>`)
@@ -4280,6 +4728,20 @@ function attachToolButtonListeners() {
       if (special === 'network-speed-test' || (cmd && cmd.trim() === 'NETWORK_SPEED_TEST')) {
         const { showSpeedTestModal } = await import('./speedTestModal.js');
         showSpeedTestModal({ toast, addToHistory });
+        return;
+      }
+
+      if (special === 'printer-agent-settings' || cmd === 'PRINTER_AGENT_SETTINGS') {
+        try {
+          await openSpoolerAgentSettingsModal();
+        } catch (err) {
+          toast('error', 'Configurações do Agente', err instanceof Error ? err.message : String(err));
+        }
+        return;
+      }
+
+      if (special === 'printer-head-maintenance' || cmd === 'PRINTER_HEAD_MAINTENANCE') {
+        await openPrinterMaintenanceWindow(false);
         return;
       }
 
@@ -4862,9 +5324,7 @@ public class MemClean {
         }
       }
 
-      if (btn.tagName === 'BUTTON') btn.disabled = true
-      btn.style.pointerEvents = 'none'
-      btn.style.opacity = '0.6'
+      setToolCardDisabled(btn, true)
 
       isCommandRunning = true;
       updateGlobalCancelButtonState();
@@ -4916,9 +5376,7 @@ public class MemClean {
       if (msgInterval) clearInterval(msgInterval)
       if (removeProgressListener) removeProgressListener()
 
-      btn.disabled = false
-      btn.style.pointerEvents = 'auto'
-      btn.style.opacity = '1'
+      setToolCardDisabled(btn, false)
 
       isCommandRunning = false;
       updateGlobalCancelButtonState();
@@ -5045,6 +5503,8 @@ public class MemClean {
 // Hidrata imediatamente apenas os ícones visíveis na abertura (< 5ms) e anexa listeners sem varrer o DOM 185x
 hydrateVisibleIcons()
 attachToolButtonListeners()
+refreshPrinterWidgetToggle()
+refreshPrinterAgentCardStatus()
 scheduleIdleTabIconHydration()
 
 // Inicializa o indicador/botão de privilégios de Administrador no cabeçalho
@@ -5106,240 +5566,9 @@ async function initAdminStatusButton() {
 }
 
 function showAppUpdateModal(initialInfo) {
-  const existing = document.getElementById('app-update-modal-overlay');
-  if (existing) existing.remove();
-
-  const overlay = document.createElement('div');
-  overlay.id = 'app-update-modal-overlay';
-  overlay.className = 'modal-overlay';
-
-  let info = initialInfo || {};
-  let isBusy = false;
-  let unsubProgress = null;
-
-  const renderContent = () => {
-    const hasUpdate = Boolean(info && info.success && info.hasUpdate);
-    const hasError = Boolean(info && info.success === false);
-    const curVer = escapeHtml(info?.currentVersion || '2.1.3');
-    const latVer = escapeHtml(info?.latestVersion || curVer);
-    const notes = Array.isArray(info?.notes) && info.notes.length
-      ? info.notes
-      : ['Melhorias gerais de estabilidade, desempenho e segurança.'];
-
-    let strategyBadge = 'Atualizado';
-    let primaryBtnHtml = '';
-    let strategyHint = '';
-
-    if (hasUpdate) {
-      if (info.canApplyPatch) {
-        strategyBadge = `Patch leve • ${escapeHtml(info.patchSizeLabel || '~1 MB')}`;
-        strategyHint = 'Atualização incremental segura (SHA-256 + backup automático): troca apenas o núcleo do app sem reinstalar.';
-        primaryBtnHtml = `<button type="button" class="modal-btn primary" id="upd-btn-apply"><i data-lucide="download" style="width:15px;height:15px"></i> Atualizar e Reiniciar Agora</button>`;
-      } else if (info.needsAdminForPatch) {
-        strategyBadge = `Patch leve • Requer Admin`;
-        strategyHint = 'Para atualizar a pasta de instalação automaticamente, reinicie o ThunderTools como Administrador.';
-        primaryBtnHtml = `<button type="button" class="modal-btn primary" id="upd-btn-admin"><i data-lucide="shield" style="width:15px;height:15px"></i> Executar como Admin</button>`;
-      } else if (info.strategy === 'portable') {
-        strategyBadge = 'Versão Portátil';
-        strategyHint = 'Você está usando o executável portátil. Clique abaixo para baixar a nova versão portátil pronta para uso.';
-        primaryBtnHtml = `<button type="button" class="modal-btn primary" id="upd-btn-download-portable"><i data-lucide="external-link" style="width:15px;height:15px"></i> Baixar Portátil v${latVer}</button>`;
-      } else if (info.strategy === 'dev-only') {
-        strategyBadge = 'Modo Desenvolvimento';
-        strategyHint = 'Nova versão detectada no servidor. Em modo desenvolvimento (npm start), patches automáticos ficam desativados.';
-      } else {
-        strategyBadge = 'Instalador Completo';
-        strategyHint = 'Esta versão inclui atualizações no motor nativo e requer o instalador oficial (suas configurações são preservadas).';
-        primaryBtnHtml = `<button type="button" class="modal-btn primary" id="upd-btn-download-setup"><i data-lucide="external-link" style="width:15px;height:15px"></i> Baixar Instalador v${latVer}</button>`;
-      }
-    }
-
-    overlay.innerHTML = `
-      <div class="modal details-modal" role="dialog" aria-modal="true" style="width: min(560px, 94vw); max-width: 560px; padding: 22px 24px;">
-        <button type="button" class="modal-close-icon-btn" id="upd-close-x" title="Fechar (Esc)">
-          <i data-lucide="x" style="width:16px;height:16px"></i>
-        </button>
-
-        <div class="details-modal-header" style="margin-bottom: 14px;">
-          <div class="details-header-lead">
-            <div class="details-header-icon-box" style="background: ${hasUpdate ? 'rgba(16, 185, 129, 0.16)' : 'rgba(99, 102, 241, 0.16)'}; border-color: ${hasUpdate ? 'rgba(52, 211, 153, 0.4)' : 'rgba(129, 140, 248, 0.35)'}; color: ${hasUpdate ? '#34d399' : '#818cf8'};">
-              <i data-lucide="${hasUpdate ? 'sparkles' : (hasError ? 'wifi-off' : 'check-circle-2')}" style="width:22px;height:22px"></i>
-            </div>
-            <div class="details-header-text">
-              <div class="details-modal-title">
-                <span>${hasUpdate ? `Nova Atualização v${latVer}` : (hasError ? 'Não foi possível verificar' : 'ThunderTools Atualizado')}</span>
-                <span class="details-count-pill">${strategyBadge}</span>
-              </div>
-              <div class="details-modal-desc">
-                ${hasUpdate ? `Versão instalada: v${curVer} → Disponível: v${latVer}` : (hasError ? escapeHtml(info.error || 'Sem conexão com o servidor.') : `Você já está na versão mais recente (v${curVer}).`)}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        ${hasUpdate ? `
-          <div style="font-size: 12.5px; color: var(--modal-muted, #94a3b8); margin-bottom: 12px; line-height: 1.5;">
-            ${escapeHtml(strategyHint)}
-          </div>
-          <div style="background: rgba(15, 23, 42, 0.4); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px;">
-            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #818cf8; margin-bottom: 6px;">Novidades desta versão</div>
-            <ul style="margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.45;">
-              ${notes.map(n => `<li>${escapeHtml(n)}</li>`).join('')}
-            </ul>
-          </div>
-        ` : ''}
-
-        <div id="upd-progress-box" class="update-modal-progress" style="display: none;">
-          <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600;">
-            <span id="upd-progress-msg">Preparando atualização...</span>
-            <span id="upd-progress-pct">0%</span>
-          </div>
-          <div class="update-progress-track">
-            <div id="upd-progress-fill" class="update-progress-fill"></div>
-          </div>
-        </div>
-
-        <div id="upd-error-box" style="display: none; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(248, 113, 113, 0.35); color: #fecaca; font-size: 12px;"></div>
-
-        <div class="details-modal-footer" style="margin-top: 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-          <button type="button" class="modal-btn secondary" id="upd-btn-recheck" style="font-size: 12px;">
-            <i data-lucide="refresh-cw" style="width:14px;height:14px"></i> Verificar Novamente
-          </button>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <button type="button" class="modal-btn secondary" id="upd-btn-cancel" style="display: none; font-size: 12px;">Cancelar</button>
-            <button type="button" class="modal-btn secondary" id="upd-close-btn" style="font-size: 12px;">Fechar</button>
-            ${primaryBtnHtml}
-          </div>
-        </div>
-      </div>
-    `;
-
-    createLucideIcons(overlay);
-    bindEvents();
-  };
-
-  const close = () => {
-    if (isBusy) return;
-    if (typeof unsubProgress === 'function') {
-      try { unsubProgress(); } catch (_) {}
-      unsubProgress = null;
-    }
-    document.removeEventListener('keydown', onKeyDown);
-    overlay.remove();
-  };
-
-  const onKeyDown = (e) => {
-    if (e.key === 'Escape' && !isBusy) close();
-  };
-
-  const bindEvents = () => {
-    overlay.querySelector('#upd-close-x')?.addEventListener('click', close);
-    overlay.querySelector('#upd-close-btn')?.addEventListener('click', close);
-
-    const recheckBtn = overlay.querySelector('#upd-btn-recheck');
-    recheckBtn?.addEventListener('click', async () => {
-      if (isBusy || !window.api?.checkAppUpdate) return;
-      recheckBtn.disabled = true;
-      recheckBtn.innerHTML = '<div class="tt-spinner"></div> Verificando...';
-      try {
-        info = await window.api.checkAppUpdate(true);
-      } catch (err) {
-        info = { success: false, currentVersion: info?.currentVersion || '2.1.3', error: err.message };
-      }
-      renderContent();
-    });
-
-    const cancelBtn = overlay.querySelector('#upd-btn-cancel');
-    cancelBtn?.addEventListener('click', async () => {
-      if (window.api?.cancelAppUpdate) {
-        await window.api.cancelAppUpdate();
-      }
-    });
-
-    const applyBtn = overlay.querySelector('#upd-btn-apply');
-    applyBtn?.addEventListener('click', async () => {
-      if (isBusy || !window.api?.installAppUpdate) return;
-      isBusy = true;
-      applyBtn.disabled = true;
-      if (recheckBtn) recheckBtn.disabled = true;
-      const closeBtn = overlay.querySelector('#upd-close-btn');
-      if (closeBtn) closeBtn.disabled = true;
-      if (cancelBtn) cancelBtn.style.display = 'inline-flex';
-
-      const progBox = overlay.querySelector('#upd-progress-box');
-      const progMsg = overlay.querySelector('#upd-progress-msg');
-      const progPct = overlay.querySelector('#upd-progress-pct');
-      const progFill = overlay.querySelector('#upd-progress-fill');
-      const errBox = overlay.querySelector('#upd-error-box');
-      if (progBox) progBox.style.display = 'block';
-      if (errBox) errBox.style.display = 'none';
-
-      if (typeof unsubProgress === 'function') unsubProgress();
-      if (window.api?.onAppUpdateProgress) {
-        unsubProgress = window.api.onAppUpdateProgress((p) => {
-          const pct = Math.min(100, Math.max(0, Number(p?.percent || 0)));
-          if (progMsg && p?.message) progMsg.textContent = p.message;
-          if (progPct) progPct.textContent = `${pct}%`;
-          if (progFill) progFill.style.width = `${pct}%`;
-          if (p?.stage === 'applying' && cancelBtn) cancelBtn.style.display = 'none';
-        });
-      }
-
-      try {
-        const res = await window.api.installAppUpdate();
-        if (res && res.success) {
-          if (progMsg) progMsg.textContent = `Aplicando v${res.targetVersion || info.latestVersion}... O ThunderTools vai reiniciar automaticamente.`;
-          if (progPct) progPct.textContent = '100%';
-          if (progFill) progFill.style.width = '100%';
-          return;
-        }
-        isBusy = false;
-        applyBtn.disabled = false;
-        if (recheckBtn) recheckBtn.disabled = false;
-        if (closeBtn) closeBtn.disabled = false;
-        if (cancelBtn) cancelBtn.style.display = 'none';
-        if (errBox) {
-          errBox.style.display = 'block';
-          errBox.textContent = res?.error || 'Não foi possível concluir a atualização.';
-        }
-      } catch (err) {
-        isBusy = false;
-        applyBtn.disabled = false;
-        if (recheckBtn) recheckBtn.disabled = false;
-        if (closeBtn) closeBtn.disabled = false;
-        if (cancelBtn) cancelBtn.style.display = 'none';
-        if (errBox) {
-          errBox.style.display = 'block';
-          errBox.textContent = err?.message || 'Erro inesperado durante a atualização.';
-        }
-      }
-    });
-
-    overlay.querySelector('#upd-btn-admin')?.addEventListener('click', async () => {
-      if (window.api?.relaunchAsAdmin) {
-        await window.api.relaunchAsAdmin();
-      }
-    });
-
-    overlay.querySelector('#upd-btn-download-portable')?.addEventListener('click', async () => {
-      if (window.api?.openUpdateDownload && info?.portableUrl) {
-        await window.api.openUpdateDownload(info.portableUrl);
-      }
-    });
-
-    overlay.querySelector('#upd-btn-download-setup')?.addEventListener('click', async () => {
-      if (window.api?.openUpdateDownload && info?.fullSetupUrl) {
-        await window.api.openUpdateDownload(info.fullSetupUrl);
-      }
-    });
-  };
-
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay && !isBusy) close();
-  });
-  document.addEventListener('keydown', onKeyDown);
-
-  document.body.appendChild(overlay);
-  renderContent();
+  if (window.api && typeof window.api.openAppUpdateWindow === 'function') {
+    window.api.openAppUpdateWindow(initialInfo || null).catch(() => {});
+  }
 }
 
 function initAppUpdateController() {
@@ -5355,13 +5584,19 @@ function initAppUpdateController() {
     if (info.hasUpdate) {
       btn.classList.add('has-update');
       if (labelEl) labelEl.textContent = `v${info.currentVersion} → v${info.latestVersion}`;
-      btn.title = `Nova atualização v${info.latestVersion} disponível! Clique para atualizar.`;
+      btn.title = `Nova atualização v${info.latestVersion} disponível! Clique para abrir a janela de atualização.`;
     } else {
       btn.classList.remove('has-update');
       if (labelEl) labelEl.textContent = `v${info.currentVersion}`;
       btn.title = `ThunderTools v${info.currentVersion} (atualizado) — Clique para verificar atualizações`;
     }
   };
+
+  if (typeof window.api.onAppUpdateStatusSync === 'function') {
+    window.api.onAppUpdateStatusSync((info) => {
+      updateButtonVisual(info);
+    });
+  }
 
   btn.addEventListener('click', async () => {
     btn.disabled = true;
@@ -5370,28 +5605,22 @@ function initAppUpdateController() {
       updateButtonVisual(fresh);
       showAppUpdateModal(fresh);
     } catch (err) {
-      showAppUpdateModal({ success: false, currentVersion: cachedInfo?.currentVersion || '2.1.3', error: err.message });
+      showAppUpdateModal({ success: false, currentVersion: cachedInfo?.currentVersion || '2.1.5', error: err.message });
     } finally {
       btn.disabled = false;
     }
   });
 
-  // Verificação silenciosa em segundo plano 6s após o boot (sem atrasar inicialização)
-  setTimeout(async () => {
-    try {
-      const res = await window.api.checkAppUpdate(false);
-      updateButtonVisual(res);
-      if (res && res.success && res.hasUpdate) {
-        toast(
-          'info',
-          `Atualização v${escapeHtml(res.latestVersion)} Disponível`,
-          res.canApplyPatch
-            ? `Patch rápido (${escapeHtml(res.patchSizeLabel)}) pronto — clique na versão no topo para atualizar sem reinstalar.`
-            : 'Clique na versão no canto superior direito para baixar a nova versão.'
-        );
-      }
-    } catch (_) {}
-  }, 6000);
+  if (typeof window.api.onTriggerUpdateAction === 'function') {
+    window.api.onTriggerUpdateAction((info) => {
+      showAppUpdateModal(info || cachedInfo);
+    });
+  }
+
+  // Sincroniza rótulo do botão ao abrir sem duplicar o popup automático controlado pelo processo principal
+  setTimeout(() => {
+    window.api.checkAppUpdate(false).then(updateButtonVisual).catch(() => {});
+  }, 1800);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -5470,8 +5699,8 @@ function showReportRecorderModal() {
 
         <div class="details-modal-header" style="margin-bottom: 12px;">
           <div class="details-header-lead">
-            <div class="details-header-icon-box" style="background:${isRec ? 'rgba(239, 68, 68, 0.16)' : 'rgba(99, 102, 241, 0.16)'}; border-color:${isRec ? 'rgba(248, 113, 113, 0.45)' : 'rgba(129, 140, 248, 0.4)'}; color:${isRec ? '#f87171' : '#818cf8'};">
-              <i data-lucide="${isRec ? 'radio' : 'clipboard-list'}" style="width:22px;height:22px"></i>
+            <div class="details-header-icon-box${isRec ? ' is-danger' : ''}">
+              <i data-lucide="${isRec ? 'radio' : 'clipboard-list'}" style="width:20px;height:20px"></i>
             </div>
             <div class="details-header-text">
               <div class="details-modal-title">
@@ -5487,22 +5716,22 @@ function showReportRecorderModal() {
 
         <div class="rec-session-banner ${isRec ? 'is-active' : ''}">
           <div style="display:flex; align-items:center; gap:10px;">
-            <span class="rec-dot" style="${isRec ? '' : 'animation:none;'} background:${isRec ? '#ef4444' : (count > 0 ? '#10b981' : '#64748b')};"></span>
+            <span class="rec-dot" style="${isRec ? '' : 'animation:none;'} background:${isRec ? '#ef4444' : (count > 0 ? '#10b981' : '#71717a')};"></span>
             <div>
-              <div style="font-size:12.5px; font-weight:700; color:${isRec ? '#fca5a5' : 'var(--text-primary, #f8fafc)'};">
+              <div class="${isRec ? 'tt-rec-active-title' : 'tt-dlg-title'}" style="font-size:12.5px; font-weight:700;">
                 ${isRec ? 'Registrando testes em andamento' : (count > 0 ? 'Registro pausado — testes prontos para o laudo' : 'Registro inativo')}
               </div>
-              <div style="font-size:11px; color:#94a3b8; font-variant-numeric:tabular-nums;">
+              <div class="tt-dlg-muted" style="font-size:11px; font-variant-numeric:tabular-nums;">
                 ${s.sessionId ? `Sessão ${escapeHtml(s.sessionId)} • ` : ''}Tempo: <strong id="rec-elapsed-clock">${escapeHtml(durLabel)}</strong> • ${okCount} aprovado(s)${warnCount ? ` • ${warnCount} alerta(s)` : ''}${failCount ? ` • ${failCount} falha(s)` : ''}
               </div>
             </div>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             ${isRec
-              ? `<button type="button" class="modal-btn secondary" id="rec-btn-stop" style="padding:7px 13px; font-size:11.5px; border-color:rgba(248,113,113,0.4); color:#fca5a5;">
+              ? `<button type="button" class="modal-btn secondary tt-btn-danger" id="rec-btn-stop" style="padding:7px 13px; font-size:11.5px;">
                   <i data-lucide="square" style="width:12px;height:12px;"></i> Parar registro
                 </button>`
-              : `<button type="button" class="modal-btn primary" id="rec-btn-start" style="padding:7px 14px; font-size:11.5px; background:linear-gradient(135deg,#dc2626,#b91c1c); border:none;">
+              : `<button type="button" class="modal-btn primary tt-btn-solid-danger" id="rec-btn-start" style="padding:7px 14px; font-size:11.5px;">
                   <i data-lucide="circle-dot" style="width:13px;height:13px;"></i> ${count > 0 ? 'Continuar registrando' : 'Começar a registrar'}
                 </button>`}
           </div>
@@ -5513,7 +5742,7 @@ function showReportRecorderModal() {
         </div>
 
         <div class="rec-manual-box">
-          <div style="font-size:11px; font-weight:700; color:#818cf8; margin-bottom:7px; display:flex; align-items:center; gap:6px;">
+          <div style="font-size:11px; font-weight:600; color:var(--dlg-accent); margin-bottom:7px; display:flex; align-items:center; gap:6px;">
             <i data-lucide="plus-circle" style="width:13px;height:13px;"></i>
             <span>Adicionar verificação física / observação manual à sessão</span>
           </div>
@@ -5529,13 +5758,13 @@ function showReportRecorderModal() {
           </div>
         </div>
 
-        <div class="details-modal-footer" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding-top:10px; border-top:1px solid rgba(148,163,184,0.14);">
-          <button type="button" class="modal-btn secondary" id="rec-btn-clear" style="padding:8px 13px; font-size:11.5px; color:#fca5a5;" ${count === 0 && !isRec ? 'disabled' : ''}>
+        <div class="details-modal-footer" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding-top:12px;">
+          <button type="button" class="modal-btn secondary tt-btn-danger" id="rec-btn-clear" style="padding:8px 13px; font-size:11.5px;" ${count === 0 && !isRec ? 'disabled' : ''}>
             <i data-lucide="trash-2" style="width:13px;height:13px;"></i> Limpar sessão
           </button>
           <div style="display:flex; gap:8px; align-items:center;">
             <button type="button" class="modal-btn secondary" id="rec-btn-close" style="padding:8px 15px; font-size:12px;">Fechar</button>
-            <button type="button" class="modal-btn primary" id="rec-btn-open-report" style="padding:8px 16px; font-size:12px; background:linear-gradient(135deg,#059669,#10b981); border:none;">
+            <button type="button" class="modal-btn primary" id="rec-btn-open-report" style="padding:8px 16px; font-size:12px;">
               <i data-lucide="clipboard-check" style="width:14px;height:14px;"></i> Gerar Laudo / O.S.${count > 0 ? ` (${count})` : ''}
             </button>
           </div>
@@ -5633,7 +5862,7 @@ function initReportRecorderUI() {
       if (labelEl) {
         if (isRec) labelEl.textContent = 'Registrando';
         else if (count > 0) labelEl.textContent = 'Testes p/ laudo';
-        else labelEl.textContent = 'Começar a registrar';
+        else labelEl.textContent = 'Registrar laudo';
       }
       if (countEl) {
         if (isRec || count > 0) {
@@ -5676,6 +5905,7 @@ function initReportRecorderUI() {
 
 // Inicializa a regex de usuários internos e, em seguida, o estado do botão de cancelar
 async function initializeApp() {
+  initAccessibleModals();
   await initializeInternalWindowsUsersRegex();
   updateGlobalCancelButtonState();
   initAdminStatusButton();

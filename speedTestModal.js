@@ -486,7 +486,7 @@ export function showSpeedTestModal(ctx = {}) {
             progressBar.style.width = '35%';
             phasePill.textContent = 'Testando Download';
             if (payload.internetLatency !== null && payload.internetLatency !== undefined) {
-              valPing.innerHTML = `${payload.internetLatency} <small style="font-size:10px">ms</small>`;
+              valPing.innerHTML = `${Number(payload.internetLatency) || 0} <small style="font-size:10px">ms</small>`;
             }
             if (payload.internetJitter !== null && payload.internetJitter !== undefined) {
               valJitter.textContent = `Jitter: ${payload.internetJitter}ms`;
@@ -496,7 +496,7 @@ export function showSpeedTestModal(ctx = {}) {
               if (payload.internetPacketLoss > 5) valLoss.style.color = '#f87171';
             }
             if (payload.gatewayLatency !== null && payload.gatewayLatency !== undefined) {
-              valGw.innerHTML = `${payload.gatewayLatency} <small style="font-size:10px">ms</small>`;
+              valGw.innerHTML = `${Number(payload.gatewayLatency) || 0} <small style="font-size:10px">ms</small>`;
             }
             if (payload.gatewayPacketLoss !== undefined) {
               valGwLoss.textContent = `Perda: ${payload.gatewayPacketLoss}%`;
@@ -590,14 +590,14 @@ export function showSpeedTestModal(ctx = {}) {
 
     // Permite alternar a visualização no velocímetro clicando nos cards de métrica
     if (cellDown) {
-      cellDown.style.cursor = 'pointer';
+      cellDown.classList.add('tt-clickable');
       cellDown.title = 'Clique para ver o Download no velocímetro';
       cellDown.onclick = () => {
         updateDial(report.downloadMbps || 0, 'Download Final');
       };
     }
     if (cellUp) {
-      cellUp.style.cursor = 'pointer';
+      cellUp.classList.add('tt-clickable');
       cellUp.title = 'Clique para ver o Upload no velocímetro';
       cellUp.onclick = () => {
         updateDial(report.uploadMbps || 0, 'Upload Final');
@@ -618,7 +618,7 @@ export function showSpeedTestModal(ctx = {}) {
       peakUp.textContent = `Pico: ${Number(report.peakUploadMbps).toFixed(1)}`;
     }
     if (report.internetLatency !== undefined) {
-      valPing.innerHTML = `${report.internetLatency} <small style="font-size:10px">ms</small>`;
+      valPing.innerHTML = `${Number(report.internetLatency) || 0} <small style="font-size:10px">ms</small>`;
     }
     if (report.internetJitter !== undefined) {
       valJitter.textContent = `Jitter: ${report.internetJitter}ms`;
@@ -627,7 +627,7 @@ export function showSpeedTestModal(ctx = {}) {
       valLoss.textContent = `${report.internetPacketLoss}%`;
     }
     if (report.gatewayLatency !== undefined) {
-      valGw.innerHTML = `${report.gatewayLatency} <small style="font-size:10px">ms</small>`;
+      valGw.innerHTML = `${Number(report.gatewayLatency) || 0} <small style="font-size:10px">ms</small>`;
     }
 
     // Exibe o Upload Final no velocímetro por 2 segundos antes de alternar para o Download Final

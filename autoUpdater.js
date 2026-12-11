@@ -338,6 +338,16 @@ async function checkForAppUpdate(options = {}) {
   }
 }
 
+function getStagingBaseDir() {
+  try {
+    const electron = getElectronModules();
+    if (electron && electron.app && typeof electron.app.getPath === 'function') {
+      return path.join(electron.app.getPath('userData'), 'update-staging');
+    }
+  } catch (_) {}
+  return os.tmpdir();
+}
+
 /**
  * Baixa, verifica dupla integridade SHA-256, descompacta e valida estruturalmente o app.asar.
  */
@@ -352,7 +362,7 @@ async function downloadAndStagePatch(manifest, onProgress = null, options = {}) 
   const expectedShaGz = String(patch?.sha256Gz || '').trim().toLowerCase();
   const expectedShaAsar = String(patch?.sha256Asar || '').trim().toLowerCase();
 
-  if (!targetVersion || !patchUrl || (!options.allowLocalTestUrl && !isAllowedUpdateUrl(patchUrl))) {
+  if (!targetVersion || !patchUrl || !isAllowedUpdateUrl(patchUrl)) {
     return { success: false, error: 'URL de atualização inválida ou fora dos domínios autorizados.' };
   }
   if (!/^[a-f0-9]{64}$/.test(expectedShaGz) || !/^[a-f0-9]{64}$/.test(expectedShaAsar)) {
@@ -365,7 +375,7 @@ async function downloadAndStagePatch(manifest, onProgress = null, options = {}) 
     }
   };
 
-  const workDir = path.join(os.tmpdir(), `thundertools-update-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  const workDir = path.join(getStagingBaseDir(), `thundertools-update-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   const gzPath = path.join(workDir, 'patch.asar.gz');
   // Nome sem sufixo ".asar" no staging para blindagem extra contra o hook virtual ASAR do Electron
   const asarPath = path.join(workDir, 'app.asar.staged');
@@ -526,7 +536,7 @@ function cancelPatchDownload() {
 }
 
 function escapePsSingle(str) {
-  return String(str || '').replace(/'/g, "''");
+  return String(str || '').replace(/\0/g, '').replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&');
 }
 
 /**
@@ -601,7 +611,7 @@ function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, ba
     '',
     '# 4. Limpeza silenciosa da pasta temporaria do patch',
     'try { if ($WorkDir -and (Test-Path -LiteralPath $WorkDir)) { Remove-Item -LiteralPath $WorkDir -Recurse -Force -ErrorAction SilentlyContinue } } catch {}',
-    'try { Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue } catch {}'
+    'try { if ($MyInvocation.MyCommand -and $MyInvocation.MyCommand.Path) { Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue } } catch {}'
   ].join('\r\n');
 }
 
@@ -625,7 +635,6 @@ function applyStagedPatchAndRestart({ stagedAsarPath, workDir, targetAsarPath, e
   }
 
   const backupAsarPath = `${resolvedTarget}.bak`;
-  const scriptPath = path.join(os.tmpdir(), `thundertools-apply-update-${Date.now()}.ps1`);
   const scriptContent = buildApplyScriptContent({
     parentPid: resolvedPid,
     stagedAsarPath,
@@ -634,13 +643,13 @@ function applyStagedPatchAndRestart({ stagedAsarPath, workDir, targetAsarPath, e
     exePath: resolvedExe,
     workDir
   });
+  const encodedScript = Buffer.from(scriptContent, 'utf16le').toString('base64');
 
   isApplyingPatch = true;
   try {
-    rawFs.writeFileSync(scriptPath, '\ufeff' + scriptContent, 'utf8');
     const child = spawn(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
+      ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encodedScript],
       { detached: true, windowsHide: true, stdio: 'ignore' }
     );
     child.unref();
@@ -658,7 +667,6 @@ function applyStagedPatchAndRestart({ stagedAsarPath, workDir, targetAsarPath, e
     return { success: true };
   } catch (err) {
     isApplyingPatch = false;
-    try { if (rawFs.existsSync(scriptPath)) rawFs.unlinkSync(scriptPath); } catch (_) {}
     return { success: false, error: err?.message || 'Falha ao iniciar aplicador da atualização.' };
   }
 }

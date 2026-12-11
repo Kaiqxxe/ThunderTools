@@ -108,18 +108,18 @@ export function showConfirmActionModal({
     ov.className = 'modal-overlay';
     ov.style.zIndex = '10050';
     ov.innerHTML = `
-      <div class="modal" role="dialog" aria-modal="true" style="max-width:490px;width:92vw;padding:22px 24px;">
+      <div class="modal tt-dialog" role="dialog" aria-modal="true" style="max-width:490px;width:92vw;padding:22px 24px;">
         <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
-          <div style="width:40px;height:40px;border-radius:10px;background:${danger ? 'rgba(239,68,68,0.16)' : 'rgba(245,158,11,0.16)'};border:1px solid ${danger ? 'rgba(239,68,68,0.4)' : 'rgba(245,158,11,0.4)'};display:flex;align-items:center;justify-content:center;color:${danger ? '#f87171' : '#fbbf24'};flex-shrink:0;">
+          <div style="width:40px;height:40px;border-radius:10px;background:${danger ? 'var(--dlg-danger-bg)' : 'var(--dlg-warn-bg)'};border:1px solid ${danger ? 'var(--dlg-danger-border)' : 'var(--dlg-warn-border)'};display:flex;align-items:center;justify-content:center;color:${danger ? '#ef4444' : '#d97706'};flex-shrink:0;">
             <i data-lucide="${danger ? 'alert-octagon' : 'alert-triangle'}" style="width:20px;height:20px"></i>
           </div>
           <div>
-            <div style="font-size:15px;font-weight:800;color:#f8fafc;">${escapeHtml(title)}</div>
+            <div class="tt-dlg-title">${escapeHtml(title)}</div>
           </div>
         </div>
-        ${desc ? `<div style="font-size:12.5px;color:#cbd5e1;line-height:1.55;margin-bottom:12px;">${escapeHtml(desc)}</div>` : ''}
+        ${desc ? `<div class="tt-dlg-desc" style="margin-bottom:12px;">${escapeHtml(desc)}</div>` : ''}
         ${warning ? `
-          <div style="background:${danger ? 'rgba(239,68,68,0.1)' : 'rgba(245,158,11,0.09)'};border:1px solid ${danger ? 'rgba(239,68,68,0.32)' : 'rgba(245,158,11,0.3)'};border-radius:9px;padding:10px 12px;font-size:11.5px;color:${danger ? '#fca5a5' : '#fde68a'};line-height:1.45;margin-bottom:16px;">
+          <div class="${danger ? 'tt-dlg-danger-panel' : 'tt-dlg-warn-panel'}" style="margin-bottom:16px;">
             ${escapeHtml(warning)}
           </div>
         ` : ''}
@@ -301,7 +301,7 @@ export function showGlobalSearchModal() {
         </span>
         <span class="startup-picker-item-copy">
           <span class="startup-picker-item-label">${escapeHtml(item.title)}</span>
-          <span class="startup-picker-item-desc" style="white-space: normal;">${escapeHtml(item.desc)}</span>
+          <span class="startup-picker-item-desc is-multiline">${escapeHtml(item.desc)}</span>
         </span>
         <span class="startup-picker-badge">${escapeHtml(item.tabName)}</span>
         <i data-lucide="chevron-right" class="startup-picker-chevron"></i>
@@ -1248,7 +1248,8 @@ export function showSmartCareModal(ctx = {}) {
               }
               return;
             }
-            if (tBtn.disabled || tBtn.style.pointerEvents === 'none') {
+            const isCardBusy = Boolean(tBtn.disabled || tBtn.getAttribute('aria-disabled') === 'true' || tBtn.classList.contains('is-disabled') || tBtn.querySelector('.tool-card-trigger')?.disabled);
+            if (isCardBusy || tBtn.style.pointerEvents === 'none') {
               toast('info', labelText, 'Este serviço já está em execução no momento.');
               return;
             }
@@ -1693,8 +1694,8 @@ export async function showPortsProcessAuditModal(ctx = {}) {
               ${titleHtml}
             </span>
             ${subtitleHtml}
-            <span class="startup-picker-item-desc" style="white-space:normal; margin-top:3px; display:block;">
-              Local: <strong style="color:#cbd5e1;">${escapeHtml(c.LocalAddress)}:${c.LocalPort}</strong> → Remoto: <strong style="color:#cbd5e1;">${escapeHtml(c.RemoteAddress)}:${c.RemotePort}</strong>
+            <span class="startup-picker-item-desc is-multiline" style="margin-top:3px; display:block;">
+              Local: <strong class="tt-dlg-desc">${escapeHtml(c.LocalAddress)}:${c.LocalPort}</strong> → Remoto: <strong class="tt-dlg-desc">${escapeHtml(c.RemoteAddress)}:${c.RemotePort}</strong>
             </span>
           </span>
           <div style="display:flex; align-items:center; gap:8px; margin-left:12px; flex-shrink:0;">
@@ -2536,16 +2537,18 @@ export function initProgramsBatchController(ctx = {}) {
   if (!tabProgramas || tabProgramas.dataset.batchInitialized === 'true') return;
   tabProgramas.dataset.batchInitialized = 'true';
 
-  // Injeta checkboxes de seleção em lote em cada botão de programa
+  // Injeta checkboxes de seleção em lote na barra de ações de cada card de programa
   const progBtns = Array.from(tabProgramas.querySelectorAll('.tool-btn[data-winget-id]'));
   progBtns.forEach(btn => {
     if (!btn.querySelector('.tt-prog-batch-check')) {
       const checkWrap = document.createElement('label');
       checkWrap.className = 'tt-prog-batch-check';
       checkWrap.title = 'Marcar para instalação em lote (Estilo Ninite)';
-      checkWrap.innerHTML = `<input type="checkbox" class="prog-batch-cb" value="${escapeHtml(btn.dataset.wingetId)}" />`;
+      checkWrap.innerHTML = `<input type="checkbox" class="prog-batch-cb" value="${escapeHtml(btn.dataset.wingetId)}" /><span>Lote</span>`;
       checkWrap.addEventListener('click', (e) => e.stopPropagation());
-      btn.appendChild(checkWrap);
+      const utilsSlot = btn.querySelector('.tool-card-utils');
+      if (utilsSlot) utilsSlot.prepend(checkWrap);
+      else btn.appendChild(checkWrap);
     }
   });
 
@@ -2768,7 +2771,35 @@ export async function showPrinterManagerModal(ctx = {}) {
   async function loadPrinters() {
     listEl.innerHTML = '<div class="startup-picker-empty">Consultando impressoras...</div>';
     const printers = await runPsJson(`
-      Get-CimInstance Win32_Printer | Select-Object Name, DriverName, PortName, Default, PrinterStatus | ConvertTo-Json -Compress
+      $defName = ''
+      $wk = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows')
+      if ($wk) {
+        $dv = [string]$wk.GetValue('Device', '')
+        if ($dv -and $dv.Contains(',')) { $defName = $dv.Split(',')[0].Trim() }
+        $wk.Close()
+      }
+      $items = @(Get-CimInstance Win32_Printer -ErrorAction SilentlyContinue | Select-Object Name, DriverName, PortName, Default, PrinterStatus)
+      if ($items.Count -eq 0) {
+        $rk = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\\CurrentControlSet\\Control\\Print\\Printers')
+        if ($rk) {
+          foreach ($sub in $rk.GetSubKeyNames()) {
+            $sk = $rk.OpenSubKey($sub)
+            if ($sk) {
+              $n = [string]$sk.GetValue('Name', $sub)
+              $items += [PSCustomObject]@{
+                Name = $n
+                DriverName = [string]$sk.GetValue('Printer Driver', '')
+                PortName = [string]$sk.GetValue('Port', '')
+                Default = [bool]($n -ieq $defName)
+                PrinterStatus = 7
+              }
+              $sk.Close()
+            }
+          }
+          $rk.Close()
+        }
+      }
+      $items | ConvertTo-Json -Compress
     `, []);
 
     if (!printers.length) {
@@ -4207,8 +4238,6 @@ export async function showBsodAnalyzerModal(ctx = {}) {
         </div>
       </div>
 
-      <div id="bsod-ai-action-slot"></div>
-
       <div id="bsod-events-list" class="bsod-glass-body">
         <div class="bsod-glass-loading">
           <span class="tt-spinner" style="width:20px;height:20px;border-width:2.5px;display:inline-block;"></span>
@@ -4239,34 +4268,11 @@ export async function showBsodAnalyzerModal(ctx = {}) {
   const shellEl = overlay.querySelector('#bsod-modal-shell');
   const mainIconEl = overlay.querySelector('#bsod-main-icon');
   const statusPillEl = overlay.querySelector('#bsod-status-pill');
-  const actionSlot = overlay.querySelector('#bsod-ai-action-slot');
   const listEl = overlay.querySelector('#bsod-events-list');
   const footerMetaEl = overlay.querySelector('#bsod-footer-meta');
   const footerActionsEl = overlay.querySelector('#bsod-footer-actions');
 
-  let redirectTimer = null;
-  let redirectTickInterval = null;
   let redirected = false;
-
-  function cancelAutoRedirect() {
-    if (redirectTimer) {
-      clearTimeout(redirectTimer);
-      redirectTimer = null;
-    }
-    if (redirectTickInterval) {
-      clearInterval(redirectTickInterval);
-      redirectTickInterval = null;
-    }
-  }
-
-  // Garante cancelamento do redirecionamento se o modal for fechado via Esc, backdrop ou botão
-  const closeObserver = new MutationObserver(() => {
-    if (!document.body.contains(overlay)) {
-      cancelAutoRedirect();
-      closeObserver.disconnect();
-    }
-  });
-  closeObserver.observe(document.body, { childList: true });
 
   function setKpiCard(id, count, okTag, alertTag, alertClass = 'is-crit') {
     const card = overlay.querySelector(`#${id}`);
@@ -4282,8 +4288,6 @@ export async function showBsodAnalyzerModal(ctx = {}) {
   async function dispatchToThunderIa(bsodSnippet) {
     if (redirected) return;
     redirected = true;
-    cancelAutoRedirect();
-    closeObserver.disconnect();
     if (overlay.parentNode) overlay.remove();
     // Ao redirecionar explicitamente para a aba Thunder IA, fecha janelas de autodiagnóstico atrás para exibir a aba
     const bgRepair = document.getElementById('repair-modal-overlay');
@@ -4327,10 +4331,8 @@ export async function showBsodAnalyzerModal(ctx = {}) {
   }
 
   async function runBsodAudit(isRescan = false) {
-    cancelAutoRedirect();
     redirected = false;
     if (shellEl) shellEl.classList.remove('state-healthy', 'state-alert');
-    if (actionSlot) actionSlot.innerHTML = '';
     if (statusPillEl) {
       statusPillEl.className = 'bsod-status-pill';
       statusPillEl.innerHTML = '<span class="bsod-status-dot"></span><span>Auditando...</span>';
@@ -4435,39 +4437,31 @@ export async function showBsodAnalyzerModal(ctx = {}) {
         statusPillEl.innerHTML = `<span class="bsod-status-dot"></span><span>${totalIssues} Registro(s) Crítico(s)</span>`;
       }
 
-      if (actionSlot) {
-        actionSlot.innerHTML = `
+      const sections = [
+        `
           <div class="bsod-ai-glass-banner" id="bsod-auto-redirect-card">
             <div class="bsod-ai-banner-row">
               <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">
-                <div style="width: 38px; height: 38px; border-radius: 11px; background: rgba(168, 85, 247, 0.22); border: 1px solid rgba(192, 132, 252, 0.45); display: grid; place-items: center; color: #d8b4fe; flex-shrink: 0;">
+                <div style="width: 38px; height: 38px; border-radius: 11px; background: rgba(168, 85, 247, 0.22); border: 1px solid rgba(192, 132, 252, 0.45); display: grid; place-items: center; color: #a855f7; flex-shrink: 0;">
                   <i data-lucide="sparkles" style="width: 19px; height: 19px;"></i>
                 </div>
                 <div style="min-width: 0;">
-                  <div style="font-size: 13px; font-weight: 800; color: #f8fafc;">Problemas Detectados • Iniciando Diagnóstico por IA</div>
-                  <div id="bsod-redirect-status-text" style="font-size: 11.5px; color: #e9d5ff; margin-top: 2px;">
-                    Redirecionando automaticamente para a Thunder IA em <strong>2.5s</strong> para analisar a causa-raiz...
+                  <div class="tt-dlg-title" style="font-size: 13px;">Evidências Críticas Consolidadas (${Number(totalIssues)} registro(s))</div>
+                  <div class="tt-dlg-desc" id="bsod-redirect-status-text" style="font-size: 11.5px; margin-top: 2px;">
+                    Revise os dumps e eventos listados abaixo com calma e envie para a <strong>Thunder IA</strong> quando estiver pronto.
                   </div>
                 </div>
               </div>
               <div style="display: flex; align-items: center; gap: 7px; flex-shrink: 0;">
-                <button type="button" class="bsod-glass-btn" id="btn-bsod-stay" style="padding: 6px 11px; font-size: 11.5px;">
-                  Permanecer
-                </button>
-                <button type="button" class="bsod-glass-btn primary-ai btn-bsod-to-ai" style="padding: 6px 13px; font-size: 11.5px; white-space: nowrap;">
+                <button type="button" class="bsod-glass-btn primary-ai btn-bsod-to-ai" style="padding: 7px 14px; font-size: 11.5px; white-space: nowrap;">
                   <i data-lucide="brain-circuit" style="width: 14px; height: 14px;"></i>
-                  <span>Ir Agora</span>
+                  <span>Analisar com Thunder IA →</span>
                 </button>
               </div>
             </div>
-            <div class="bsod-redirect-track" id="bsod-redirect-track">
-              <div class="bsod-redirect-bar" id="bsod-redirect-bar" style="width: 100%;"></div>
-            </div>
           </div>
-        `;
-      }
-
-      const sections = [];
+        `
+      ];
       if (dumps.length > 0) {
         sections.push(`<div class="bsod-section-label"><span>Despejos de Memória (C:\\Windows\\Minidump)</span><span>${dumps.length} arquivo(s)</span></div>`);
         sections.push(dumps.map(d => `
@@ -4515,10 +4509,6 @@ export async function showBsodAnalyzerModal(ctx = {}) {
             <span>Reanalisar</span>
           </button>
           <button type="button" class="bsod-glass-btn" data-close-modal>Fechar</button>
-          <button type="button" class="bsod-glass-btn primary-ai btn-bsod-to-ai">
-            <i data-lucide="sparkles" style="width: 14px; height: 14px;"></i>
-            <span>Analisar na Thunder IA</span>
-          </button>
         `;
       }
 
@@ -4555,40 +4545,6 @@ export async function showBsodAnalyzerModal(ctx = {}) {
       overlay.querySelectorAll('.btn-bsod-to-ai').forEach(btn => {
         btn.addEventListener('click', () => dispatchToThunderIa(bsodSnippet));
       });
-
-      const stayBtn = overlay.querySelector('#btn-bsod-stay');
-      const statusTextEl = overlay.querySelector('#bsod-redirect-status-text');
-      const redirectBarEl = overlay.querySelector('#bsod-redirect-bar');
-      const redirectTrackEl = overlay.querySelector('#bsod-redirect-track');
-
-      if (stayBtn) {
-        stayBtn.addEventListener('click', () => {
-          cancelAutoRedirect();
-          stayBtn.style.display = 'none';
-          if (redirectTrackEl) redirectTrackEl.style.display = 'none';
-          if (statusTextEl) {
-            statusTextEl.innerHTML = 'Redirecionamento automático pausado. Clique em <strong>Ir Agora</strong> ou <strong>Analisar na Thunder IA</strong> quando quiser iniciar o diagnóstico.';
-          }
-        });
-      }
-
-      // Redirecionamento automático com contagem visual de 2.5s (inicia o diagnóstico por IA automaticamente)
-      const REDIRECT_MS = 2500;
-      const startAt = Date.now();
-      redirectTickInterval = setInterval(() => {
-        const elapsed = Date.now() - startAt;
-        const leftMs = Math.max(0, REDIRECT_MS - elapsed);
-        const pct = Math.max(0, (leftMs / REDIRECT_MS) * 100);
-        if (redirectBarEl) redirectBarEl.style.width = `${pct.toFixed(1)}%`;
-        if (statusTextEl) {
-          const secs = (leftMs / 1000).toFixed(1);
-          statusTextEl.innerHTML = `Redirecionando automaticamente para a Thunder IA em <strong>${secs}s</strong> para iniciar o diagnóstico...`;
-        }
-      }, 100);
-
-      redirectTimer = setTimeout(() => {
-        dispatchToThunderIa(bsodSnippet);
-      }, REDIRECT_MS);
     }
 
     // Reanexa fechamento e reanálise após atualizar o rodapé

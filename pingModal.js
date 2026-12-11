@@ -352,12 +352,12 @@ export function showPingModal(ctx = {}) {
       row.innerHTML = `
         <span style="display:flex; align-items:center; gap:8px;">
           <span class="ping-live-dot active"></span>
-          <span style="color:#e2e8f0; font-weight:600;">Disparo #${packet.seq}:</span>
-          <span style="color:#94a3b8;">Resposta de <strong style="color:#f1f5f9">${escapeHtml(packet.from)}</strong>: bytes=${escapeHtml(packet.bytes || '32')}</span>
+          <span class="tt-ping-seq">Disparo #${Number(packet.seq) || 0}:</span>
+          <span class="tt-ping-meta">Resposta de <strong class="tt-ping-host">${escapeHtml(packet.from)}</strong>: bytes=${escapeHtml(packet.bytes || '32')}</span>
         </span>
         <div style="display:flex; align-items:center; gap:12px;">
-          <span style="color:${timeColor}; font-weight:700;">tempo=${packet.time}ms</span>
-          <span style="color:#64748b; font-size:11px;">TTL=${escapeHtml(packet.ttl || '-')}</span>
+          <span style="color:${timeColor}; font-weight:700;">tempo=${Number(packet.time) || 0}ms</span>
+          <span class="tt-dlg-muted" style="font-size:11px;">TTL=${escapeHtml(packet.ttl || '-')}</span>
         </div>
       `;
     } else {
