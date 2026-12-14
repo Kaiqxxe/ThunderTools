@@ -1,10 +1,98 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, session, Menu, Notification, screen } = require('electron')
 const path = require('path')
-const { pathToFileURL } = require('url')
+const { pathToFileURL, fileURLToPath } = require('url')
 const { exec, execFile, spawn } = require('child_process')
 const os = require('os')
 const fs = require('fs')
 const https = require('https')
+
+// ── Guarda de boot: captura erros fatais ANTES de carregar módulos locais ──────
+// Em outros PCs, uma exceção no boot fazia o app "não abrir" sem nenhuma pista.
+// Agora o erro vai para %APPDATA%\ThunderTools\logs\boot-error.log e é exibido ao usuário.
+let bootCompleted = false
+let bootErrorDialogShown = false
+function writeBootLogSync(message) {
+  try {
+    const dir = path.join(app.getPath('userData'), 'logs')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.appendFileSync(path.join(dir, 'boot-error.log'), `[${new Date().toISOString()}] ${message}\n`)
+  } catch (_) {}
+}
+function reportFatalBootError(context, error) {
+  const details = (error && (error.stack || error.message)) || String(error)
+  const sysInfo = `Windows ${os.release()} | arch ${process.arch} | Electron ${process.versions.electron} | v${app.getVersion()}`
+  writeBootLogSync(`[${context}] ${details}\n    ${sysInfo}`)
+  if (bootCompleted || bootErrorDialogShown) return
+  bootErrorDialogShown = true
+  try {
+    dialog.showErrorBox(
+      'ThunderTools - Erro ao iniciar',
+      `O ThunderTools não conseguiu iniciar neste computador.\n\n${String(details).slice(0, 1200)}\n\n${sysInfo}\n\nLog salvo em:\n${path.join(app.getPath('userData'), 'logs', 'boot-error.log')}`
+    )
+  } catch (_) {}
+}
+process.on('uncaughtException', (error) => {
+  if (!app.isReady()) {
+    // Falha antes do Electron ficar pronto (ex.: módulo corrompido/ausente) = fatal.
+    reportFatalBootError('uncaughtException', error)
+    try { app.exit(1) } catch (_) {}
+    return
+  }
+  if (!bootCompleted) writeBootLogSync(`[uncaughtException] ${error.stack || error.message}`)
+  try { writeAppLog(`Uncaught exception: ${error.stack || error.message}`) } catch (_) {}
+})
+process.on('unhandledRejection', (reason) => {
+  if (!bootCompleted) writeBootLogSync(`[unhandledRejection] ${reason?.stack || reason}`)
+  try { writeAppLog(`Unhandled rejection: ${reason?.stack || reason}`) } catch (_) {}
+})
+
+// ── Compatibilidade de Sandbox & GPU em execução elevada (Administrador) ────
+// Desde a última atualização, BrowserWindow passou a forçar `sandbox: true` junto
+// com `requestedExecutionLevel: requireAdministrator`. Em diversos PCs Windows
+// (AppContainer/JobObject restrito sob token elevado UAC, EDR/antivírus de terceiros
+// ou drivers de vídeo legados/RDP), o processo renderer/GPU do Chromium morre com
+// exit_code=-1 logo na abertura. Desativamos o sandbox de SO mantendo contextIsolation
+// estrito, CSP e nodeIntegration: false (mesmo modelo estável da v2.1.3).
+try {
+  app.commandLine.appendSwitch('no-sandbox')
+  app.commandLine.appendSwitch('disable-gpu-sandbox')
+} catch (_) {}
+
+// ── Modo de compatibilidade gráfica (GPU) ────────────────────────────────────
+// PCs com driver de vídeo antigo, VMs, RDP ou GPU sem suporte travam o processo
+// GPU do Chromium e a janela fica branca/invisível. Detectamos o crash na 1ª vez,
+// gravamos um marcador e reiniciamos com aceleração de hardware desativada.
+const GPU_SAFE_MODE_FLAG = (() => {
+  try { return path.join(app.getPath('userData'), 'gpu-safe-mode.flag') } catch (_) { return '' }
+})()
+const gpuSafeMode = process.argv.includes('--disable-gpu') ||
+  process.argv.includes('--safe-mode') ||
+  (GPU_SAFE_MODE_FLAG && fs.existsSync(GPU_SAFE_MODE_FLAG))
+if (gpuSafeMode) {
+  try {
+    app.disableHardwareAcceleration()
+    app.commandLine.appendSwitch('disable-gpu')
+    app.commandLine.appendSwitch('disable-gpu-compositing')
+  } catch (_) {}
+}
+let gpuCrashCount = 0
+app.on('child-process-gone', (_event, details) => {
+  if (!details || details.type !== 'GPU' || details.reason === 'clean-exit') return
+  gpuCrashCount++
+  writeBootLogSync(`[GPU] Processo GPU encerrado (${details.reason}, exit ${details.exitCode}). Ocorrência ${gpuCrashCount}. SafeMode=${gpuSafeMode}`)
+  if (gpuSafeMode || isQuittingApp || !GPU_SAFE_MODE_FLAG) return
+  if (!bootCompleted || gpuCrashCount >= 2) {
+    try {
+      fs.mkdirSync(path.dirname(GPU_SAFE_MODE_FLAG), { recursive: true })
+      fs.writeFileSync(GPU_SAFE_MODE_FLAG, `${new Date().toISOString()} ${details.reason}\n`)
+    } catch (_) {}
+    try {
+      app.relaunch()
+      app.exit(0)
+    } catch (_) {}
+  }
+})
+
 const { createTelemetry } = require('./telemetry')
 const { PrinterMaintenanceService } = require('./printerMaintenanceService')
 const { SpoolerMonitorAgent } = require('./monitor-agent')
@@ -35,8 +123,30 @@ let appUpdateBootTimer = null
 let currentUiTheme = 'dark'
 let isUpdateInstallInProgress = false
 
+if (!app.isPackaged && !process.argv.some(a => String(a || '').startsWith('--user-data-dir='))) {
+  try {
+    const defaultAppData = path.resolve(app.getPath('appData'))
+    const currentUserData = path.resolve(app.getPath('userData'))
+    // Isola o perfil dev apenas se o chamador/teste não tiver sobrescrito app.setPath('userData')
+    if (currentUserData.toLowerCase() === path.join(defaultAppData, 'thundertools').toLowerCase()) {
+      const devUserData = path.join(defaultAppData, 'ThunderTools-Dev')
+      if (!fs.existsSync(devUserData)) {
+        fs.mkdirSync(devUserData, { recursive: true })
+        for (const cfgFile of ['thundertools-store.json', 'spooler-agent-settings.json']) {
+          const src = path.join(currentUserData, cfgFile)
+          const dst = path.join(devUserData, cfgFile)
+          if (fs.existsSync(src) && !fs.existsSync(dst)) {
+            try { fs.copyFileSync(src, dst) } catch (_) {}
+          }
+        }
+      }
+      app.setPath('userData', devUserData)
+    }
+  } catch (_) {}
+}
+
 if (typeof app.setAppUserModelId === 'function') {
-  app.setAppUserModelId('com.thundertools.app')
+  app.setAppUserModelId(app.isPackaged ? 'com.thundertools.app' : 'com.thundertools.dev')
 }
 
 const activeCommandProcesses = new Set()
@@ -49,6 +159,8 @@ let spoolerMonitorAgent = null
 let spoolerAgentState = { status: 'normal', simple: '', detailed: '', action: null }
 let isQuittingApp = false
 let pendingInitialTab = null
+let appReadyInitialized = false
+let pendingSecondInstanceFocus = false
 const isAutostartBoot = process.argv.includes('--autostart')
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
 
@@ -219,9 +331,9 @@ function isSafeExternalHttpsUrl(urlStr) {
 
 function isLocalAppFileUrl(urlStr) {
   try {
-    const parsed = new URL(String(urlStr || ''))
-    if (parsed.protocol !== 'file:') return false
-    const filePath = path.resolve(decodeURIComponent(parsed.pathname.replace(/^\/([A-Za-z]:)/, '$1'))).toLowerCase()
+    const raw = String(urlStr || '').trim()
+    if (!raw.toLowerCase().startsWith('file:')) return false
+    const filePath = path.resolve(fileURLToPath(raw)).toLowerCase()
     const appDir = path.resolve(__dirname).toLowerCase()
     return filePath === appDir || filePath.startsWith(appDir + path.sep)
   } catch (_) {
@@ -476,7 +588,7 @@ function createSplashWindow() {
     backgroundColor: '#00000000',
     webPreferences: {
       contextIsolation: true,
-      sandbox: true,
+      sandbox: false,
       nodeIntegration: false,
       webviewTag: false,
       allowRunningInsecureContent: false,
@@ -600,7 +712,7 @@ function openUpdatePromptWindow(info = null) {
     webPreferences: {
       preload: path.join(__dirname, 'updateModalPreload.js'),
       contextIsolation: true,
-      sandbox: true,
+      sandbox: false,
       nodeIntegration: false,
       webviewTag: false,
       allowRunningInsecureContent: false,
@@ -671,7 +783,7 @@ function openAndFocusMainWindow(targetTab = null) {
     pendingInitialTab = targetTab
   }
 
-  if (!mainWindow || mainWindow.isDestroyed()) {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.webContents || mainWindow.webContents.isDestroyed()) {
     createWindow({ hiddenAutostart: false })
     return
   }
@@ -685,6 +797,13 @@ function openAndFocusMainWindow(targetTab = null) {
     mainWindow.maximize()
     mainWindow.show()
   }
+  mainWindow.moveTop()
+  mainWindow.setAlwaysOnTop(true, 'pop-up-menu')
+  setTimeout(() => {
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(false)
+    } catch (_) {}
+  }, 180)
   mainWindow.focus()
 
   if (pendingInitialTab && mainWindow.webContents && !mainWindow.webContents.isDestroyed() && !mainWindow.webContents.isLoading()) {
@@ -731,7 +850,7 @@ function createWindow(options = {}) {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      sandbox: true,
+      sandbox: false,
       nodeIntegration: false,
       webviewTag: false,
       allowRunningInsecureContent: false,
@@ -767,8 +886,17 @@ function createWindow(options = {}) {
         return
       }
       if (!mainWindow._suppressAutostartReveal && !mainWindow.isVisible()) {
+        if (mainWindow.isMinimized()) mainWindow.restore()
         mainWindow.maximize()
         mainWindow.show()
+        mainWindow.moveTop()
+        mainWindow.setAlwaysOnTop(true, 'pop-up-menu')
+        setTimeout(() => {
+          try {
+            if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(false)
+          } catch (_) {}
+        }, 220)
+        mainWindow.focus()
       }
       closeSplashWindow()
     }, delayMs)
@@ -790,10 +918,16 @@ function createWindow(options = {}) {
     }
   })
   // ── Telemetria 100% Real de Hardware com Inicialização Rápida e Baixo Custo de CPU ──
-  const telemetry = createTelemetry({
-    getWindow: () => mainWindow,
-    log: writeAppLog
-  });
+  let telemetry = null
+  try {
+    telemetry = createTelemetry({
+      getWindow: () => mainWindow,
+      log: writeAppLog
+    });
+  } catch (err) {
+    writeAppLog(`[Boot] Telemetria indisponível neste PC: ${err.stack || err.message}`)
+    writeBootLogSync(`[Telemetry] ${err.stack || err.message}`)
+  }
   activeTelemetry = telemetry;
 
   mainWindow.on('closed', () => {
@@ -809,9 +943,33 @@ function createWindow(options = {}) {
   mainWindow.on('unresponsive', () => {
     writeAppLog('Main window unresponsive')
   })
+  let rendererCrashRecoveryAttempted = false
   mainWindow.webContents.on('render-process-gone', (_, details) => {
     writeAppLog(`Renderer process gone: ${JSON.stringify(details)}`)
+    writeBootLogSync(`[RendererGone] ${JSON.stringify(details)} | SafeMode=${gpuSafeMode}`)
     closeSplashWindow()
+    if (!isQuittingApp && details && details.reason !== 'clean-exit') {
+      if (!gpuSafeMode && GPU_SAFE_MODE_FLAG) {
+        try {
+          fs.mkdirSync(path.dirname(GPU_SAFE_MODE_FLAG), { recursive: true })
+          fs.writeFileSync(GPU_SAFE_MODE_FLAG, `${new Date().toISOString()} renderer-${details.reason}\n`)
+          app.relaunch()
+          app.exit(0)
+          return
+        } catch (_) {}
+      }
+      if (!rendererCrashRecoveryAttempted && mainWindow && !mainWindow.isDestroyed()) {
+        rendererCrashRecoveryAttempted = true
+        setTimeout(() => {
+          try {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.loadFile(path.join(__dirname, 'index.html')).catch(() => {})
+            }
+          } catch (_) {}
+        }, 400)
+        return
+      }
+    }
     showStartupError('A interface parou de responder', JSON.stringify(details, null, 2))
   })
   mainWindow.webContents.on('preload-error', (_, preloadPath, error) => {
@@ -833,7 +991,10 @@ function createWindow(options = {}) {
   mainWindow.webContents.on('did-finish-load', () => {
     writeAppLog('Renderer finished loading index.html')
     revealMainWindow()
-    telemetry.onRendererReady();
+    bootCompleted = true
+    if (telemetry) {
+      try { telemetry.onRendererReady() } catch (err) { writeAppLog(`[Telemetry] onRendererReady: ${err.message}`) }
+    }
     if (lastVerifiedUpdateCheck && lastVerifiedUpdateCheck.success) {
       syncAppUpdateStatus(toPublicUpdateInfo(lastVerifiedUpdateCheck))
     }
@@ -857,13 +1018,6 @@ ipcMain.handle('install-thermal-driver', async () => {
   return { success: false, error: 'Serviço de telemetria não inicializado' }
 })
 
-process.on('uncaughtException', (error) => {
-  writeAppLog(`Uncaught exception: ${error.stack || error.message}`)
-})
-
-process.on('unhandledRejection', (reason) => {
-  writeAppLog(`Unhandled rejection: ${reason?.stack || reason}`)
-})
 
 let _cachedAdminPrivilege = null
 function checkAdminPrivilegesAsync() {
@@ -1225,10 +1379,102 @@ ipcMain.handle('spooler-agent:thunder-ia-fix', async (_, fixAction = '', printer
   }
 })
 
+// ── Recuperação de instância principal travada/invisível ─────────────────────
+// Causa típica de "o app não abre" desde a v2.1.4: uma instância anterior (autostart
+// oculto na bandeja, versão antiga após atualização, ou boot que falhou) segura o
+// bloqueio de instância única. Antes, a nova execução simplesmente saía (exit 0) e
+// o usuário não via nada. Agora verificamos se a instância principal mostrou uma
+// janela; se não mostrar em ~8 s, ela é encerrada e o app é reiniciado.
+function recoverFromStuckPrimaryInstance() {
+  const logLine = (msg) => {
+    try {
+      const dir = path.join(app.getPath('userData'), 'logs')
+      fs.mkdirSync(dir, { recursive: true })
+      fs.appendFileSync(path.join(dir, 'main.log'), `[${new Date().toISOString()}] [InstanceGuard] ${msg}\n`)
+    } catch (_) {}
+  }
+  if (!app.isPackaged || process.platform !== 'win32') {
+    app.exit(0)
+    return
+  }
+  const exeName = path.basename(process.execPath)
+  const probeScript = `
+$self = ${process.pid}
+$name = '${escapePowerShellSingleQuoted(exeName)}'
+$procs = @(Get-CimInstance Win32_Process -Filter ("Name='" + $name + "'") -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $self -and $_.ParentProcessId -ne $self -and ([string]$_.CommandLine) -notmatch '--type=' })
+foreach ($p in $procs) {
+  $gp = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
+  if ($gp -and $gp.MainWindowHandle -ne 0) { Write-Output 'VISIBLE'; exit 0 }
+}
+Write-Output ('PIDS:' + (($procs | ForEach-Object { $_.ProcessId }) -join ','))
+`
+  const checkpoints = [1500, 4500, 9000, 14000]
+  const startedAt = Date.now()
+  let idx = 0
+  const runCheck = async () => {
+    let out = ''
+    try {
+      const res = await runPowerShellScript(probeScript, 10000)
+      out = String(res.output || '').trim()
+    } catch (err) {
+      out = `ERR ${err && err.message}`
+    }
+    if (out.includes('VISIBLE')) {
+      logLine('Instância principal respondeu com janela visível. Encerrando instância secundária.')
+      app.exit(0)
+      return
+    }
+    const pidsMatch = out.match(/PIDS:([\d,]*)/)
+    const pids = pidsMatch ? pidsMatch[1].split(',').map(Number).filter(n => Number.isInteger(n) && n > 0) : []
+    if (pidsMatch && pids.length === 0) {
+      // A instância principal já terminou: reinicia para assumir o bloqueio.
+      logLine('Instância principal não existe mais. Reiniciando para assumir o bloqueio.')
+      app.relaunch({ args: process.argv.slice(1).filter(a => a !== '--autostart') })
+      app.exit(0)
+      return
+    }
+    idx++
+    if (idx < checkpoints.length) {
+      setTimeout(runCheck, Math.max(0, checkpoints[idx] - (Date.now() - startedAt)))
+      return
+    }
+    if (process.argv.includes('--autostart')) {
+      // Autostart duplicado no login: não derruba a instância existente.
+      app.exit(0)
+      return
+    }
+    logLine(`Instância principal sem janela após 14 s (PIDs: ${pids.join(',') || '?'}). Encerrando e reiniciando. Saída: ${out.slice(0, 200)}`)
+    for (const pid of pids) {
+      try {
+        await new Promise((resolve) => execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 8000 }, () => resolve()))
+      } catch (_) {}
+    }
+    setTimeout(() => {
+      app.relaunch({ args: process.argv.slice(1).filter(a => a !== '--autostart') })
+      app.exit(0)
+    }, 1200)
+  }
+  setTimeout(runCheck, checkpoints[0])
+  // Trava de segurança: nunca deixar a instância secundária presa
+  setTimeout(() => { try { app.exit(0) } catch (_) {} }, 45000).unref()
+}
+
 if (!gotSingleInstanceLock) {
-  app.quit();
+  try {
+    const lockLogDir = path.join(app.getPath('userData'), 'logs')
+    fs.mkdirSync(lockLogDir, { recursive: true })
+    fs.appendFileSync(
+      path.join(lockLogDir, 'main.log'),
+      `[${new Date().toISOString()}] [Boot] Encerrando instância secundária: lockfile em uso em ${app.getPath('userData')}\n`
+    )
+  } catch (_) {}
+  recoverFromStuckPrimaryInstance()
 } else {
   app.on('second-instance', () => {
+    if (!appReadyInitialized) {
+      pendingSecondInstanceFocus = true
+      return
+    }
     openAndFocusMainWindow()
   })
 
@@ -1244,6 +1490,8 @@ if (!gotSingleInstanceLock) {
     }, 1500)
 
     // Inicializa serviço de Manutenção Preventiva de Impressão + System Tray + Widget Desktop
+    // (isolado em try/catch: uma falha aqui NÃO pode impedir a janela principal de abrir)
+    try {
     printerMaintenanceService = new PrinterMaintenanceService({
       appRoot: __dirname,
       runPowerShell: runPowerShellScript,
@@ -1270,19 +1518,34 @@ if (!gotSingleInstanceLock) {
       log: writeAppLog
     })
     printerMaintenanceService.initialize({ isAutostart: isAutostartBoot })
+    } catch (err) {
+      writeAppLog(`[Boot] Falha ao iniciar Manutenção de Impressão: ${err.stack || err.message}`)
+      writeBootLogSync(`[PrinterMaintenance] ${err.stack || err.message}`)
+    }
 
-    spoolerMonitorAgent = new SpoolerMonitorAgent(
-      publishSpoolerAgentState,
-      writeAppLog,
-      path.join(app.getPath('userData'), 'spooler-agent-settings.json')
-    )
-    const getSelectedPrinter = () => printerMaintenanceService && printerMaintenanceService._store
-      ? printerMaintenanceService._store.getPrinterMaintenance().selectedPrinter
-      : ''
-    spoolerMonitorAgent.start(getSelectedPrinter() || '').catch(err => writeAppLog(`[SpoolerAgent] ${err.message}`))
+    try {
+      spoolerMonitorAgent = new SpoolerMonitorAgent(
+        publishSpoolerAgentState,
+        writeAppLog,
+        path.join(app.getPath('userData'), 'spooler-agent-settings.json')
+      )
+      const getSelectedPrinter = () => printerMaintenanceService && printerMaintenanceService._store
+        ? printerMaintenanceService._store.getPrinterMaintenance().selectedPrinter
+        : ''
+      spoolerMonitorAgent.start(getSelectedPrinter() || '').catch(err => writeAppLog(`[SpoolerAgent] ${err.message}`))
+    } catch (err) {
+      writeAppLog(`[Boot] Falha ao iniciar SpoolerAgent: ${err.stack || err.message}`)
+      writeBootLogSync(`[SpoolerAgent] ${err.stack || err.message}`)
+    }
 
-    // Se iniciado com --autostart, mantém a janela principal oculta (show: false)
-    createWindow({ hiddenAutostart: isAutostartBoot })
+    // Se iniciado com --autostart, mantém a janela principal oculta (salvo se segunda instância pediu foco no boot)
+    const shouldHideOnBoot = isAutostartBoot && !pendingSecondInstanceFocus
+    createWindow({ hiddenAutostart: shouldHideOnBoot })
+    appReadyInitialized = true
+    if (pendingSecondInstanceFocus) {
+      pendingSecondInstanceFocus = false
+      openAndFocusMainWindow()
+    }
     checkAdminPrivilegesAsync().then((hasAdmin) => {
       if (!hasAdmin) {
         writeAppLog('App running without administrator privileges')
@@ -1333,6 +1596,13 @@ if (!gotSingleInstanceLock) {
     }, 20 * 60 * 1000)
   }).catch((error) => {
     writeAppLog(`App startup failed: ${error.stack || error.message}`)
+    reportFatalBootError('whenReady', error)
+    // Última tentativa: garantir que o usuário veja uma janela em vez de um processo fantasma
+    try {
+      if (!mainWindow || mainWindow.isDestroyed()) createWindow({ hiddenAutostart: false })
+    } catch (_) {
+      app.exit(1)
+    }
   })
 }
 app.on('window-all-closed', () => {
@@ -4056,7 +4326,7 @@ ipcMain.handle('export-system-report-pdf', async (_, reportType = 'technical', e
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
-        sandbox: true,
+        sandbox: false,
         webviewTag: false,
         devTools: false
       }
@@ -5026,7 +5296,13 @@ ipcMain.handle('install-app-update', async (event) => {
   isUpdateInstallInProgress = true;
   try {
     const updater = getAutoUpdater();
-    const check = (lastVerifiedUpdateCheck && lastVerifiedUpdateCheck.manifest)
+    const isManifestFresh = Boolean(
+      lastVerifiedUpdateCheck &&
+      lastVerifiedUpdateCheck.manifest &&
+      Number(lastVerifiedUpdateCheck.checkedAt || 0) > 0 &&
+      (Date.now() - Number(lastVerifiedUpdateCheck.checkedAt)) < 60000
+    );
+    const check = isManifestFresh
       ? lastVerifiedUpdateCheck
       : await updater.checkForAppUpdate({ force: true });
 
@@ -5075,7 +5351,11 @@ ipcMain.handle('install-app-update', async (event) => {
       workDir: stage.workDir,
       onBeforeQuit: () => {
         isQuittingApp = true;
+        try { app.releaseSingleInstanceLock(); } catch (_) {}
         app.quit();
+        setTimeout(() => {
+          try { app.exit(0); } catch (_) {}
+        }, 1200).unref();
       },
       logFn: writeAppLog
     });

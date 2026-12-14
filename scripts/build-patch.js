@@ -50,10 +50,60 @@ function sha256Buffer(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
+function inspectAsarRequiredAssets(asarPath) {
+  const fd = fs.openSync(asarPath, 'r');
+  try {
+    const prefix = Buffer.alloc(16);
+    fs.readSync(fd, prefix, 0, 16, 0);
+    const headerSize = prefix.readUInt32LE(4);
+    const jsonByteLen = prefix.readUInt32LE(12);
+    const headerBuf = Buffer.alloc(jsonByteLen);
+    fs.readSync(fd, headerBuf, 0, jsonByteLen, 16);
+    const headerObj = JSON.parse(headerBuf.toString('utf8'));
+    const files = (headerObj && headerObj.files) || {};
+
+    const requiredExtra = [
+      'updateModal.html',
+      'updateModal.js',
+      'updateModalPreload.js',
+      'widget.html',
+      'widgetPreload.js',
+      'splash.html',
+      'aiVault.generated.js'
+    ];
+    for (const reqFile of requiredExtra) {
+      if (!files[reqFile] || typeof files[reqFile].size !== 'number') {
+        throw new Error(`Arquivo obrigatório ausente no app.asar: ${reqFile}`);
+      }
+    }
+
+    const vaultEntry = files['aiVault.generated.js'];
+    const vaultBuf = Buffer.alloc(vaultEntry.size);
+    fs.readSync(fd, vaultBuf, 0, vaultEntry.size, 8 + headerSize + Number(vaultEntry.offset || 0));
+    const vaultText = vaultBuf.toString('utf8');
+    if (!/"sealed"\s*:\s*true/.test(vaultText)) {
+      throw new Error('Cofre aiVault.generated.js no app.asar não está selado (sealed: false). Execute seal-ai-key.js --require-key.');
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function main() {
   const fromExisting = process.argv.includes('--from-existing');
 
   if (!fromExisting) {
+    const unpackedExe = path.join(ROOT, 'dist', 'win-unpacked', 'ThunderTools.exe');
+    if (process.platform === 'win32' && fs.existsSync(unpackedExe)) {
+      const checkLock = spawnSync(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', `if (Get-Process -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -eq '${unpackedExe.replace(/'/g, "''")}' } catch { $false } }) { exit 2 }`],
+        { windowsHide: true }
+      );
+      if (checkLock.status === 2) {
+        throw new Error(`Feche o processo em execução ${unpackedExe} antes de gerar o patch.`);
+      }
+    }
     run(process.execPath, [path.join(ROOT, 'scripts', 'seal-ai-key.js'), '--require-key']);
     const ebBin = process.platform === 'win32'
       ? path.join(ROOT, 'node_modules', '.bin', 'electron-builder.cmd')
@@ -69,6 +119,7 @@ function main() {
   if (!validation.valid) {
     throw new Error(`Validação do app.asar falhou: ${validation.reason}`);
   }
+  inspectAsarRequiredAssets(ASAR_PATH);
 
   const asarBuf = fs.readFileSync(ASAR_PATH);
   const sha256Asar = sha256Buffer(asarBuf);
@@ -78,6 +129,16 @@ function main() {
 
   fs.mkdirSync(path.dirname(PATCH_OUT_PATH), { recursive: true });
   fs.writeFileSync(PATCH_OUT_PATH, gzBuf);
+
+  // Verificação round-trip em disco para garantir integridade antes da publicação
+  const writtenGzBuf = fs.readFileSync(PATCH_OUT_PATH);
+  if (sha256Buffer(writtenGzBuf) !== sha256Gz) {
+    throw new Error('Falha na verificação round-trip SHA-256 do arquivo .asar.gz gravado em disco.');
+  }
+  const gunzippedBuf = zlib.gunzipSync(writtenGzBuf);
+  if (sha256Buffer(gunzippedBuf) !== sha256Asar) {
+    throw new Error('Falha na verificação round-trip SHA-256 do app.asar descompactado.');
+  }
 
   const today = new Date().toISOString().slice(0, 10);
   const baseArg = process.argv.find(a => a.startsWith('--base-url='));

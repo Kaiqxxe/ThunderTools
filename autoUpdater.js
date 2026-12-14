@@ -260,8 +260,9 @@ async function checkForAppUpdate(options = {}) {
     const sep = manifestUrl.includes('?') ? '&' : '?';
     const res = await httpFetch(`${manifestUrl}${sep}v=${encodeURIComponent(currentVersion)}&_=${Date.now()}`, {
       method: 'GET',
+      cache: 'no-store',
       signal: controller.signal,
-      headers: { Accept: 'application/json' }
+      headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' }
     });
     clearTimeout(timer);
 
@@ -306,6 +307,7 @@ async function checkForAppUpdate(options = {}) {
 
     const result = {
       success: true,
+      checkedAt: Date.now(),
       currentVersion,
       latestVersion,
       hasUpdate,
@@ -398,7 +400,9 @@ async function downloadAndStagePatch(manifest, onProgress = null, options = {}) 
     const httpFetch = options.fetchImpl || getHttpFetch();
     const res = await httpFetch(patchUrl, {
       method: 'GET',
+      cache: 'no-store',
       redirect: 'follow',
+      headers: { 'Cache-Control': 'no-cache' },
       signal: activeDownloadController.signal
     });
 
@@ -539,10 +543,22 @@ function escapePsSingle(str) {
   return String(str || '').replace(/\0/g, '').replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&');
 }
 
+function getUpdaterLogPath() {
+  try {
+    const electron = getElectronModules();
+    if (electron && electron.app && typeof electron.app.getPath === 'function') {
+      const logDir = path.join(electron.app.getPath('userData'), 'logs');
+      rawFs.mkdirSync(logDir, { recursive: true });
+      return path.join(logDir, 'updater.log');
+    }
+  } catch (_) {}
+  return '';
+}
+
 /**
  * Gera o script PowerShell de substituição atômica com backup + watchdog de rollback.
  */
-function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, backupAsarPath, exePath, workDir, skipRelaunch = false }) {
+function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, backupAsarPath, exePath, workDir, logFilePath = '', skipRelaunch = false }) {
   const tempTargetPath = `${targetAsarPath}.new`;
   return [
     "$ErrorActionPreference = 'Stop'",
@@ -553,28 +569,75 @@ function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, ba
     `$Backup = '${escapePsSingle(backupAsarPath)}'`,
     `$Exe = '${escapePsSingle(exePath)}'`,
     `$WorkDir = '${escapePsSingle(workDir)}'`,
+    `$LogFile = '${escapePsSingle(logFilePath)}'`,
     `$SkipRelaunch = ${skipRelaunch ? '$true' : '$false'}`,
+    '',
+    'function Write-UpdaterLog([string]$msg) {',
+    '  if (-not $LogFile) { return }',
+    '  try {',
+    '    $dir = Split-Path -Parent $LogFile',
+    '    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }',
+    '    $line = "[{0}] {1}" -f ([DateTime]::UtcNow.ToString("o")), $msg',
+    '    Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue',
+    '  } catch {}',
+    '}',
+    '',
+    'function Get-MatchingExeProcesses([string]$exeFullPath) {',
+    '  if (-not $exeFullPath) { return @() }',
+    '  $exeBase = [System.IO.Path]::GetFileNameWithoutExtension($exeFullPath)',
+    '  $matched = @()',
+    '  foreach ($proc in (Get-Process -ErrorAction SilentlyContinue)) {',
+    '    try {',
+    '      $pPath = $proc.Path',
+    '      if ($pPath -and ($pPath -eq $exeFullPath)) {',
+    '        $matched += $proc',
+    '        continue',
+    '      }',
+    '      if (-not $pPath -and $exeBase -and ($proc.ProcessName -eq $exeBase)) {',
+    '        $matched += $proc',
+    '      }',
+    '    } catch {',
+    '      if ($exeBase -and ($proc.ProcessName -eq $exeBase)) { $matched += $proc }',
+    '    }',
+    '  }',
+    '  return $matched',
+    '}',
+    '',
+    'Write-UpdaterLog "Iniciando aplicador destacado (ParentPid=$ParentPid Target=$Target)"',
     '',
     '# 1. Aguardar encerramento completo do processo principal e filhos do mesmo executavel para liberar app.asar',
     'if ($ParentPid -gt 0) {',
-    '  for ($w = 0; $w -lt 80; $w++) {',
+    '  for ($w = 0; $w -lt 60; $w++) {',
     '    if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }',
     '    Start-Sleep -Milliseconds 250',
+    '  }',
+    '  if (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {',
+    '    Write-UpdaterLog "ParentPid=$ParentPid ainda ativo apos espera; forcando encerramento..."',
+    '    try { Stop-Process -Id $ParentPid -Force -ErrorAction SilentlyContinue } catch {}',
+    '    Start-Sleep -Milliseconds 400',
     '  }',
     '}',
     'if ($Exe) {',
     '  for ($w = 0; $w -lt 24; $w++) {',
-    '    $stillRunning = Get-Process -ErrorAction SilentlyContinue | Where-Object {',
-    '      try { $_.Path -eq $Exe } catch { $false }',
-    '    }',
-    '    if (-not $stillRunning) { break }',
+    '    $stillRunning = @(Get-MatchingExeProcesses $Exe)',
+    '    if ($stillRunning.Count -eq 0) { break }',
     '    Start-Sleep -Milliseconds 250',
     '  }',
+    '  $lingering = @(Get-MatchingExeProcesses $Exe)',
+    '  if ($lingering.Count -gt 0) {',
+    '    Write-UpdaterLog ("Processos residuais detectados (" + $lingering.Count + "); forcando liberacao de app.asar...")',
+    '    foreach ($lp in $lingering) {',
+    '      try { Stop-Process -Id $lp.Id -Force -ErrorAction SilentlyContinue } catch {}',
+    '    }',
+    '    Start-Sleep -Milliseconds 600',
+    '  }',
     '}',
-    'Start-Sleep -Milliseconds 350',
+    'Start-Sleep -Milliseconds 700',
     '',
     '# 2. Copia no mesmo volume + troca atomica com backup e retentativas (protecao contra lock temporario de antivirus)',
     '$swapped = $false',
+    '$lastSwapErr = ""',
+    '$expectedSize = if (Test-Path -LiteralPath $Staged) { (Get-Item -LiteralPath $Staged).Length } else { 0 }',
     'for ($attempt = 0; $attempt -lt 14; $attempt++) {',
     '  try {',
     '    if (Test-Path -LiteralPath $TempTarget) { Remove-Item -LiteralPath $TempTarget -Force -ErrorAction SilentlyContinue }',
@@ -582,9 +645,13 @@ function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, ba
     '    if (Test-Path -LiteralPath $Backup) { Remove-Item -LiteralPath $Backup -Force -ErrorAction SilentlyContinue }',
     '    if (Test-Path -LiteralPath $Target) { Move-Item -LiteralPath $Target -Destination $Backup -Force }',
     '    Move-Item -LiteralPath $TempTarget -Destination $Target -Force',
-    '    $swapped = $true',
-    '    break',
+    '    if ((Test-Path -LiteralPath $Target) -and ($expectedSize -le 0 -or (Get-Item -LiteralPath $Target).Length -eq $expectedSize)) {',
+    '      $swapped = $true',
+    '      break',
+    '    }',
+    '    throw "Tamanho de destino divergente apos troca atomica."',
     '  } catch {',
+    '    $lastSwapErr = $_.Exception.Message',
     '    if (Test-Path -LiteralPath $TempTarget) { Remove-Item -LiteralPath $TempTarget -Force -ErrorAction SilentlyContinue }',
     '    if ((-not (Test-Path -LiteralPath $Target)) -and (Test-Path -LiteralPath $Backup)) {',
     '      try { Move-Item -LiteralPath $Backup -Destination $Target -Force -ErrorAction SilentlyContinue } catch {}',
@@ -592,19 +659,37 @@ function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, ba
     '    Start-Sleep -Milliseconds 450',
     '  }',
     '}',
+    'if ($swapped) {',
+    '  Write-UpdaterLog "Troca atomica de app.asar concluida ($expectedSize bytes)."',
+    '} else {',
+    '  Write-UpdaterLog "ERRO na troca de app.asar: $lastSwapErr"',
+    '}',
     '',
-    '# 3. Relancar ThunderTools e vigiar crash imediato (rollback automatico para .bak)',
+    '# 3. Relancar ThunderTools e vigiar crash imediato (rollback automatico para .bak) ou lock residual',
     'if (-not $SkipRelaunch -and $Exe -and (Test-Path -LiteralPath $Exe)) {',
-    '  $p = Start-Process -FilePath $Exe -PassThru',
+    '  $ExeDir = Split-Path -Parent $Exe',
+    '  $p = Start-Process -FilePath $Exe -WorkingDirectory $ExeDir -PassThru',
     '  if ($swapped -and $p) {',
     '    Start-Sleep -Milliseconds 2600',
     '    try { $p.Refresh() } catch {}',
-    '    if ($p.HasExited -and $p.ExitCode -ne 0 -and (Test-Path -LiteralPath $Backup)) {',
-    '      try {',
-    '        if (Test-Path -LiteralPath $Target) { Remove-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue }',
-    '        Move-Item -LiteralPath $Backup -Destination $Target -Force',
-    '        Start-Process -FilePath $Exe',
-    '      } catch {}',
+    '    if ($p.HasExited) {',
+    '      if ($p.ExitCode -ne 0 -and (Test-Path -LiteralPath $Backup)) {',
+    '        Write-UpdaterLog ("Crash imediato detectado (exit=" + $p.ExitCode + "); restaurando backup .bak")',
+    '        try {',
+    '          if (Test-Path -LiteralPath $Target) { Remove-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue }',
+    '          Move-Item -LiteralPath $Backup -Destination $Target -Force',
+    '          Start-Process -FilePath $Exe -WorkingDirectory $ExeDir',
+    '        } catch {}',
+    '      } elseif ($p.ExitCode -eq 0) {',
+    '        $other = @(Get-MatchingExeProcesses $Exe)',
+    '        if ($other.Count -eq 0) {',
+    '          Write-UpdaterLog "Nova instancia encerrou com exit=0 sem outra ativa (lock residual); relancando..."',
+    '          Start-Sleep -Milliseconds 1500',
+    '          try { Start-Process -FilePath $Exe -WorkingDirectory $ExeDir } catch {}',
+    '        }',
+    '      }',
+    '    } else {',
+    '      Write-UpdaterLog ("Nova versao em execucao estavel (PID=" + $p.Id + ").")',
     '    }',
     '  }',
     '}',
@@ -635,13 +720,15 @@ function applyStagedPatchAndRestart({ stagedAsarPath, workDir, targetAsarPath, e
   }
 
   const backupAsarPath = `${resolvedTarget}.bak`;
+  const logFilePath = getUpdaterLogPath();
   const scriptContent = buildApplyScriptContent({
     parentPid: resolvedPid,
     stagedAsarPath,
     targetAsarPath: resolvedTarget,
     backupAsarPath,
     exePath: resolvedExe,
-    workDir
+    workDir,
+    logFilePath
   });
   const encodedScript = Buffer.from(scriptContent, 'utf16le').toString('base64');
 
@@ -690,17 +777,22 @@ function cleanupPostUpdateBackup(logFn = null) {
         try { rawFs.unlinkSync(newPath); } catch (_) {}
       }
     }
-    const tmpDir = os.tmpdir();
-    for (const entry of rawFs.readdirSync(tmpDir)) {
-      if (/^thundertools-update-\d+/.test(entry)) {
-        const full = path.join(tmpDir, entry);
-        try {
-          const st = rawFs.statSync(full);
-          if ((Date.now() - st.mtimeMs) > 60 * 60 * 1000) {
-            rawFs.rmSync(full, { recursive: true, force: true });
+    const stagingDirs = new Set([getStagingBaseDir(), os.tmpdir()]);
+    for (const dir of stagingDirs) {
+      if (!dir || !rawFs.existsSync(dir)) continue;
+      try {
+        for (const entry of rawFs.readdirSync(dir)) {
+          if (/^thundertools-update-\d+/.test(entry)) {
+            const full = path.join(dir, entry);
+            try {
+              const st = rawFs.statSync(full);
+              if ((Date.now() - st.mtimeMs) > 60 * 60 * 1000) {
+                rawFs.rmSync(full, { recursive: true, force: true });
+              }
+            } catch (_) {}
           }
-        } catch (_) {}
-      }
+        }
+      } catch (_) {}
     }
   } catch (_) {}
 }

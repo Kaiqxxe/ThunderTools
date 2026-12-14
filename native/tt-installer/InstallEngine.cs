@@ -380,6 +380,7 @@ namespace TTInstaller
                 });
 
                 CleanupLegacyNsisUninstallEntries();
+                CleanupStaleAutostartEntries(removeComEntry: false, installedExePath: appExePath);
                 RegisterUninstallEntry(installDir, appExePath, uninstallerPath, version);
                 ShellHelpers.NotifyShellAssociationChanged();
 
@@ -461,6 +462,7 @@ namespace TTInstaller
                 });
 
                 RemoveUninstallEntries();
+                CleanupStaleAutostartEntries(removeComEntry: true, installedExePath: null);
                 ShellHelpers.NotifyShellAssociationChanged();
 
                 progress?.Report(new InstallProgress
@@ -498,20 +500,30 @@ namespace TTInstaller
             catch { }
         }
 
-        public static void LaunchInstalledApp(string installDir)
+        public static bool LaunchInstalledApp(string installDir, out string error)
         {
+            error = null;
             try
             {
                 string exePath = Path.Combine(installDir, AppExeName);
-                if (!File.Exists(exePath)) return;
+                if (!File.Exists(exePath))
+                {
+                    error = $"Executável não encontrado em:\n{exePath}";
+                    return false;
+                }
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = exePath,
                     WorkingDirectory = installDir,
                     UseShellExecute = true
                 });
+                return true;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
         }
 
         private static bool IsSafeThunderToolsDirectory(string dir)
@@ -738,6 +750,45 @@ namespace TTInstaller
                 catch { }
             }
             CleanupLegacyNsisUninstallEntries();
+        }
+
+        private static void CleanupStaleAutostartEntries(bool removeComEntry, string installedExePath)
+        {
+            const string runSubKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+            try
+            {
+                using (var runKey = Registry.CurrentUser.OpenSubKey(runSubKey, true))
+                {
+                    if (runKey == null) return;
+
+                    // Remove entrada legada sem AppUserModelId (v2.1.3 e anteriores)
+                    try { runKey.DeleteValue("electron.app.ThunderTools", false); } catch { }
+
+                    var existingCom = runKey.GetValue(AppId) as string;
+                    if (!string.IsNullOrEmpty(existingCom))
+                    {
+                        if (removeComEntry)
+                        {
+                            try { runKey.DeleteValue(AppId, false); } catch { }
+                        }
+                        else if (!string.IsNullOrWhiteSpace(installedExePath))
+                        {
+                            // Corrige se apontava para pasta dist/win-unpacked de desenvolvimento ou outra pasta antiga
+                            bool pointsToRepoBuild = existingCom.IndexOf(@"\win-unpacked\", StringComparison.OrdinalIgnoreCase) >= 0;
+                            bool pointsElsewhere = existingCom.IndexOf(installedExePath, StringComparison.OrdinalIgnoreCase) < 0;
+                            if (pointsToRepoBuild || pointsElsewhere)
+                            {
+                                try
+                                {
+                                    runKey.SetValue(AppId, $"\"{installedExePath}\" --autostart", RegistryValueKind.String);
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
         }
 
         private static void TryDeleteShortcuts()

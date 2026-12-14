@@ -1669,7 +1669,7 @@ try {
           nodeIntegration: false,
           contextIsolation: true,
           plugins: isCustomMode && customFileCheck.ext === '.pdf',
-          sandbox: true,
+          sandbox: false,
           webviewTag: false,
           allowRunningInsecureContent: false,
           experimentalFeatures: false,
@@ -1962,20 +1962,26 @@ $spOk = ($null -ne $sp -and $sp.Status -eq 'Running')
   _applyElectronLoginItem(active) {
     if (process.platform !== 'win32') return;
 
+    // Nunca sobrescreve autostart do Windows em modo dev, testes (--user-data-dir) ou builds unpacked locais
+    const hasCustomUserData = process.argv.some(a => String(a || '').startsWith('--user-data-dir='));
+    const isRepoUnpackedBuild = /[\\/](?:dist|dist-[^\\/]+)[\\/]win-unpacked[\\/]thundertools\.exe$/i.test(process.execPath);
+    if (!app.isPackaged || hasCustomUserData || isRepoUnpackedBuild) {
+      if (!app.isPackaged && !active) {
+        try {
+          app.setLoginItemSettings({ openAtLogin: false, path: process.execPath, args: [app.getAppPath(), '--autostart'] });
+        } catch (_) {}
+      }
+      this._log('[PrinterMaintenance] Autostart do Windows reservado ao executável instalado.');
+      return;
+    }
+
     let targetExe = process.execPath;
     /** @type {string[]} */
     let launchArgs = ['--autostart'];
 
-    if (app.isPackaged) {
-      const portableExe = process.env.PORTABLE_EXECUTABLE_FILE;
-      if (portableExe && fs.existsSync(portableExe)) {
-        targetExe = portableExe;
-      }
-      launchArgs = ['--autostart'];
-    } else {
-      // Em modo de desenvolvimento (npm start), passa o caminho da aplicação antes da flag
-      targetExe = process.execPath;
-      launchArgs = [app.getAppPath(), '--autostart'];
+    const portableExe = process.env.PORTABLE_EXECUTABLE_FILE;
+    if (portableExe && fs.existsSync(portableExe)) {
+      targetExe = portableExe;
     }
 
     app.setLoginItemSettings({
@@ -1983,6 +1989,19 @@ $spOk = ($null -ne $sp -and $sp.Status -eq 'Running')
       path: targetExe,
       args: launchArgs
     });
+
+    // Remove entrada legada pre-v2.1.5 (sem AppUserModelId) para evitar inicialização duplicada no login
+    if (typeof this._runPs === 'function') {
+      const cleanScript = `
+$runPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+if (Test-Path $runPath) {
+  $props = Get-ItemProperty -Path $runPath -ErrorAction SilentlyContinue
+  if ($props -and $props.PSObject.Properties['electron.app.ThunderTools']) {
+    Remove-ItemProperty -Path $runPath -Name 'electron.app.ThunderTools' -ErrorAction SilentlyContinue
+  }
+}`;
+      this._runPs(cleanScript, 4000).catch(() => {});
+    }
   }
 
   // ════════════════════════════════════════════════════════════════════════════
@@ -2074,7 +2093,7 @@ $spOk = ($null -ne $sp -and $sp.Status -eq 'Running')
         preload: path.join(this._appRoot, 'widgetPreload.js'),
         contextIsolation: true,
         nodeIntegration: false,
-        sandbox: true,
+        sandbox: false,
         webviewTag: false,
         allowRunningInsecureContent: false,
         experimentalFeatures: false,
@@ -2160,8 +2179,8 @@ $spOk = ($null -ne $sp -and $sp.Status -eq 'Running')
   }
 
   /**
-   * Mantém o widget visível e acima de todos os aplicativos quando houver falha na impressão/Spooler,
-   * abrindo temporariamente mesmo se `widgetEnabled` estiver desligado e recolhendo após a recuperação.
+   * Destaca o Widget já autorizado pelo usuário quando houver falha na impressão/Spooler.
+   * Nunca abre o Widget automaticamente se `widgetEnabled` estiver desativado pelo usuário.
    * @param {any} state
    */
   syncAgentAlertState(state) {
@@ -2171,14 +2190,20 @@ $spOk = ($null -ne $sp -and $sp.Status -eq 'Running')
     const agentAlertsOn = settings.errorAlertsEnabled !== false &&
       (!this._getAgentErrorAlertsEnabled || this._getAgentErrorAlertsEnabled() !== false);
 
-    if (!settings.verificationEnabled || !agentAlertsOn) {
+    if (!settings.verificationEnabled || !agentAlertsOn || !settings.widgetEnabled) {
       this._activeAgentAlertKey = '';
       if (this._widgetWindow && !this._widgetWindow.isDestroyed()) {
         this._widgetWindow.setAlwaysOnTop(false);
+        if (!settings.widgetEnabled) {
+          this._temporaryAlertWindow = false;
+          this.closeWidgetWindow();
+        }
       }
-      if (this._temporaryAlertWindow && !settings.widgetEnabled) {
-        this._temporaryAlertWindow = false;
-        this.closeWidgetWindow();
+      if (this._tray && state && state.status === 'alert' && agentAlertsOn && settings.verificationEnabled) {
+        try {
+          const shortMsg = String(state.simple || 'Alerta no Spooler').slice(0, 96);
+          this._tray.setToolTip(`ThunderTools • ⚠ ${shortMsg}`);
+        } catch (_) {}
       }
       return;
     }
@@ -2196,9 +2221,8 @@ $spOk = ($null -ne $sp -and $sp.Status -eq 'Running')
       }
 
       const isWidgetOpen = Boolean(this._widgetWindow && !this._widgetWindow.isDestroyed());
+      this._temporaryAlertWindow = false;
       if (!isWidgetOpen) {
-        const persistent = Boolean(this._store.getPrinterMaintenance().widgetEnabled);
-        this._temporaryAlertWindow = !persistent;
         this.showWidgetWindow({ alwaysOnTopAlert: true });
       } else {
         this._widgetWindow.setAlwaysOnTop(true, 'screen-saver');
@@ -2215,19 +2239,6 @@ $spOk = ($null -ne $sp -and $sp.Status -eq 'Running')
 
     if (this._widgetWindow && !this._widgetWindow.isDestroyed()) {
       this._widgetWindow.setAlwaysOnTop(false);
-    }
-
-    if (this._temporaryAlertWindow && !this._store.getPrinterMaintenance().widgetEnabled) {
-      if (this._temporaryAlertCloseTimer) clearTimeout(this._temporaryAlertCloseTimer);
-      this._temporaryAlertCloseTimer = setTimeout(() => {
-        this._temporaryAlertCloseTimer = null;
-        if (this._isDisposed) return;
-        const stillTemporary = this._temporaryAlertWindow && !this._store.getPrinterMaintenance().widgetEnabled;
-        if (stillTemporary && !this._activeAgentAlertKey) {
-          this._temporaryAlertWindow = false;
-          this.closeWidgetWindow();
-        }
-      }, 4500);
     }
   }
 
@@ -2793,7 +2804,7 @@ $info = Get-WinEvent -ListLog 'Microsoft-Windows-PrintService/Operational' -Erro
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
-        sandbox: true,
+        sandbox: false,
         webviewTag: false,
         devTools: false
       }
@@ -3087,7 +3098,7 @@ $info = Get-WinEvent -ListLog 'Microsoft-Windows-PrintService/Operational' -Erro
           webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
-            sandbox: true,
+            sandbox: false,
             webviewTag: false,
             allowRunningInsecureContent: false,
             experimentalFeatures: false,

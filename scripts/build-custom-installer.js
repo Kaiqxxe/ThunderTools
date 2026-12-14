@@ -57,10 +57,13 @@ function main() {
 
   fs.mkdirSync(OBJ_DIR, { recursive: true });
 
-  // 1. Compacta dist/win-unpacked em obj/payload.zip (reaproveita cache se win-unpacked não mudou)
+  // 1. Compacta dist/win-unpacked em obj/payload.zip (reaproveita cache se win-unpacked e app.asar não mudaram)
   const forceZip = process.argv.includes('--force-zip');
   const unpackedExeMtime = fs.statSync(path.join(UNPACKED_DIR, 'ThunderTools.exe')).mtimeMs;
-  const canReuseZip = !forceZip && fs.existsSync(PAYLOAD_ZIP) && fs.statSync(PAYLOAD_ZIP).mtimeMs >= unpackedExeMtime;
+  const unpackedAsarPath = path.join(UNPACKED_DIR, 'resources', 'app.asar');
+  const unpackedAsarMtime = fs.existsSync(unpackedAsarPath) ? fs.statSync(unpackedAsarPath).mtimeMs : 0;
+  const latestUnpackedMtime = Math.max(unpackedExeMtime, unpackedAsarMtime);
+  const canReuseZip = !forceZip && fs.existsSync(PAYLOAD_ZIP) && fs.statSync(PAYLOAD_ZIP).mtimeMs >= latestUnpackedMtime;
 
   if (canReuseZip) {
     const zipSize = fs.statSync(PAYLOAD_ZIP).size;

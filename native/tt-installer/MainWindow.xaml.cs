@@ -476,7 +476,15 @@ namespace TTInstaller
             }
             else if (!_isUninstallMode && LaunchAfterFinishCheck.IsChecked == true)
             {
-                InstallEngine.LaunchInstalledApp(_activeInstallDir);
+                if (!InstallEngine.LaunchInstalledApp(_activeInstallDir, out string launchErr))
+                {
+                    MessageBox.Show(
+                        this,
+                        $"A instalação foi concluída, mas não foi possível iniciar o ThunderTools automaticamente.\n\n{launchErr}",
+                        "ThunderTools",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
             }
             Close();
         }

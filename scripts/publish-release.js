@@ -44,6 +44,7 @@ function parseArgs(argv) {
     notes: [],
     patchOnly: false,
     siteOnly: false,
+    buildOnly: false,
     skipBuild: false,
     withAssets: false,
     dryRun: false,
@@ -55,6 +56,7 @@ function parseArgs(argv) {
   for (const arg of argv) {
     if (arg === '--patch-only') opts.patchOnly = true;
     else if (arg === '--site-only') opts.siteOnly = true;
+    else if (arg === '--build-only') opts.buildOnly = true;
     else if (arg === '--skip-build') opts.skipBuild = true;
     else if (arg === '--with-assets') opts.withAssets = true;
     else if (arg === '--dry-run') opts.dryRun = true;
@@ -150,6 +152,7 @@ function stripMarkdownToPlain(md) {
 function markdownInlineToHtml(md) {
   let out = escapeHtml(md);
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
   out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
   return out;
 }
@@ -183,10 +186,11 @@ function updateAppVersionFiles(newVersion) {
   const pkgRaw = fs.readFileSync(PKG_PATH, 'utf8');
   const pkg = JSON.parse(pkgRaw);
   const oldVersion = String(pkg.version || '').trim();
-  if (oldVersion === newVersion) return;
 
-  pkg.version = newVersion;
-  fs.writeFileSync(PKG_PATH, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+  if (oldVersion !== newVersion) {
+    pkg.version = newVersion;
+    fs.writeFileSync(PKG_PATH, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+  }
 
   if (fs.existsSync(LOCK_PATH)) {
     const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'));
@@ -197,14 +201,28 @@ function updateAppVersionFiles(newVersion) {
     fs.writeFileSync(LOCK_PATH, JSON.stringify(lock, null, 2) + '\n', 'utf8');
   }
 
-  // Atualiza fallback exibido no cabeçalho/modais antes do IPC responder
+  // Atualiza fallback exibido no cabeçalho/rodapé/splash/modais antes do IPC responder
   const idxHtmlPath = path.join(ROOT, 'index.html');
   let idxHtml = fs.readFileSync(idxHtmlPath, 'utf8');
   idxHtml = idxHtml.replace(
     /<span id="app-update-btn-label">v[^<]+<\/span>/,
     `<span id="app-update-btn-label">v${newVersion}</span>`
   );
+  idxHtml = idxHtml.replace(
+    /<span class="tt-footer-version">ThunderTools v[^<\s]+ \(Windows 64-bit\)<\/span>/,
+    `<span class="tt-footer-version">ThunderTools v${newVersion} (Windows 64-bit)</span>`
+  );
   fs.writeFileSync(idxHtmlPath, idxHtml, 'utf8');
+
+  const splashHtmlPath = path.join(ROOT, 'splash.html');
+  if (fs.existsSync(splashHtmlPath)) {
+    let splashHtml = fs.readFileSync(splashHtmlPath, 'utf8');
+    splashHtml = splashHtml.replace(
+      /<span class="version-pill" id="splash-version">v[^<]+<\/span>/,
+      `<span class="version-pill" id="splash-version">v${newVersion}</span>`
+    );
+    fs.writeFileSync(splashHtmlPath, splashHtml, 'utf8');
+  }
 
   const rendererPath = path.join(ROOT, 'renderer.js');
   let rendererSrc = fs.readFileSync(rendererPath, 'utf8');
@@ -228,7 +246,7 @@ function updateAppVersionFiles(newVersion) {
     fs.writeFileSync(updateModalPath, updModalSrc, 'utf8');
   }
 
-  console.log(`[Version] Versão atualizada: v${oldVersion} -> v${newVersion}`);
+  console.log(`[Version] Arquivos do app sincronizados: v${oldVersion} -> v${newVersion}`);
 }
 
 function ensureChangelogForVersion(version, titleArg, notesArg) {
@@ -422,6 +440,14 @@ function syncWebsiteHtml(releaseMeta, changelogSections) {
   html = html.replace(/<strong id="dl-portable-size">[^<]+<\/strong>/, `<strong id="dl-portable-size">${escapeHtml(portable.size_label)}</strong>`);
   html = html.replace(/<span class="btn-size-tag" id="hero-portable-size">[^<]+<\/span>/, `<span class="btn-size-tag" id="hero-portable-size">${escapeHtml(portable.size_label)}</span>`);
   html = html.replace(/<strong id="dl-portable-sha">[^<]+<\/strong>/, `<strong id="dl-portable-sha">${escapeHtml(portable.sha256)}</strong>`);
+  if (releaseMeta.patch && releaseMeta.patch.size_bytes > 0) {
+    const patchSizeLabel = `~${formatSizeMbPt(releaseMeta.patch.size_bytes)}`;
+    html = html.replace(/<span class="js-patch-size">[^<]+<\/span>/g, `<span class="js-patch-size">${escapeHtml(patchSizeLabel)}</span>`);
+  }
+  html = html.replace(
+    /(const verText = data\.version \? `v\$\{data\.version\}` : ')v[^']+(';)/,
+    `$1v${ver}$2`
+  );
 
   if (Array.isArray(changelogSections) && changelogSections.length > 0) {
     const itemsHtml = changelogSections.map((sec, idx) => {
@@ -492,7 +518,20 @@ async function verifyLiveDeploy(deployCfg, releaseMeta) {
     throw new Error(`api/downloads.php versão inesperada: ${dlJson.version}`);
   }
 
-  console.log(`[Verify] OK! v${releaseMeta.version} ativa, api/update.php + api/downloads.php + patch CDN (${patchBuf.length} bytes, SHA-256 verificado).`);
+  for (const key of ['setup', 'portable']) {
+    const art = releaseMeta.artifacts && releaseMeta.artifacts[key];
+    if (!art || !art.url) continue;
+    const headRes = await fetch(`${art.url}?${bust}`, { method: 'HEAD', cache: 'no-store' });
+    if (!headRes.ok) {
+      throw new Error(`Artefato ${key} retornou HTTP ${headRes.status} (${art.url})`);
+    }
+    const cl = Number(headRes.headers.get('content-length') || 0);
+    if (cl > 0 && art.size_bytes > 0 && cl !== art.size_bytes) {
+      throw new Error(`Artefato ${key} com tamanho divergente no CDN (${cl} vs ${art.size_bytes} bytes).`);
+    }
+  }
+
+  console.log(`[Verify] OK! v${releaseMeta.version} ativa, api/update.php + api/downloads.php + patch CDN (${patchBuf.length} bytes, SHA-256 verificado) + instalador/portátil OK.`);
 }
 
 function collectWebsiteUploads(remotePublicHtml, withAssets) {
@@ -542,7 +581,7 @@ async function main() {
   console.log('==============================================================');
 
   if (!opts.siteOnly) {
-    if (!opts.dryRun && targetVersion !== pkg.version) {
+    if (!opts.dryRun) {
       updateAppVersionFiles(targetVersion);
     }
 
@@ -567,13 +606,27 @@ async function main() {
     const portableRemoteName = `ThunderTools.${targetVersion}.exe`;
 
     if (!opts.skipBuild && !opts.dryRun) {
-      runStep(process.execPath, [path.join(ROOT, 'scripts', 'build-patch.js'), `--base-url=${releaseBaseUrl}`]);
-
-      if (!opts.patchOnly) {
+      if (opts.patchOnly) {
+        runStep(process.execPath, [path.join(ROOT, 'scripts', 'build-patch.js'), `--base-url=${releaseBaseUrl}`]);
+      } else {
+        // Build único para garantir exatamente o mesmo app.asar entre patch, portátil e instalador
+        const unpackedExe = path.join(ROOT, 'dist', 'win-unpacked', 'ThunderTools.exe');
+        if (process.platform === 'win32' && fs.existsSync(unpackedExe)) {
+          const checkLock = spawnSync(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-Command', `if (Get-Process -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -eq '${unpackedExe.replace(/'/g, "''")}' } catch { $false } }) { exit 2 }`],
+            { windowsHide: true }
+          );
+          if (checkLock.status === 2) {
+            throw new Error(`Feche o processo em execução ${unpackedExe} antes de compilar a release.`);
+          }
+        }
+        runStep(process.execPath, [path.join(ROOT, 'scripts', 'seal-ai-key.js'), '--require-key']);
         const ebBin = process.platform === 'win32'
           ? path.join(ROOT, 'node_modules', '.bin', 'electron-builder.cmd')
           : path.join(ROOT, 'node_modules', '.bin', 'electron-builder');
-        runStep(ebBin, ['--win', 'portable', '--x64']);
+        runStep(ebBin, ['--win', 'dir', 'portable', '--x64']);
+        runStep(process.execPath, [path.join(ROOT, 'scripts', 'build-patch.js'), '--from-existing', `--base-url=${releaseBaseUrl}`]);
         runStep(process.execPath, [path.join(ROOT, 'scripts', 'build-custom-installer.js'), '--force-zip']);
       }
     }
@@ -592,6 +645,13 @@ async function main() {
     }
 
     const patchManifest = JSON.parse(fs.readFileSync(patchManifestPath, 'utf8'));
+    const winUnpackedAsar = path.join(ROOT, 'dist', 'win-unpacked', 'resources', 'app.asar');
+    if (fs.existsSync(winUnpackedAsar)) {
+      const unpackedSha = sha256File(winUnpackedAsar);
+      if (unpackedSha !== patchManifest.patch.sha256_asar) {
+        throw new Error(`app.asar de dist/win-unpacked (${unpackedSha}) diverge do patch (${patchManifest.patch.sha256_asar}).`);
+      }
+    }
     const existingArtifacts = readExistingReleaseFromConfigPhp();
     const binariesToUpload = [
       { localPath: patchLocalPath, remotePath: `${deployCfg.remotePublicHtml}/releases/${patchRemoteName}` }
@@ -676,6 +736,11 @@ async function main() {
       'utf8'
     );
     syncWebsiteHtml(releaseMeta, changelogSections);
+
+    if (opts.buildOnly) {
+      console.log(`\n[Build-Only] Artefatos, manifesto e landing page preparados localmente para v${targetVersion} (upload SFTP ignorado).`);
+      return;
+    }
 
     const webUploads = collectWebsiteUploads(deployCfg.remotePublicHtml, opts.withAssets);
     // config.php vai POR ÚLTIMO para que a API só anuncie a nova versão depois dos binários prontos!

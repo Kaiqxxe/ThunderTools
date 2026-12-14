@@ -1,5 +1,22 @@
 # ThunderTools — Changelog
 
+## v2.2.6 — Abertura Garantida, Instalador Aprimorado & Widget Sob Permissao
+
+- Abertura Garantida Pos-Instalacao: compatibilidade completa de sandbox (--no-sandbox e sandbox: false em todas as janelas) com elevacao de administrador, recuperacao segura de instancia travada e diagnostico de boot/GPU.
+- Instalador WPF Aprimorado: atalhos e inicializacao imediata ao concluir marcados por padrao, com aviso detalhado caso o executavel falhe ao abrir.
+- Widget Desktop Sob Permissao: desativado por padrao em instalacoes limpas, sem ativacao forcada no assistente de impressoras e sem abertura automatica por alertas quando desligado.
+
+---
+
+## v2.2.5 — Estabilidade de Abertura, Isolamento de Instância & Gerador/Updater Blindados
+
+- **Abertura Garantida do App Instalado:** Isolamento de perfil e AppUserModelId do ambiente de desenvolvimento (`ThunderTools-Dev`), prevenção contra bloqueio de lockfile e proteção do autostart no Windows (`--autostart`) para o executável oficial.
+- **Foco & Instância Única Confiáveis:** Correção na condição de corrida da segunda instância durante o boot e elevação segura da janela para o primeiro plano ao reabrir pela bandeja ou atalho.
+- **Auto-Updater E2E Blindado com Log & Watchdog:** Liberação explícita do lockfile antes do reinício, encerramento garantido de processos residuais que travam o `app.asar`, log dedicado (`updater.log`), limpeza do staging em `userData` e rollback automático em caso de falha.
+- **Gerador de Atualizações & Instalador Consistentes:** Pipeline de build unificado garantindo exatamente o mesmo `app.asar` selado entre patch (`.asar.gz`), versão portátil e instalador WPF, verificação round-trip SHA-256, sincronização integral de versões e limpeza de entradas legadas de inicialização no Windows.
+
+---
+
 ## v2.1.5 — Janela Central de Atualizações Automáticas no Meio da Tela
 
 - **Janela Central de Atualizações Automáticas:** Sempre que uma nova versão for lançada, o ThunderTools abre automaticamente uma janela dedicada no meio da tela com o aviso completo, mesmo quando o app principal estiver minimizado ou oculto na bandeja do sistema (`--autostart` / System Tray).

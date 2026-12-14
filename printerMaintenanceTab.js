@@ -2238,15 +2238,15 @@ export async function showPrinterMaintenanceModal(ctx = {}) {
         const nowTs = Date.now();
         const res = await pmApi.updateSettings({
           lastPurgeTimestamp: nowTs,
-          widgetEnabled: true,
           verificationEnabled: true
         });
         if (res && res.state) renderPayload(res.state);
 
+        const widgetActiveNow = Boolean(res && res.state && res.state.settings && res.state.settings.widgetEnabled);
         toast(
           'success',
           'Assistente de Impressão Ativado',
-          `Ciclo de ${settings.cycleIntervalDays} dias iniciado para "${printerName}" e Widget ativo na Área de Trabalho!`
+          `Ciclo de ${settings.cycleIntervalDays} dias iniciado para "${printerName}"${widgetActiveNow ? ' e Widget ativo na Área de Trabalho!' : '.'}`
         );
         addToHistory(
           `Assistente Preventivo Ativado: ${printerName}`,
@@ -2281,9 +2281,10 @@ export async function showPrinterMaintenanceModal(ctx = {}) {
       try {
         const result = await pmApi.executeSilentPurge('manual');
         if (result && result.success) {
-          await pmApi.updateSettings({ widgetEnabled: true, verificationEnabled: true });
+          const updRes = await pmApi.updateSettings({ verificationEnabled: true });
+          const widgetActiveNow = Boolean(updRes && updRes.state && updRes.state.settings && updRes.state.settings.widgetEnabled);
           feedbackEl.className = 'pm-wiz-feedback ok';
-          feedbackEl.textContent = `Purga concluída com sucesso! Ciclo de ${settings.cycleIntervalDays} dias iniciado e Widget ativo.`;
+          feedbackEl.textContent = `Purga concluída com sucesso! Ciclo de ${settings.cycleIntervalDays} dias iniciado${widgetActiveNow ? ' e Widget ativo' : ''}.`;
           toast('success', 'Assistente Concluído com Sucesso', `1ª purga enviada para "${printerName}" e ciclo preventivo ativado!`);
           addToHistory(
             `Purga Preventiva CMYK: ${printerName}`,

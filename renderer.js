@@ -5581,6 +5581,10 @@ function initAppUpdateController() {
   const updateButtonVisual = (info) => {
     if (!info || !info.success) return;
     cachedInfo = info;
+    const footerVerEl = document.querySelector('.tt-footer-version');
+    if (footerVerEl && info.currentVersion) {
+      footerVerEl.textContent = `ThunderTools v${info.currentVersion} (Windows 64-bit)`;
+    }
     if (info.hasUpdate) {
       btn.classList.add('has-update');
       if (labelEl) labelEl.textContent = `v${info.currentVersion} → v${info.latestVersion}`;
@@ -5605,7 +5609,7 @@ function initAppUpdateController() {
       updateButtonVisual(fresh);
       showAppUpdateModal(fresh);
     } catch (err) {
-      showAppUpdateModal({ success: false, currentVersion: cachedInfo?.currentVersion || '2.1.5', error: err.message });
+      showAppUpdateModal({ success: false, currentVersion: cachedInfo?.currentVersion || '2.2.6', error: err.message });
     } finally {
       btn.disabled = false;
     }

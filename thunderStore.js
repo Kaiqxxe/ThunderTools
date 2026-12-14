@@ -39,7 +39,7 @@ function createDefaultStoreData() {
       documentMode: 'default',
       customFilePath: null,
       startWithWindows: false,
-      widgetEnabled: true,
+      widgetEnabled: false,
       verificationEnabled: true,
       hideWarnings: false,
       errorAlertsEnabled: true,

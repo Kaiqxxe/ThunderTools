@@ -351,8 +351,8 @@
                   <TextBlock Text="ATALHOS E ACESSO RÁPIDO" FontSize="10.5" FontWeight="Bold" Foreground="#818CF8" Margin="0,22,0,9"/>
                   <Border CornerRadius="12" Background="#121A33" BorderBrush="#24818CF8" BorderThickness="1" Padding="15,13">
                     <StackPanel>
-                      <CheckBox x:Name="DesktopShortcutCheck" Style="{StaticResource ModernCheckBoxStyle}" IsChecked="False" Content="Criar atalho na Área de Trabalho" Margin="0,0,0,12"/>
-                      <CheckBox x:Name="StartMenuShortcutCheck" Style="{StaticResource ModernCheckBoxStyle}" IsChecked="False" Content="Criar atalho no Menu Iniciar (todos os usuários)"/>
+                      <CheckBox x:Name="DesktopShortcutCheck" Style="{StaticResource ModernCheckBoxStyle}" IsChecked="True" Content="Criar atalho na Área de Trabalho" Margin="0,0,0,12"/>
+                      <CheckBox x:Name="StartMenuShortcutCheck" Style="{StaticResource ModernCheckBoxStyle}" IsChecked="True" Content="Criar atalho no Menu Iniciar (todos os usuários)"/>
                     </StackPanel>
                   </Border>
                 </StackPanel>
@@ -442,7 +442,7 @@
                     </Grid>
                   </Border>
 
-                  <CheckBox x:Name="LaunchAfterFinishCheck" Style="{StaticResource ModernCheckBoxStyle}" IsChecked="False" Content="Iniciar o ThunderTools agora"/>
+                  <CheckBox x:Name="LaunchAfterFinishCheck" Style="{StaticResource ModernCheckBoxStyle}" IsChecked="True" Content="Iniciar o ThunderTools agora"/>
                 </StackPanel>
               </DockPanel>
 
