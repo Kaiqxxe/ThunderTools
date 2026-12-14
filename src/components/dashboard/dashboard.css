@@ -57,6 +57,7 @@ body[data-theme="light"] {
    ========================================================================== */
 
 #tab-inicio {
+  --tt-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --inicio-bg: #0c0d10;
   --inicio-surface: #111318;
   --inicio-surface-hover: #161920;
@@ -120,17 +121,17 @@ body[data-theme="light"] #tab-inicio {
   min-height: 0 !important;
   flex-direction: column !important;
   flex-wrap: nowrap !important;
-  gap: 20px !important;
+  gap: 10px !important;
   width: 100% !important;
   max-width: 100% !important;
   box-sizing: border-box !important;
-  padding: 20px 28px 24px 28px !important;
+  padding: 10px 24px 12px 24px !important;
   background: var(--inicio-bg) !important;
   color: var(--inicio-text-primary);
   font-variant-numeric: tabular-nums;
   overflow-y: auto !important;
   overflow-x: hidden !important;
-  animation: fadeIn 0.2s ease-out !important;
+  animation: none !important;
 }
 
 #tab-inicio section {
@@ -160,14 +161,14 @@ body[data-theme="light"] #tab-inicio {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 7px;
 }
 
 #tab-inicio .tt-diag-main-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 24px;
+  gap: 18px;
   width: 100%;
 }
 
@@ -278,11 +279,11 @@ body[data-theme="light"] #tab-inicio {
 }
 
 #tab-inicio .tt-diag-headline {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.02em;
-  line-height: 1.25;
-  margin: 2px 0 0 0;
+  line-height: 1.22;
+  margin: 1px 0 0 0;
   color: var(--inicio-text-primary);
 }
 
@@ -292,8 +293,8 @@ body[data-theme="light"] #tab-inicio {
 
 #tab-inicio .tt-diag-subtext {
   color: var(--inicio-text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 12.5px;
+  line-height: 1.42;
   margin: 0;
   max-width: 72ch;
 }
@@ -406,10 +407,10 @@ body[data-theme="light"] #tab-inicio {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-top: 4px;
+  padding-top: 0;
   padding-left: 36px;
   border-top: none;
-  min-height: 28px;
+  min-height: 22px;
   width: 100%;
   flex-wrap: wrap;
 }
@@ -494,16 +495,16 @@ body[data-theme="light"] #tab-inicio {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 0;
+  gap: 9px;
+  padding: 8px 0;
   background: transparent;
   border: none;
   border-top: 1px solid var(--inicio-divider);
   border-bottom: 1px solid var(--inicio-divider);
   border-radius: 0;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--inicio-text-secondary);
-  line-height: 1.5;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
 
@@ -524,7 +525,7 @@ body[data-theme="light"] #tab-inicio {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 #tab-inicio .tt-section-header {
@@ -534,7 +535,7 @@ body[data-theme="light"] #tab-inicio {
 }
 
 #tab-inicio .tt-section-title {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--inicio-text-secondary);
   letter-spacing: -0.01em;
@@ -558,12 +559,12 @@ body[data-theme="light"] #tab-inicio {
   -webkit-backdrop-filter: none;
   border: none;
   border-radius: 0;
-  padding: 16px 18px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
-  min-height: 176px;
+  gap: 6px;
+  min-height: 130px;
   position: relative;
   overflow: hidden;
   box-shadow: none;
@@ -659,9 +660,9 @@ body[data-theme="light"] #tab-inicio {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--inicio-divider);
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--inicio-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -679,7 +680,7 @@ body[data-theme="light"] #tab-inicio {
 
 /* Gráficos Waveform (CPU e Rede) */
 #tab-inicio .tt-chart-canvas-container {
-  height: 82px;
+  height: 66px;
   width: 100%;
   position: relative;
 }
@@ -709,15 +710,20 @@ body[data-theme="light"] #tab-inicio {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 20px;
-  padding: 2px 0;
+  gap: 16px;
+  padding: 0;
 }
 
 #tab-inicio .tt-donut-circle {
   position: relative;
-  width: 104px;
-  height: 104px;
+  width: 86px;
+  height: 86px;
   flex-shrink: 0;
+}
+
+#tab-inicio .tt-donut-circle svg {
+  width: 86px !important;
+  height: 86px !important;
 }
 
 #tab-inicio .tt-donut-center-text {
@@ -777,11 +783,16 @@ body[data-theme="light"] #tab-inicio {
 #tab-inicio .tt-temp-wrapper {
   position: relative;
   width: 100%;
-  height: 80px;
+  height: 68px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+}
+
+#tab-inicio .tt-temp-wrapper svg {
+  width: 118px !important;
+  height: 70px !important;
 }
 
 #tab-inicio .tt-temp-center-text {
@@ -883,14 +894,15 @@ body[data-theme="light"] #tab-inicio {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 12px;
-  min-height: 76px;
+  gap: 8px;
+  min-height: 62px;
 }
 
 #tab-inicio .tt-disk-readout {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 #tab-inicio .tt-disk-pct-wrap {
@@ -926,11 +938,14 @@ body[data-theme="light"] #tab-inicio {
 }
 
 #tab-inicio .tt-linear-disk-fill {
+  width: 100%;
   height: 100%;
   border-radius: 4px;
   background: var(--inicio-accent);
   box-shadow: none;
-  transition: width 0.5s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.3s ease;
+  transform-origin: left center;
+  transform: scaleX(0.35);
+  transition: transform 420ms var(--tt-ease-out), background-color 220ms ease;
 }
 
 /* Tag neutra de adaptador de rede */
@@ -952,11 +967,16 @@ body[data-theme="light"] #tab-inicio {
 #tab-inicio .tt-speedometer-wrapper {
   position: relative;
   width: 100%;
-  height: 88px;
+  height: 72px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+}
+
+#tab-inicio .tt-speedometer-wrapper svg {
+  width: 132px !important;
+  height: 74px !important;
 }
 
 #tab-inicio .tt-speed-center-text {
@@ -1004,11 +1024,11 @@ body[data-theme="light"] #tab-inicio {
   border-top: 1px solid var(--inicio-divider);
   border-radius: 0;
   box-shadow: none;
-  padding: 20px 0 0 0;
+  padding: 9px 0 0 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   flex-wrap: wrap;
 }
 
@@ -1030,11 +1050,25 @@ body[data-theme="light"] #tab-inicio {
 }
 
 #tab-inicio .tt-live-dot {
+  position: relative;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--inicio-status-ok);
   flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #tab-inicio .tt-live-dot::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 1px solid var(--inicio-status-ok);
+    opacity: 0;
+    pointer-events: none;
+    animation: ttLiveBeacon 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
 }
 
 #tab-inicio .tt-footer-sep {
@@ -1152,11 +1186,11 @@ body[data-theme="light"] #tab-inicio {
 }
 
 /* Responsividade */
-@media (max-width: 1080px) {
+@media (max-width: 920px) {
   #tab-inicio .tt-diag-main-row {
     flex-direction: column;
     align-items: flex-start;
-    gap: 16px;
+    gap: 12px;
   }
   #tab-inicio .tt-diag-actions {
     width: 100%;
@@ -1167,8 +1201,11 @@ body[data-theme="light"] #tab-inicio {
     padding-left: 0;
     flex-direction: column;
     align-items: flex-start;
-    gap: 10px;
+    gap: 8px;
   }
+}
+
+@media (max-width: 1060px) {
   #tab-inicio .tt-metrics-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1370,4 +1407,105 @@ body[data-theme="light"] .tt-metric-status-col.critical .tt-metric-status-badge 
 
 body[data-theme="light"] .tt-metric-status-text {
   color: #52525b !important;
+}
+
+/* ==========================================================================
+   5. Micro-Animações Intencionais (#tab-inicio) + Acessibilidade Reduced Motion
+   ========================================================================== */
+
+@keyframes ttDashRise {
+  from {
+    opacity: 0.72;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ttLiveBeacon {
+  0% {
+    transform: scale(1);
+    opacity: 0.52;
+  }
+  70% {
+    transform: scale(2.25);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.25);
+    opacity: 0;
+  }
+}
+
+@keyframes ttReadoutTick {
+  from {
+    opacity: 0.45;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #tab-inicio.tab-content.active .tt-diagnostic-banner {
+    animation: ttDashRise 240ms var(--tt-ease-out) 0ms both;
+  }
+
+  #tab-inicio.tab-content.active .tt-hw-summary-bar {
+    animation: ttDashRise 240ms var(--tt-ease-out) 35ms both;
+  }
+
+  #tab-inicio.tab-content.active .tt-metric-card {
+    animation: ttDashRise 260ms var(--tt-ease-out) both;
+  }
+
+  #tab-inicio.tab-content.active .tt-metric-card:nth-child(1) { animation-delay: 60ms; }
+  #tab-inicio.tab-content.active .tt-metric-card:nth-child(2) { animation-delay: 95ms; }
+  #tab-inicio.tab-content.active .tt-metric-card:nth-child(3) { animation-delay: 130ms; }
+  #tab-inicio.tab-content.active .tt-metric-card:nth-child(4) { animation-delay: 165ms; }
+  #tab-inicio.tab-content.active .tt-metric-card:nth-child(5) { animation-delay: 200ms; }
+  #tab-inicio.tab-content.active .tt-metric-card:nth-child(6) { animation-delay: 235ms; }
+
+  #tab-inicio.tab-content.active .tt-report-footer {
+    animation: ttDashRise 240ms var(--tt-ease-out) 210ms both;
+  }
+
+  #tab-inicio .tt-disk-readout.is-switching {
+    animation: ttReadoutTick 200ms var(--tt-ease-out);
+  }
+}
+
+#tab-inicio .tt-smart-care-btn:active:not(:disabled),
+#tab-inicio .tt-refresh-diag-btn:active:not(:disabled),
+#tab-inicio .tt-footer-btn:active:not(:disabled),
+#tab-inicio .tt-export-pdf-btn:active:not(:disabled),
+#tab-inicio .tt-thermal-driver-btn:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #tab-inicio .tt-diagnostic-banner,
+  #tab-inicio .tt-hw-summary-bar,
+  #tab-inicio .tt-metric-card,
+  #tab-inicio .tt-report-footer,
+  #tab-inicio .tt-disk-readout.is-switching,
+  #tab-inicio .tt-live-dot::after {
+    animation: none !important;
+    animation-delay: 0ms !important;
+    opacity: 1 !important;
+  }
+  #tab-inicio .tt-live-dot::after {
+    display: none !important;
+  }
+  #tab-inicio .tt-smart-care-btn:active:not(:disabled),
+  #tab-inicio .tt-refresh-diag-btn:active:not(:disabled),
+  #tab-inicio .tt-footer-btn:active:not(:disabled),
+  #tab-inicio .tt-export-pdf-btn:active:not(:disabled),
+  #tab-inicio .tt-thermal-driver-btn:active:not(:disabled) {
+    transform: none !important;
+  }
 }

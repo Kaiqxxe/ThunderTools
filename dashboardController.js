@@ -273,6 +273,12 @@ export function initDashboardController(options = {}) {
     dashDiskSelect.addEventListener('change', () => {
       selectedDiskMount = dashDiskSelect.value;
       try { localStorage.setItem('thundertools_selected_disk', selectedDiskMount); } catch (_) {}
+      const readoutEl = document.querySelector('#card-metric-disk .tt-disk-readout');
+      if (readoutEl) {
+        readoutEl.classList.remove('is-switching');
+        void readoutEl.offsetWidth;
+        readoutEl.classList.add('is-switching');
+      }
       renderActiveDiskMetric();
     });
   }
@@ -2605,26 +2611,41 @@ function renderActiveDiskMetric() {
   const activeDisk = lastReceivedDisks.find(d => d.mount === selectedDiskMount) || lastReceivedDisks.find(d => d.mount === 'C:') || lastReceivedDisks[0];
   if (!activeDisk) return;
 
-  renderDiskMetricValues(activeDisk.usage, activeDisk.totalGB, activeDisk.freeGB);
+  renderDiskMetricValues(activeDisk.usage ?? activeDisk.percent, activeDisk.totalGB, activeDisk.freeGB);
 }
 
 function renderDiskMetricValues(usage, totalGB, freeGB) {
   const light = isLightThemeActive();
+  const parsedUsage = Number(usage);
+  const safeUsage = Number.isFinite(parsedUsage) ? Math.max(0, Math.min(100, Math.round(parsedUsage))) : null;
   const lpct = document.getElementById('dash-disk-linear-pct');
-  if (lpct) lpct.textContent = `${usage}`;
+  if (lpct) lpct.textContent = safeUsage !== null ? `${safeUsage}` : '—';
+
+  const freeReadoutEl = document.getElementById('dash-disk-free-readout');
+  if (freeReadoutEl) {
+    const parsedFree = Number(freeGB);
+    if (Number.isFinite(parsedFree)) {
+      freeReadoutEl.textContent = parsedFree >= 1000 ? `${(parsedFree / 1024).toFixed(1)} TB livres` : `${parsedFree.toFixed(0)} GB livres`;
+    } else if (safeUsage !== null) {
+      freeReadoutEl.textContent = `${safeUsage}% ocupado`;
+    } else {
+      freeReadoutEl.textContent = 'ocupado';
+    }
+  }
 
   const lfill = document.getElementById('dash-disk-linear-fill');
   const diskStatus = document.getElementById('dash-disk-linear-status');
 
   if (lfill) {
-    lfill.style.width = `${usage}%`;
+    const pctVal = safeUsage !== null ? safeUsage : 0;
+    lfill.style.transform = `scaleX(${(pctVal / 100).toFixed(3)})`;
     lfill.style.boxShadow = 'none';
 
-    if (usage >= 90) {
+    if (safeUsage !== null && safeUsage >= 90) {
       lfill.style.background = light ? '#dc2626' : '#ef4444';
       if (lpct) lpct.dataset.state = 'crit';
       if (diskStatus) { diskStatus.textContent = 'Crítico'; diskStatus.dataset.state = 'crit'; }
-    } else if (usage >= 75) {
+    } else if (safeUsage !== null && safeUsage >= 75) {
       lfill.style.background = light ? '#d97706' : '#f59e0b';
       if (lpct) lpct.dataset.state = 'warn';
       if (diskStatus) { diskStatus.textContent = 'Pouco Espaço'; diskStatus.dataset.state = 'warn'; }
@@ -2635,13 +2656,14 @@ function renderDiskMetricValues(usage, totalGB, freeGB) {
     }
   }
 
-  if (totalGB !== undefined) {
+  if (totalGB !== undefined && Number.isFinite(Number(totalGB))) {
+    const numTotal = Number(totalGB);
     const t2 = document.getElementById('dash-disk-linear-total');
     if (t2) {
-      const displayTotal = totalGB >= 1000 ? `${(totalGB / 1024).toFixed(1)}TB` : `${totalGB}GB`;
+      const displayTotal = numTotal >= 1000 ? `${(numTotal / 1024).toFixed(1)} TB` : `${Math.round(numTotal)} GB`;
       t2.textContent = displayTotal;
-      if (freeGB !== undefined) {
-        t2.title = `Espaço livre: ${freeGB} GB`;
+      if (freeGB !== undefined && Number.isFinite(Number(freeGB))) {
+        t2.title = `Espaço livre: ${Number(freeGB).toFixed(1)} GB`;
       }
     }
   }

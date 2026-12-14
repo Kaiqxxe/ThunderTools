@@ -25,7 +25,7 @@ const rawFs = (() => {
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
-const { spawn } = require('child_process');
+const { spawnSync } = require('child_process');
 
 const DEFAULT_MANIFEST_URL = 'https://thundertools.app.br/api/update.php';
 const DEFAULT_SETUP_URL = 'https://thundertools.app.br/download.php?type=setup';
@@ -543,13 +543,38 @@ function escapePsSingle(str) {
   return String(str || '').replace(/\0/g, '').replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&');
 }
 
+function escapeVbsString(str) {
+  return String(str || '').replace(/[\0\r\n]/g, '').replace(/"/g, '""');
+}
+
+function resolveCanonicalPath(targetPath) {
+  if (!targetPath) return '';
+  try {
+    if (typeof rawFs.realpathSync?.native === 'function') {
+      return rawFs.realpathSync.native(targetPath);
+    }
+    return rawFs.realpathSync(targetPath);
+  } catch (_) {
+    return path.resolve(String(targetPath));
+  }
+}
+
+function getWindowsSystemTool(relativeSubPath, fallbackName) {
+  const sysRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
+  const fullPath = path.join(sysRoot, 'System32', relativeSubPath);
+  try {
+    if (rawFs.existsSync(fullPath)) return fullPath;
+  } catch (_) {}
+  return fallbackName;
+}
+
 function getUpdaterLogPath() {
   try {
     const electron = getElectronModules();
     if (electron && electron.app && typeof electron.app.getPath === 'function') {
       const logDir = path.join(electron.app.getPath('userData'), 'logs');
       rawFs.mkdirSync(logDir, { recursive: true });
-      return path.join(logDir, 'updater.log');
+      return path.join(resolveCanonicalPath(logDir), 'updater.log');
     }
   } catch (_) {}
   return '';
@@ -585,19 +610,23 @@ function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, ba
     'function Get-MatchingExeProcesses([string]$exeFullPath) {',
     '  if (-not $exeFullPath) { return @() }',
     '  $exeBase = [System.IO.Path]::GetFileNameWithoutExtension($exeFullPath)',
+    '  if (-not $exeBase) { return @() }',
+    '  $normalizedTarget = $exeFullPath',
+    '  try { $normalizedTarget = [System.IO.Path]::GetFullPath($exeFullPath) } catch {}',
     '  $matched = @()',
-    '  foreach ($proc in (Get-Process -ErrorAction SilentlyContinue)) {',
+    '  foreach ($proc in @(Get-Process -Name $exeBase -ErrorAction SilentlyContinue)) {',
     '    try {',
     '      $pPath = $proc.Path',
-    '      if ($pPath -and ($pPath -eq $exeFullPath)) {',
-    '        $matched += $proc',
+    '      if ($pPath) {',
+    '        try { $pPath = [System.IO.Path]::GetFullPath($pPath) } catch {}',
+    '        if ([string]::Equals($pPath, $normalizedTarget, [System.StringComparison]::OrdinalIgnoreCase)) {',
+    '          $matched += $proc',
+    '        }',
     '        continue',
     '      }',
-    '      if (-not $pPath -and $exeBase -and ($proc.ProcessName -eq $exeBase)) {',
-    '        $matched += $proc',
-    '      }',
+    '      $matched += $proc',
     '    } catch {',
-    '      if ($exeBase -and ($proc.ProcessName -eq $exeBase)) { $matched += $proc }',
+    '      $matched += $proc',
     '    }',
     '  }',
     '  return $matched',
@@ -607,7 +636,7 @@ function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, ba
     '',
     '# 1. Aguardar encerramento completo do processo principal e filhos do mesmo executavel para liberar app.asar',
     'if ($ParentPid -gt 0) {',
-    '  for ($w = 0; $w -lt 60; $w++) {',
+    '  for ($w = 0; $w -lt 24; $w++) {',
     '    if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }',
     '    Start-Sleep -Milliseconds 250',
     '  }',
@@ -618,12 +647,12 @@ function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, ba
     '  }',
     '}',
     'if ($Exe) {',
+    '  $lingering = @()',
     '  for ($w = 0; $w -lt 24; $w++) {',
-    '    $stillRunning = @(Get-MatchingExeProcesses $Exe)',
-    '    if ($stillRunning.Count -eq 0) { break }',
+    '    $lingering = @(Get-MatchingExeProcesses $Exe)',
+    '    if ($lingering.Count -eq 0) { break }',
     '    Start-Sleep -Milliseconds 250',
     '  }',
-    '  $lingering = @(Get-MatchingExeProcesses $Exe)',
     '  if ($lingering.Count -gt 0) {',
     '    Write-UpdaterLog ("Processos residuais detectados (" + $lingering.Count + "); forcando liberacao de app.asar...")',
     '    foreach ($lp in $lingering) {',
@@ -668,7 +697,12 @@ function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, ba
     '# 3. Relancar ThunderTools e vigiar crash imediato (rollback automatico para .bak) ou lock residual',
     'if (-not $SkipRelaunch -and $Exe -and (Test-Path -LiteralPath $Exe)) {',
     '  $ExeDir = Split-Path -Parent $Exe',
-    '  $p = Start-Process -FilePath $Exe -WorkingDirectory $ExeDir -PassThru',
+    '  $p = $null',
+    '  try {',
+    '    $p = Start-Process -FilePath $Exe -WorkingDirectory $ExeDir -PassThru',
+    '  } catch {',
+    '    Write-UpdaterLog ("ERRO ao relancar aplicativo: " + $_.Exception.Message)',
+    '  }',
     '  if ($swapped -and $p) {',
     '    Start-Sleep -Milliseconds 2600',
     '    try { $p.Refresh() } catch {}',
@@ -679,13 +713,17 @@ function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, ba
     '          if (Test-Path -LiteralPath $Target) { Remove-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue }',
     '          Move-Item -LiteralPath $Backup -Destination $Target -Force',
     '          Start-Process -FilePath $Exe -WorkingDirectory $ExeDir',
-    '        } catch {}',
+    '        } catch {',
+    '          Write-UpdaterLog ("ERRO ao restaurar backup e relancar: " + $_.Exception.Message)',
+    '        }',
     '      } elseif ($p.ExitCode -eq 0) {',
     '        $other = @(Get-MatchingExeProcesses $Exe)',
     '        if ($other.Count -eq 0) {',
     '          Write-UpdaterLog "Nova instancia encerrou com exit=0 sem outra ativa (lock residual); relancando..."',
     '          Start-Sleep -Milliseconds 1500',
-    '          try { Start-Process -FilePath $Exe -WorkingDirectory $ExeDir } catch {}',
+    '          try { Start-Process -FilePath $Exe -WorkingDirectory $ExeDir } catch {',
+    '            Write-UpdaterLog ("ERRO ao relancar apos lock residual: " + $_.Exception.Message)',
+    '          }',
     '        }',
     '      }',
     '    } else {',
@@ -701,15 +739,69 @@ function buildApplyScriptContent({ parentPid, stagedAsarPath, targetAsarPath, ba
 }
 
 /**
+ * Inicia o script PowerShell de forma verdadeiramente independente da arvore de processos
+ * do Electron no Windows (evita encerramento silencioso provocado por detached:true do Node/libuv).
+ */
+function launchDetachedPowershellScript(psPath, scriptDir, { preferCmdFallback = false } = {}) {
+  const psExe = getWindowsSystemTool(path.join('WindowsPowerShell', 'v1.0', 'powershell.exe'), 'powershell.exe');
+  const errors = [];
+
+  if (!preferCmdFallback) {
+    try {
+      const wscriptExe = getWindowsSystemTool('wscript.exe', 'wscript.exe');
+      const vbsPath = path.join(scriptDir, 'launch-update.vbs');
+      const psCmd = `"${escapeVbsString(psExe)}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "${escapeVbsString(psPath)}"`;
+      const vbsContent = `CreateObject("WScript.Shell").Run "${escapeVbsString(psCmd)}", 0, False\r\n`;
+      rawFs.writeFileSync(
+        vbsPath,
+        Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(vbsContent, 'utf16le')])
+      );
+      const wshRes = spawnSync(wscriptExe, ['//B', '//Nologo', vbsPath], {
+        windowsHide: true,
+        stdio: 'ignore',
+        timeout: 8000
+      });
+      if (!wshRes.error && wshRes.status === 0) {
+        return { success: true, launcher: 'wscript' };
+      }
+      errors.push(`wscript(${wshRes.status ?? 'err'}): ${wshRes.error ? wshRes.error.message : 'falha ao executar Windows Script Host'}`);
+    } catch (wshErr) {
+      errors.push(`wscript: ${wshErr?.message || wshErr}`);
+    }
+  }
+
+  try {
+    const cmdExe = getWindowsSystemTool('cmd.exe', 'cmd.exe');
+    const cmdRes = spawnSync(
+      cmdExe,
+      ['/d', '/c', 'start', '""', '/min', psExe, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psPath],
+      {
+        windowsHide: true,
+        stdio: 'ignore',
+        timeout: 8000
+      }
+    );
+    if (!cmdRes.error && cmdRes.status === 0) {
+      return { success: true, launcher: 'cmd' };
+    }
+    errors.push(`cmd(${cmdRes.status ?? 'err'}): ${cmdRes.error ? cmdRes.error.message : 'falha ao executar cmd start'}`);
+  } catch (cmdErr) {
+    errors.push(`cmd: ${cmdErr?.message || cmdErr}`);
+  }
+
+  return { success: false, error: errors.join(' | ') || 'Falha ao iniciar aplicador da atualização.' };
+}
+
+/**
  * Dispara o script destacado de aplicação do patch e encerra o app atual.
  */
-function applyStagedPatchAndRestart({ stagedAsarPath, workDir, targetAsarPath, exePath, parentPid, onBeforeQuit, logFn } = {}) {
+function applyStagedPatchAndRestart({ stagedAsarPath, workDir, targetAsarPath, exePath, parentPid, onBeforeQuit, logFn, preferCmdFallback = false } = {}) {
   if (isApplyingPatch) {
     return { success: false, error: 'Aplicação de atualização já iniciada.' };
   }
   const ctx = getInstallContext();
-  const resolvedTarget = targetAsarPath || ctx.targetAsarPath;
-  const resolvedExe = exePath || process.execPath;
+  const resolvedTarget = resolveCanonicalPath(targetAsarPath || ctx.targetAsarPath);
+  const resolvedExe = resolveCanonicalPath(exePath || process.execPath);
   const resolvedPid = parentPid ?? process.pid;
 
   if (!stagedAsarPath || !rawFs.existsSync(stagedAsarPath)) {
@@ -719,39 +811,49 @@ function applyStagedPatchAndRestart({ stagedAsarPath, workDir, targetAsarPath, e
     return { success: false, error: 'Instalação alvo (resources/app.asar) não localizada.' };
   }
 
+  const resolvedStaged = resolveCanonicalPath(stagedAsarPath);
+  const scriptDir = workDir
+    ? resolveCanonicalPath(workDir)
+    : path.join(resolveCanonicalPath(getStagingBaseDir()), `thundertools-update-${Date.now()}`);
+  rawFs.mkdirSync(scriptDir, { recursive: true });
+
   const backupAsarPath = `${resolvedTarget}.bak`;
   const logFilePath = getUpdaterLogPath();
   const scriptContent = buildApplyScriptContent({
     parentPid: resolvedPid,
-    stagedAsarPath,
+    stagedAsarPath: resolvedStaged,
     targetAsarPath: resolvedTarget,
     backupAsarPath,
     exePath: resolvedExe,
-    workDir,
+    workDir: scriptDir,
     logFilePath
   });
-  const encodedScript = Buffer.from(scriptContent, 'utf16le').toString('base64');
 
   isApplyingPatch = true;
   try {
-    const child = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encodedScript],
-      { detached: true, windowsHide: true, stdio: 'ignore' }
-    );
-    child.unref();
+    const psPath = path.join(scriptDir, 'apply-update.ps1');
+    rawFs.writeFileSync(psPath, `\ufeff${scriptContent}`, 'utf8');
+
+    const launchRes = launchDetachedPowershellScript(psPath, scriptDir, { preferCmdFallback });
+    if (!launchRes.success) {
+      isApplyingPatch = false;
+      if (typeof logFn === 'function') {
+        logFn(`[AutoUpdater] Falha ao iniciar aplicador destacado: ${launchRes.error}`);
+      }
+      return { success: false, error: launchRes.error || 'Falha ao iniciar aplicador da atualização.' };
+    }
 
     if (typeof logFn === 'function') {
-      logFn(`[AutoUpdater] Aplicador destacado iniciado (PID ${child.pid}). Encerrando para trocar app.asar...`);
+      logFn(`[AutoUpdater] Aplicador destacado iniciado via ${launchRes.launcher}. Encerrando para trocar app.asar...`);
     }
 
     if (typeof onBeforeQuit === 'function') {
       setTimeout(() => {
         try { onBeforeQuit(); } catch (_) {}
-      }, 250);
+      }, 200);
     }
 
-    return { success: true };
+    return { success: true, launcher: launchRes.launcher };
   } catch (err) {
     isApplyingPatch = false;
     return { success: false, error: err?.message || 'Falha ao iniciar aplicador da atualização.' };
@@ -816,6 +918,7 @@ module.exports = {
   downloadAndStagePatch,
   cancelPatchDownload,
   buildApplyScriptContent,
+  launchDetachedPowershellScript,
   applyStagedPatchAndRestart,
   cleanupPostUpdateBackup,
   cleanupStagedWorkDir

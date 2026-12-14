@@ -117,7 +117,7 @@
     currentInfo = info || {};
     const hasUpdate = Boolean(currentInfo.success && currentInfo.hasUpdate);
     const hasError = Boolean(currentInfo.success === false);
-    const curVer = String(currentInfo.currentVersion || '2.2.7').trim();
+    const curVer = String(currentInfo.currentVersion || '2.2.8').trim();
     const latVer = String(currentInfo.latestVersion || curVer).trim();
     const relDate = String(currentInfo.releaseDate || '').trim();
     const notes = Array.isArray(currentInfo.notes) && currentInfo.notes.length
@@ -125,10 +125,12 @@
       : ['Melhorias gerais de estabilidade, desempenho e segurança.'];
 
     if (els.iconBox) {
-      els.iconBox.classList.remove('is-neutral', 'is-error');
-      const iconName = hasUpdate ? 'sparkles' : (hasError ? 'wifi-off' : 'check-circle-2');
-      if (!hasUpdate) els.iconBox.classList.add(hasError ? 'is-error' : 'is-neutral');
-      els.iconBox.innerHTML = `<i data-lucide="${iconName}" style="width:22px;height:22px"></i>`;
+      els.iconBox.classList.remove('is-neutral', 'is-error', 'is-ok');
+      const iconName = hasUpdate ? 'download' : (hasError ? 'wifi-off' : 'check-circle-2');
+      if (hasUpdate) els.iconBox.classList.add('is-neutral');
+      else if (hasError) els.iconBox.classList.add('is-error');
+      else els.iconBox.classList.add('is-ok');
+      els.iconBox.innerHTML = `<i data-lucide="${iconName}" style="width:20px;height:20px"></i>`;
     }
 
     if (els.title) {
@@ -277,7 +279,7 @@
     } catch (err) {
       renderInfo({
         success: false,
-        currentVersion: currentInfo?.currentVersion || '2.2.7',
+        currentVersion: currentInfo?.currentVersion || '2.2.8',
         error: err?.message || 'Erro ao verificar atualizações.'
       });
     } finally {

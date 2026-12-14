@@ -2563,7 +2563,6 @@ export function initProgramsBatchController(ctx = {}) {
     if (countSpan) countSpan.textContent = n;
     if (installBatchBtn) {
       installBatchBtn.disabled = n === 0;
-      installBatchBtn.style.opacity = n === 0 ? '0.55' : '1';
     }
     progBtns.forEach(btn => {
       const cb = btn.querySelector('.prog-batch-cb');

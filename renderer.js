@@ -155,6 +155,7 @@ function toggleFavorite(cmd, title, desc, icon, special = '') {
   saveFavorites(favorites)
   updateFavoriteButtons()
   renderFavorites()
+  document.dispatchEvent(new CustomEvent('tt:favorites-changed'))
 }
 
 function isFavorite(cmd) {
@@ -256,47 +257,106 @@ function renderSafeIconMarkup(iconValue, fallbackName = 'zap') {
   return `<i data-lucide="${escapeHtml(safeLucide)}"></i>`
 }
 
+let currentHistoryFilter = 'all'
+
+function findMatchingToolButton(cmd) {
+  if (!cmd) return null
+  const allCards = document.querySelectorAll('.tab-content:not(#tab-favoritos) .tool-btn[data-cmd]')
+  for (const el of allCards) {
+    if (el.dataset.cmd === cmd) return el
+  }
+  return null
+}
+
+function initHistoryFilterControls() {
+  const pillsBox = document.getElementById('history-filter-pills')
+  if (!pillsBox || pillsBox.dataset.bound === 'true') return
+  pillsBox.dataset.bound = 'true'
+  pillsBox.querySelectorAll('[data-history-filter]').forEach((pill) => {
+    pill.addEventListener('click', () => {
+      currentHistoryFilter = pill.dataset.historyFilter || 'all'
+      pillsBox.querySelectorAll('[data-history-filter]').forEach((p) => {
+        p.classList.toggle('is-active', p === pill)
+      })
+      renderHistory()
+    })
+  })
+}
+
 function renderHistory() {
   const historyList = document.getElementById('history-list')
   if (!historyList) return
-  
+  initHistoryFilterControls()
+
   const history = getHistory()
-  
+
   if (history.length === 0) {
-    historyList.innerHTML = '<div style="text-align: center; padding: 40px; color: #7e8694; font-family: Poppins, sans-serif; width: 100%;">Nenhum comando executado ainda</div>'
+    historyList.innerHTML = '<div class="tt-empty-list-state">Nenhum comando executado ainda</div>'
     return
   }
-  
-  historyList.innerHTML = history.map(item => {
+
+  const filtered = history.filter((item) => {
+    if (currentHistoryFilter === 'success') return item.success === true
+    if (currentHistoryFilter === 'error') return item.success === false || item.success === 'cancelled'
+    return true
+  })
+
+  if (filtered.length === 0) {
+    historyList.innerHTML = '<div class="tt-empty-list-state">Nenhum registro corresponde ao filtro selecionado</div>'
+    return
+  }
+
+  historyList.innerHTML = filtered.map((item, idx) => {
     const date = new Date(item.timestamp)
-    const timeStr = date.toLocaleString('pt-BR', { 
-      day: '2-digit', 
-      month: '2-digit', 
-      hour: '2-digit', 
-      minute: '2-digit' 
+    const timeStr = date.toLocaleString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
     })
-    
-    const statusClass = item.success === 'cancelled' ? 'warning' : (item.success ? 'success' : 'error');
-    const statusLabel = item.success === 'cancelled' ? '🟡 Cancelado' : (item.success ? '🟢 Sucesso' : '🔴 Erro');
-    const fallbackIcon = item.success === 'cancelled' ? 'ban' : (item.success ? 'check' : 'x');
+
+    const statusClass = item.success === 'cancelled' ? 'warning' : (item.success ? 'success' : 'error')
+    const statusLabel = item.success === 'cancelled' ? 'Cancelado' : (item.success ? 'Sucesso' : 'Erro')
+    const fallbackIcon = item.success === 'cancelled' ? 'ban' : (item.success ? 'check' : 'x')
+    const canRerun = Boolean(item.cmd && findMatchingToolButton(item.cmd))
 
     return `
-      <div class="history-item" style="display: flex; align-items: center; gap: 12px;">
-        <div class="history-item-icon" style="flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
+      <div class="history-item">
+        <div class="history-item-icon">
           ${renderSafeIconMarkup(item.icon, fallbackIcon)}
         </div>
-        <div class="history-item-content" style="flex: 1;">
+        <div class="history-item-content">
           <div class="history-item-title">${escapeHtml(item.title)}</div>
           <div class="history-item-time">${escapeHtml(timeStr)}</div>
         </div>
-        <div class="history-item-status ${statusClass}">
-          ${statusLabel}
+        <div class="history-item-actions">
+          <div class="history-item-status ${statusClass}">
+            <span class="history-status-dot" aria-hidden="true"></span>
+            <span>${statusLabel}</span>
+          </div>
+          ${canRerun ? `<button type="button" class="tt-history-rerun-btn" data-rerun-idx="${idx}" title="Executar ferramenta novamente"><i data-lucide="rotate-ccw" style="width:12px;height:12px"></i><span>Repetir</span></button>` : ''}
         </div>
       </div>
     `
   }).join('')
+
+  historyList.querySelectorAll('.tt-history-rerun-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.rerunIdx)
+      const entry = filtered[idx]
+      const targetCard = entry ? findMatchingToolButton(entry.cmd) : null
+      if (!targetCard) return
+      const tabKey = String(targetCard.closest('.tab-content')?.id || '').replace(/^tab-/, '')
+      if (tabKey) activateAppTab(tabKey)
+      setTimeout(() => {
+        targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        const trigger = targetCard.querySelector('.tool-card-trigger') || targetCard
+        trigger.click()
+      }, 60)
+    })
+  })
+
   createLucideIcons(historyList) // Escopado apenas à lista de histórico
-  
 }
 
 function renderFavorites() {
@@ -306,7 +366,7 @@ function renderFavorites() {
   const favorites = getFavorites()
   
   if (favorites.length === 0) {
-    favoritesList.innerHTML = '<div style="text-align: center; padding: 40px; color: #7e8694; font-family: Raleway, sans-serif; width: 100%;">Nenhuma ferramenta favoritada ainda</div>'
+    favoritesList.innerHTML = '<div class="tt-empty-list-state">Nenhuma ferramenta favoritada ainda</div>'
     return
   }
   
@@ -1312,46 +1372,58 @@ function formatNotificationMessage(html) {
 
 // Stats do sistema (CPU/RAM)
 window.api.onSystemStats((data) => {
+  if (!data || typeof data !== 'object') return
   updateDashboardMetrics(data);
   const cpuEl = document.getElementById('cpu-usage')
   const ramEl = document.getElementById('ram-usage')
   const diskEl = document.getElementById('cpu-temp') // Mantendo o ID original para compatibilidade com o HTML existente
   const cpuBar = document.getElementById('cpu-bar')
   const ramBar = document.getElementById('ram-bar')
-  
-  cpuEl.textContent = `${data.cpu}%`
-  ramEl.textContent = `${data.ram}%`
-  if (diskEl) diskEl.textContent = (data.temp !== null && data.temp !== undefined) ? `${data.temp}°C` : '—'
+
+  const cpuVal = Number(data.cpu)
+  const ramVal = Number(data.ram)
+  const tempVal = (data.temp !== null && data.temp !== undefined) ? Number(data.temp) : NaN
+  const hasCpu = Number.isFinite(cpuVal)
+  const hasRam = Number.isFinite(ramVal)
+  const hasTemp = Number.isFinite(tempVal)
+
+  if (cpuEl) cpuEl.textContent = hasCpu ? `${Math.round(cpuVal)}%` : '—'
+  if (ramEl) ramEl.textContent = hasRam ? `${Math.round(ramVal)}%` : '—'
+  if (diskEl) diskEl.textContent = hasTemp ? `${Math.round(tempVal)}°C` : '—'
   
   // Atualiza barras via transform scaleX (compositor-only, zero reflow)
-  const cpuPct = Math.max(0, Math.min(100, Number(data.cpu || 0)))
-  const ramPct = Math.max(0, Math.min(100, Number(data.ram || 0)))
-  cpuBar.style.transform = `scaleX(${(cpuPct / 100).toFixed(3)})`
-  ramBar.style.transform = `scaleX(${(ramPct / 100).toFixed(3)})`
+  const cpuPct = hasCpu ? Math.max(0, Math.min(100, cpuVal)) : 0
+  const ramPct = hasRam ? Math.max(0, Math.min(100, ramVal)) : 0
+  if (cpuBar) cpuBar.style.transform = `scaleX(${(cpuPct / 100).toFixed(3)})`
+  if (ramBar) ramBar.style.transform = `scaleX(${(ramPct / 100).toFixed(3)})`
   
   // CPU
-  cpuBar.className = 'stat-bar-fill'
-  if (data.cpu < 50) cpuBar.classList.add('low')
-  else if (data.cpu < 80) cpuBar.classList.add('medium')
-  else cpuBar.classList.add('high')
+  if (cpuBar && cpuEl) {
+    cpuBar.className = 'stat-bar-fill'
+    if (cpuPct < 50) cpuBar.classList.add('low')
+    else if (cpuPct < 80) cpuBar.classList.add('medium')
+    else cpuBar.classList.add('high')
 
-  if (data.cpu >= 90) cpuEl.style.color = '#ef4444'
-  else if (data.cpu >= 75) cpuEl.style.color = '#f59e0b'
-  else cpuEl.style.color = ''
+    if (hasCpu && cpuVal >= 90) cpuEl.style.color = '#ef4444'
+    else if (hasCpu && cpuVal >= 75) cpuEl.style.color = '#f59e0b'
+    else cpuEl.style.color = ''
+  }
   
   // RAM
-  ramBar.className = 'stat-bar-fill'
-  if (data.ram < 60) ramBar.classList.add('low')
-  else if (data.ram < 85) ramBar.classList.add('medium')
-  else ramBar.classList.add('high')
+  if (ramBar && ramEl) {
+    ramBar.className = 'stat-bar-fill'
+    if (ramPct < 60) ramBar.classList.add('low')
+    else if (ramPct < 85) ramBar.classList.add('medium')
+    else ramBar.classList.add('high')
 
-  if (data.ram >= 90) ramEl.style.color = '#ef4444'
-  else if (data.ram >= 75) ramEl.style.color = '#f59e0b'
-  else ramEl.style.color = ''
+    if (hasRam && ramVal >= 90) ramEl.style.color = '#ef4444'
+    else if (hasRam && ramVal >= 75) ramEl.style.color = '#f59e0b'
+    else ramEl.style.color = ''
+  }
 
-  if (diskEl && data.temp !== null && data.temp !== undefined) {
-    if (data.temp >= 80) diskEl.style.color = '#ef4444'
-    else if (data.temp >= 68) diskEl.style.color = '#f59e0b'
+  if (diskEl) {
+    if (hasTemp && tempVal >= 80) diskEl.style.color = '#ef4444'
+    else if (hasTemp && tempVal >= 68) diskEl.style.color = '#f59e0b'
     else diskEl.style.color = ''
   }
 })
@@ -2537,17 +2609,25 @@ function activateAppTab(tabKey, options = {}) {
   const btn = document.querySelector(`.tab-btn[data-tab="${tabKey}"]`);
   if (!btn) return;
 
+  if (document.body) {
+    document.body.dataset.activeTab = tabKey;
+  }
+
   document.querySelectorAll('.tab-btn').forEach(b => {
     const active = b === btn;
     b.classList.toggle('active', active);
     b.setAttribute('aria-selected', active ? 'true' : 'false');
     b.setAttribute('tabindex', active ? '0' : '-1');
   });
-  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
-
   const tabId = `tab-${tabKey}`;
   const targetTab = document.getElementById(tabId);
+  const wasActive = Boolean(targetTab && targetTab.classList.contains('active'));
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+
   if (targetTab) {
+    if (!wasActive) {
+      void targetTab.offsetWidth;
+    }
     targetTab.classList.add('active');
     hydrateTabIcons(targetTab);
   }
@@ -4039,6 +4119,9 @@ function attachToolButtonListeners() {
     if (favBtn) {
       favBtn.addEventListener('click', (e) => {
         e.stopPropagation()
+        favBtn.classList.remove('tt-fav-pop')
+        void favBtn.offsetWidth
+        favBtn.classList.add('tt-fav-pop')
         toggleFavorite(favBtn.dataset.cmd, favBtn.dataset.title, favBtn.dataset.desc, favBtn.dataset.icon, favBtn.dataset.special || btn.dataset.special || '')
       })
     }
@@ -5609,7 +5692,7 @@ function initAppUpdateController() {
       updateButtonVisual(fresh);
       showAppUpdateModal(fresh);
     } catch (err) {
-      showAppUpdateModal({ success: false, currentVersion: cachedInfo?.currentVersion || '2.2.7', error: err.message });
+      showAppUpdateModal({ success: false, currentVersion: cachedInfo?.currentVersion || '2.2.8', error: err.message });
     } finally {
       btn.disabled = false;
     }
@@ -5907,9 +5990,91 @@ function initReportRecorderUI() {
   syncButtons(reportRecorder.getSession());
 }
 
+function initLocalTabFilterBars() {
+  const skippedTabs = new Set(['tab-inicio', 'tab-ia-diagnostico', 'tab-programas', 'tab-historico', 'tab-favoritos'])
+  document.querySelectorAll('.tab-content').forEach((tabEl) => {
+    if (!tabEl.id || skippedTabs.has(tabEl.id) || tabEl.querySelector('.tt-local-filter-bar')) return
+    const cards = Array.from(tabEl.querySelectorAll(':scope > article.tool-btn'))
+    if (cards.length < 5) return
+
+    const hasDanger = cards.some((c) => c.classList.contains('danger'))
+    let activeChip = 'all'
+    let queryText = ''
+
+    const bar = document.createElement('div')
+    bar.className = 'tt-local-filter-bar'
+    bar.innerHTML = `
+      <div class="tt-local-search-wrap">
+        <i data-lucide="search" aria-hidden="true" style="width:14px;height:14px"></i>
+        <input type="search" class="tt-local-search-input" placeholder="Filtrar ferramentas nesta aba..." aria-label="Filtrar ferramentas nesta aba" />
+      </div>
+      <div class="tt-tab-filter-pills" role="group" aria-label="Filtro rápido da aba">
+        <button type="button" class="tt-filter-pill is-active" data-local-filter="all">Todas (${cards.length})</button>
+        <button type="button" class="tt-filter-pill" data-local-filter="favorites">Favoritas</button>
+        ${hasDanger ? '<button type="button" class="tt-filter-pill" data-local-filter="danger">Críticas</button>' : ''}
+      </div>
+    `
+
+    const emptyNotice = document.createElement('div')
+    emptyNotice.className = 'tt-empty-list-state tt-local-empty-state'
+    emptyNotice.style.display = 'none'
+    emptyNotice.textContent = 'Nenhuma ferramenta encontrada com este filtro.'
+
+    const applyFilter = () => {
+      const q = queryText.trim().toLowerCase()
+      const favSet = activeChip === 'favorites' ? new Set(getFavorites().map((f) => f.cmd)) : null
+      let visibleCount = 0
+
+      cards.forEach((card) => {
+        const title = (card.querySelector('.btn-title')?.textContent || '').toLowerCase()
+        const desc = (card.querySelector('.btn-desc')?.textContent || '').toLowerCase()
+        const matchesText = !q || title.includes(q) || desc.includes(q)
+        let matchesChip = true
+        if (activeChip === 'favorites') matchesChip = Boolean(favSet && favSet.has(card.dataset.cmd))
+        else if (activeChip === 'danger') matchesChip = card.classList.contains('danger')
+
+        const show = matchesText && matchesChip
+        card.style.display = show ? '' : 'none'
+        if (show) visibleCount++
+      })
+
+      emptyNotice.style.display = visibleCount === 0 ? '' : 'none'
+    }
+
+    const inputEl = bar.querySelector('.tt-local-search-input')
+    inputEl?.addEventListener('input', () => {
+      queryText = inputEl.value || ''
+      applyFilter()
+    })
+
+    bar.querySelectorAll('[data-local-filter]').forEach((chipBtn) => {
+      chipBtn.addEventListener('click', () => {
+        activeChip = chipBtn.dataset.localFilter || 'all'
+        bar.querySelectorAll('[data-local-filter]').forEach((b) => b.classList.toggle('is-active', b === chipBtn))
+        applyFilter()
+      })
+    })
+
+    document.addEventListener('tt:favorites-changed', () => {
+      if (activeChip === 'favorites') applyFilter()
+    })
+
+    tabEl.prepend(bar)
+    tabEl.appendChild(emptyNotice)
+    if (tabEl.classList.contains('active') || tabEl.dataset.iconsHydrated === 'true') {
+      createLucideIcons(bar)
+    }
+  })
+}
+
 // Inicializa a regex de usuários internos e, em seguida, o estado do botão de cancelar
 async function initializeApp() {
+  if (document.body && !document.body.dataset.activeTab) {
+    document.body.dataset.activeTab = 'inicio';
+  }
   initAccessibleModals();
+  initLocalTabFilterBars();
+  initHistoryFilterControls();
   await initializeInternalWindowsUsersRegex();
   updateGlobalCancelButtonState();
   initAdminStatusButton();

@@ -1144,27 +1144,34 @@
     currentBaseShellStatus = shellStatus;
     syncShellStatus();
 
-    // Indicador TT-CORE no cabeçalho
+    // Indicador de status do motor no cabeçalho (LED compacto + tooltip dinâmico)
     if (engineLedEl && engineLabelEl) {
       engineLedEl.className = 'engine-led';
       if (!verificationActive) {
         engineLedEl.classList.add('paused');
-        engineLabelEl.textContent = 'PAUSADO';
+        engineLabelEl.textContent = 'Pausado';
       } else if (isBusy) {
         engineLedEl.classList.add('indigo');
-        engineLabelEl.textContent = 'ENVIANDO';
+        engineLabelEl.textContent = 'Enviando';
       } else if (!spoolerOk) {
         engineLedEl.classList.add('red');
-        engineLabelEl.textContent = 'SPOOLER';
+        engineLabelEl.textContent = 'Spooler parado';
       } else if (hwOffline) {
         engineLedEl.classList.add('red');
-        engineLabelEl.textContent = 'OFFLINE';
+        engineLabelEl.textContent = 'Offline';
       } else if (isOverdue) {
         engineLedEl.classList.add('amber');
-        engineLabelEl.textContent = 'ATENÇÃO';
+        engineLabelEl.textContent = 'Purga pendente';
       } else {
-        engineLabelEl.textContent = 'TT-CORE';
+        engineLabelEl.textContent = 'Ativo';
       }
+      if (enginePillEl) {
+        enginePillEl.title = `Motor Preventivo TT-CORE: ${engineLabelEl.textContent}`;
+      }
+    }
+
+    if (shellEl) {
+      shellEl.setAttribute('data-has-printer', hasPrinter ? 'true' : 'false');
     }
 
     // Badge AUTO
@@ -1175,7 +1182,7 @@
     // Aba 1: Impressão
     if (!hasPrinter) {
       if (printerNameEl) {
-        printerNameEl.textContent = 'Nenhuma impressora vinculada';
+        printerNameEl.textContent = 'Sem impressora vinculada';
         printerNameEl.classList.add('muted');
       }
       if (printerTriggerEl) {
@@ -1196,7 +1203,7 @@
       }
       if (cycleSubtextEl) {
         cycleSubtextEl.className = 'cycle-subtext';
-        cycleSubtextEl.textContent = 'Vincule a impressora colorida no painel';
+        cycleSubtextEl.textContent = 'Vincule uma impressora no painel';
       }
       if (cycleFillEl) {
         cycleFillEl.className = 'cycle-fill';

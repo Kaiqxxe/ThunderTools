@@ -1,5 +1,15 @@
 # ThunderTools — Changelog
 
+## v2.2.8 — Redesign Visual, Micro-Animações, Boot Rápido e Auto-Updater Blindado
+
+- Auto-updater definitivo: correção da troca atômica do app.asar em apps instalados e fallback cmd, evitando retorno à versão antiga ao reabrir.
+- Redesign visual completo (Fases 1-3): paleta unificada, barra lateral agrupada e os 6 cards principais enquadrados acima da dobra sem rolagem.
+- Produtividade nas ferramentas: filtros locais instantâneos com destaque de busca e histórico acionável com botão Repetir.
+- Widget Desktop e Central de Atualizações refinados: ocultação automática sem impressora vinculada, contraste revisado e layout mais limpo.
+- Micro-animações GPU com curva suave, suporte a prefers-reduced-motion e boot acelerado diferindo serviços secundários após abertura da janela.
+
+---
+
 ## v2.2.7 — Widget Persistente ao Minimizar
 
 - Correção do Widget Desktop ao Minimizar: mantido sempre visível em nível flutuante quando autorizado pelo usuário, evitando que desapareça atrás de outras janelas ou ao minimizar para a bandeja.

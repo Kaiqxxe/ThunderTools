@@ -877,8 +877,8 @@ function createWindow(options = {}) {
     if (!mainWindow || mainWindow.isDestroyed() || mainWindow._suppressAutostartReveal || mainWindow.isVisible() || mainRevealScheduled) return
     mainRevealScheduled = true
     updateSplashStatus('Interface pronta! Abrindo painel...', 100)
-    const elapsed = splashShownAt > 0 ? (Date.now() - splashShownAt) : 650
-    const delayMs = splashShownAt > 0 ? Math.max(120, 650 - elapsed) : 0
+    const elapsed = splashShownAt > 0 ? (Date.now() - splashShownAt) : 320
+    const delayMs = splashShownAt > 0 ? Math.max(0, 320 - elapsed) : 0
     setTimeout(() => {
       if (splashSafetyTimer) clearTimeout(splashSafetyTimer)
       if (!mainWindow || mainWindow.isDestroyed()) {
@@ -1502,99 +1502,125 @@ if (!gotSingleInstanceLock) {
       }
     }, 1500)
 
-    // Inicializa serviço de Manutenção Preventiva de Impressão + System Tray + Widget Desktop
-    // (isolado em try/catch: uma falha aqui NÃO pode impedir a janela principal de abrir)
+    // Se iniciado com --autostart, mantém a janela principal oculta (salvo se segunda instância pediu foco no boot)
+    const shouldHideOnBoot = isAutostartBoot && !pendingSecondInstanceFocus
+
+    // Registra IPCs de Manutenção imediatamente e adia bandeja/widget/WMI/admin para após a primeira pintura
     try {
-    printerMaintenanceService = new PrinterMaintenanceService({
-      appRoot: __dirname,
-      runPowerShell: runPowerShellScript,
-      getMainWindow: () => mainWindow,
-      openAndFocusMainWindow,
-      requestAppQuit: requestFullAppQuit,
-      onPrinterSelected: (printerName) => {
-        if (spoolerMonitorAgent && printerName) {
-          spoolerMonitorAgent.setPrinter(printerName)
-        }
-      },
-      onErrorAlertsChanged: (enabled) => {
-        if (spoolerMonitorAgent) {
-          spoolerMonitorAgent.settings.errorAlertsEnabled = Boolean(enabled)
-          spoolerMonitorAgent._saveSettings()
-        }
-      },
-      getAgentErrorAlertsEnabled: () => (spoolerMonitorAgent ? spoolerMonitorAgent.getSettings().errorAlertsEnabled !== false : true),
-      getSpoolerAgentState: () => (spoolerMonitorAgent && typeof spoolerMonitorAgent.getState === 'function' ? spoolerMonitorAgent.getState() : spoolerAgentState),
-      onCheckAppUpdate: async () => {
-        const info = await runAutoUpdateCheck({ automatic: false, force: true })
-        openUpdatePromptWindow(info)
-      },
-      log: writeAppLog
-    })
-    printerMaintenanceService.initialize({ isAutostart: isAutostartBoot })
+      printerMaintenanceService = new PrinterMaintenanceService({
+        appRoot: __dirname,
+        runPowerShell: runPowerShellScript,
+        getMainWindow: () => mainWindow,
+        openAndFocusMainWindow,
+        requestAppQuit: requestFullAppQuit,
+        onPrinterSelected: (printerName) => {
+          if (spoolerMonitorAgent && printerName) {
+            spoolerMonitorAgent.setPrinter(printerName)
+          }
+        },
+        onErrorAlertsChanged: (enabled) => {
+          if (spoolerMonitorAgent) {
+            spoolerMonitorAgent.settings.errorAlertsEnabled = Boolean(enabled)
+            spoolerMonitorAgent._saveSettings()
+          }
+        },
+        getAgentErrorAlertsEnabled: () => (spoolerMonitorAgent ? spoolerMonitorAgent.getSettings().errorAlertsEnabled !== false : true),
+        getSpoolerAgentState: () => (spoolerMonitorAgent && typeof spoolerMonitorAgent.getState === 'function' ? spoolerMonitorAgent.getState() : spoolerAgentState),
+        onCheckAppUpdate: async () => {
+          const info = await runAutoUpdateCheck({ automatic: false, force: true })
+          openUpdatePromptWindow(info)
+        },
+        log: writeAppLog
+      })
+      printerMaintenanceService.initialize({ isAutostart: isAutostartBoot, deferBackground: !shouldHideOnBoot })
     } catch (err) {
       writeAppLog(`[Boot] Falha ao iniciar Manutenção de Impressão: ${err.stack || err.message}`)
       writeBootLogSync(`[PrinterMaintenance] ${err.stack || err.message}`)
     }
 
-    try {
-      spoolerMonitorAgent = new SpoolerMonitorAgent(
-        publishSpoolerAgentState,
-        writeAppLog,
-        path.join(app.getPath('userData'), 'spooler-agent-settings.json')
-      )
-      const getSelectedPrinter = () => printerMaintenanceService && printerMaintenanceService._store
-        ? printerMaintenanceService._store.getPrinterMaintenance().selectedPrinter
-        : ''
-      spoolerMonitorAgent.start(getSelectedPrinter() || '').catch(err => writeAppLog(`[SpoolerAgent] ${err.message}`))
-    } catch (err) {
-      writeAppLog(`[Boot] Falha ao iniciar SpoolerAgent: ${err.stack || err.message}`)
-      writeBootLogSync(`[SpoolerAgent] ${err.stack || err.message}`)
-    }
-
-    // Se iniciado com --autostart, mantém a janela principal oculta (salvo se segunda instância pediu foco no boot)
-    const shouldHideOnBoot = isAutostartBoot && !pendingSecondInstanceFocus
     createWindow({ hiddenAutostart: shouldHideOnBoot })
     appReadyInitialized = true
     if (pendingSecondInstanceFocus) {
       pendingSecondInstanceFocus = false
       openAndFocusMainWindow()
     }
-    checkAdminPrivilegesAsync().then((hasAdmin) => {
-      if (!hasAdmin) {
-        writeAppLog('App running without administrator privileges')
-        const showAdminNotice = () => {
-          if (!mainWindow || mainWindow.isDestroyed()) return
-          dialog.showMessageBox(mainWindow, {
-            type: 'warning',
-            title: 'Aviso de Privilégios',
-            message: 'O ThunderTools foi iniciado sem privilégios de Administrador.',
-            detail: 'Algumas funções de manutenção do sistema, leitura de sensores e otimização de disco podem não funcionar corretamente. Clique em "Executar como Administrador" para reiniciar com permissão total.',
-            buttons: ['Executar como Administrador', 'Continuar mesmo assim'],
-            defaultId: 0,
-            cancelId: 1,
-            noLink: false
-          }).then(async ({ response }) => {
-            if (response === 0) {
-              const res = await relaunchAsAdministrator()
-              if (!res.success && !res.cancelled && mainWindow && !mainWindow.isDestroyed()) {
-                dialog.showMessageBox(mainWindow, {
-                  type: 'error',
-                  title: 'Não foi possível elevar privilégios',
-                  message: 'Falha ao reiniciar o ThunderTools como Administrador.',
-                  detail: res.error || 'Tente fechar o aplicativo e iniciá-lo manualmente como Administrador.',
-                  buttons: ['OK']
-                }).catch(() => {})
-              }
-            }
-          }).catch(() => {})
+
+    let deferredBootStarted = false
+    const startDeferredBootServices = () => {
+      if (deferredBootStarted || isQuittingApp) return
+      deferredBootStarted = true
+
+      try {
+        if (printerMaintenanceService && typeof printerMaintenanceService.startBackgroundServices === 'function') {
+          printerMaintenanceService.startBackgroundServices()
         }
-        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
-          mainWindow.once('show', showAdminNotice)
-        } else {
-          showAdminNotice()
-        }
+      } catch (err) {
+        writeAppLog(`[Boot] Falha ao iniciar bandeja/widget diferidos: ${err.stack || err.message}`)
       }
-    })
+
+      try {
+        spoolerMonitorAgent = new SpoolerMonitorAgent(
+          publishSpoolerAgentState,
+          writeAppLog,
+          path.join(app.getPath('userData'), 'spooler-agent-settings.json')
+        )
+        const getSelectedPrinter = () => printerMaintenanceService && printerMaintenanceService._store
+          ? printerMaintenanceService._store.getPrinterMaintenance().selectedPrinter
+          : ''
+        spoolerMonitorAgent.start(getSelectedPrinter() || '').catch(err => writeAppLog(`[SpoolerAgent] ${err.message}`))
+      } catch (err) {
+        writeAppLog(`[Boot] Falha ao iniciar SpoolerAgent: ${err.stack || err.message}`)
+        writeBootLogSync(`[SpoolerAgent] ${err.stack || err.message}`)
+      }
+
+      checkAdminPrivilegesAsync().then((hasAdmin) => {
+        if (!hasAdmin) {
+          writeAppLog('App running without administrator privileges')
+          const showAdminNotice = () => {
+            if (!mainWindow || mainWindow.isDestroyed()) return
+            dialog.showMessageBox(mainWindow, {
+              type: 'warning',
+              title: 'Aviso de Privilégios',
+              message: 'O ThunderTools foi iniciado sem privilégios de Administrador.',
+              detail: 'Algumas funções de manutenção do sistema, leitura de sensores e otimização de disco podem não funcionar corretamente. Clique em "Executar como Administrador" para reiniciar com permissão total.',
+              buttons: ['Executar como Administrador', 'Continuar mesmo assim'],
+              defaultId: 0,
+              cancelId: 1,
+              noLink: false
+            }).then(async ({ response }) => {
+              if (response === 0) {
+                const res = await relaunchAsAdministrator()
+                if (!res.success && !res.cancelled && mainWindow && !mainWindow.isDestroyed()) {
+                  dialog.showMessageBox(mainWindow, {
+                    type: 'error',
+                    title: 'Não foi possível elevar privilégios',
+                    message: 'Falha ao reiniciar o ThunderTools como Administrador.',
+                    detail: res.error || 'Tente fechar o aplicativo e iniciá-lo manualmente como Administrador.',
+                    buttons: ['OK']
+                  }).catch(() => {})
+                }
+              }
+            }).catch(() => {})
+          }
+          if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+            mainWindow.once('show', showAdminNotice)
+          } else {
+            showAdminNotice()
+          }
+        }
+      })
+    }
+
+    if (shouldHideOnBoot) {
+      startDeferredBootServices()
+    } else if (mainWindow && mainWindow.webContents) {
+      mainWindow.webContents.once('did-finish-load', () => {
+        setTimeout(startDeferredBootServices, 120)
+      })
+      setTimeout(startDeferredBootServices, 2500)
+    } else {
+      startDeferredBootServices()
+    }
     // Limpa backup app.asar.bak após 10s de boot estável pós-atualização por patch
     setTimeout(() => {
       try { getAutoUpdater().cleanupPostUpdateBackup(writeAppLog) } catch (_) {}

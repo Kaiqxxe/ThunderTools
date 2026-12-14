@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="widget.css" />
 </head>
 <body>
-  <div id="widget-shell" class="widget-shell" data-status="idle">
+  <div id="widget-shell" class="widget-shell" data-status="idle" data-has-printer="false">
     <div class="top-accent" aria-hidden="true"></div>
 
     <!-- BARRA DE CONTROLE SUPERIOR -->
@@ -95,7 +95,7 @@
               <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
               <rect x="6" y="14" width="12" height="8"></rect>
             </svg>
-            <span id="w-printer-name" class="printer-name muted">Nenhuma impressora vinculada</span>
+            <span id="w-printer-name" class="printer-name muted">Sem impressora vinculada</span>
             <svg class="printer-chevron" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="6 9 12 15 18 9"></polyline>
             </svg>
@@ -126,7 +126,7 @@
         <div class="cycle-body-row">
           <div class="cycle-status-box">
             <div id="w-cycle-headline" class="cycle-headline">Configuração Pendente</div>
-            <div id="w-cycle-subtext" class="cycle-subtext" role="status" aria-live="polite">Vincule a impressora colorida no painel</div>
+            <div id="w-cycle-subtext" class="cycle-subtext" role="status" aria-live="polite">Vincule uma impressora no painel</div>
           </div>
 
           <button type="button" id="w-btn-link" class="action-btn primary">

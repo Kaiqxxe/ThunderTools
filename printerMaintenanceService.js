@@ -840,9 +840,23 @@ class PrinterMaintenanceService {
    */
   initialize(opts = {}) {
     const settings = this._store.load().printerMaintenance;
-    this._log(`[PrinterMaintenance] Inicializando serviço (autostart=${Boolean(opts.isAutostart)}, printer=${settings.selectedPrinter || 'none'}, widget=${settings.widgetEnabled})`);
+    this._log(`[PrinterMaintenance] Inicializando serviço (autostart=${Boolean(opts.isAutostart)}, printer=${settings.selectedPrinter || 'none'}, widget=${settings.widgetEnabled}, deferBg=${Boolean(opts.deferBackground)})`);
 
     this._registerIpcHandlers();
+    if (!opts.deferBackground) {
+      this.startBackgroundServices();
+    }
+  }
+
+  /**
+   * Inicia bandeja, registro de logon, Widget Desktop e timers em segundo plano.
+   * Seguro para chamadas repetidas (idempotente).
+   */
+  startBackgroundServices() {
+    if (this._backgroundServicesStarted || this._isDisposed) return;
+    this._backgroundServicesStarted = true;
+    const settings = this._store.getPrinterMaintenance();
+
     this.ensureTray();
 
     // Sincroniza registro de inicialização do Windows com o estado salvo (caso executável tenha mudado de caminho)
