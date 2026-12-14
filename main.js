@@ -917,6 +917,19 @@ function createWindow(options = {}) {
       writeAppLog('Main window hidden to System Tray (background service/widget active)')
     }
   })
+
+  // Mantém o Widget ativo visível na tela quando a janela principal é minimizada ou ocultada para a bandeja
+  const syncWidgetAfterMainMinimizeOrHide = () => {
+    if (isQuittingApp || !printerMaintenanceService || typeof printerMaintenanceService.ensureWidgetVisible !== 'function') return
+    printerMaintenanceService.ensureWidgetVisible()
+    setTimeout(() => {
+      if (!isQuittingApp && printerMaintenanceService && typeof printerMaintenanceService.ensureWidgetVisible === 'function') {
+        printerMaintenanceService.ensureWidgetVisible()
+      }
+    }, 160)
+  }
+  mainWindow.on('minimize', syncWidgetAfterMainMinimizeOrHide)
+  mainWindow.on('hide', syncWidgetAfterMainMinimizeOrHide)
   // ── Telemetria 100% Real de Hardware com Inicialização Rápida e Baixo Custo de CPU ──
   let telemetry = null
   try {

@@ -2034,8 +2034,71 @@ if (Test-Path $runPath) {
     const primary = screen.getPrimaryDisplay().workArea;
     return {
       x: Math.max(primary.x + 16, primary.x + primary.width - WIDGET_WIDTH - 24),
-      y: primary.y + 24
+      y: primary.y + 68
     };
+  }
+
+  /**
+   * Indica se o Widget Desktop está autorizado e ativo no momento.
+   * @returns {boolean}
+   */
+  _isWidgetPermittedAndActive() {
+    if (this._isDisposed) return false;
+    const settings = this._store.getPrinterMaintenance();
+    return Boolean(settings.verificationEnabled && settings.widgetEnabled);
+  }
+
+  /**
+   * Indica se há alerta ativo de impressora/Spooler que exige nível máximo `screen-saver`.
+   * @param {boolean} [forceAlert]
+   * @returns {boolean}
+   */
+  _isWidgetAlertTopActive(forceAlert = false) {
+    if (forceAlert) return true;
+    const settings = this._store.getPrinterMaintenance();
+    const agentAlertsOn = settings.errorAlertsEnabled !== false &&
+      (!this._getAgentErrorAlertsEnabled || this._getAgentErrorAlertsEnabled() !== false);
+    if (!agentAlertsOn) return false;
+    return Boolean(this._activeAgentAlertKey && this._dismissedAgentAlertKey !== this._activeAgentAlertKey);
+  }
+
+  /**
+   * Mantém o Widget em nível `floating` (sempre visível mesmo ao minimizar a janela principal)
+   * ou `screen-saver` durante alertas de impressão/Spooler.
+   * @param {Electron.BrowserWindow} win
+   * @param {boolean} [forceAlert]
+   */
+  _applyWidgetTopmostLevel(win, forceAlert = false) {
+    if (!win || win.isDestroyed()) return;
+    const alertTop = this._isWidgetAlertTopActive(forceAlert);
+    try {
+      win.setAlwaysOnTop(true, alertTop ? 'screen-saver' : 'floating');
+    } catch (_) {
+      try { win.setAlwaysOnTop(true); } catch (__) {}
+    }
+  }
+
+  /**
+   * Garante que o Widget permaneça visível quando a janela principal for minimizada ou ocultada.
+   * Nunca abre o Widget se `widgetEnabled` estiver desativado pelo usuário.
+   */
+  ensureWidgetVisible() {
+    if (!this._isWidgetPermittedAndActive()) return;
+    const win = this._widgetWindow;
+    if (!win || win.isDestroyed()) {
+      this.showWidgetWindow();
+      return;
+    }
+    try {
+      if (win.isMinimized()) {
+        win.restore();
+      }
+      this._applyWidgetTopmostLevel(win);
+      if (!win.isVisible()) {
+        win.showInactive();
+      }
+      win.moveTop();
+    } catch (_) {}
   }
 
   /**
@@ -2043,21 +2106,19 @@ if (Test-Path $runPath) {
    * @param {{ alwaysOnTopAlert?: boolean }} [opts]
    */
   showWidgetWindow(opts = {}) {
-    if (this._isDisposed) return;
+    if (!this._isWidgetPermittedAndActive()) return;
 
-    const shouldAlertTop = Boolean(
-      opts.alwaysOnTopAlert ||
-      (this._activeAgentAlertKey && this._dismissedAgentAlertKey !== this._activeAgentAlertKey)
-    );
+    const shouldAlertTop = this._isWidgetAlertTopActive(Boolean(opts.alwaysOnTopAlert));
 
     if (this._widgetWindow && !this._widgetWindow.isDestroyed()) {
-      this._widgetWindow.setAlwaysOnTop(shouldAlertTop, shouldAlertTop ? 'screen-saver' : 'normal');
+      if (this._widgetWindow.isMinimized()) {
+        this._widgetWindow.restore();
+      }
+      this._applyWidgetTopmostLevel(this._widgetWindow, shouldAlertTop);
       if (!this._widgetWindow.isVisible()) {
         this._widgetWindow.showInactive();
       }
-      if (shouldAlertTop) {
-        this._widgetWindow.moveTop();
-      }
+      this._widgetWindow.moveTop();
       this.broadcastState().catch(() => {});
       if (this._latestSpoolerAgentState && !this._widgetWindow.webContents.isDestroyed()) {
         this._widgetWindow.webContents.send('spooler-agent:update', this._latestSpoolerAgentState);
@@ -2067,7 +2128,7 @@ if (Test-Path $runPath) {
 
     const pos = this._resolveSafeWidgetPosition();
 
-    this._widgetWindow = new BrowserWindow({
+    const win = new BrowserWindow({
       x: pos.x,
       y: pos.y,
       width: WIDGET_WIDTH,
@@ -2078,7 +2139,7 @@ if (Test-Path $runPath) {
       maxHeight: WIDGET_HEIGHT,
       frame: false,
       transparent: true,
-      alwaysOnTop: shouldAlertTop,
+      alwaysOnTop: true,
       resizable: false,
       minimizable: false,
       maximizable: false,
@@ -2100,57 +2161,84 @@ if (Test-Path $runPath) {
         devTools: !app.isPackaged
       }
     });
+    this._widgetWindow = win;
+    this._applyWidgetTopmostLevel(win, shouldAlertTop);
+    win.setMenuBarVisibility(false);
 
-    this._widgetWindow.setMenuBarVisibility(false);
-
-    this._widgetWindow.webContents.on('render-process-gone', (_e, details) => {
+    win.webContents.on('render-process-gone', (_e, details) => {
       this._log(`[PrinterMaintenance] Renderizador do widget encerrou (${details?.reason || 'unknown'})`);
+      if (this._widgetWindow === win) {
+        this._widgetWindow = null;
+      }
       try {
-        if (this._widgetWindow && !this._widgetWindow.isDestroyed()) {
-          this._widgetWindow.destroy();
+        if (!win.isDestroyed()) {
+          win.destroy();
         }
       } catch (_) {}
-      this._widgetWindow = null;
     });
 
-    // Persiste coordenadas ao arrastar o widget pela barra inferior
-    this._widgetWindow.on('moved', () => {
-      if (!this._widgetWindow || this._widgetWindow.isDestroyed()) return;
+    // Persiste coordenadas ao arrastar o widget pela barra superior/inferior
+    win.on('moved', () => {
+      if (this._widgetWindow !== win || win.isDestroyed()) return;
       if (this._widgetMoveSaveTimer) clearTimeout(this._widgetMoveSaveTimer);
       this._widgetMoveSaveTimer = setTimeout(() => {
-        if (!this._widgetWindow || this._widgetWindow.isDestroyed()) return;
-        const [x, y] = this._widgetWindow.getPosition();
+        if (this._widgetWindow !== win || win.isDestroyed()) return;
+        const [x, y] = win.getPosition();
         this._store.updatePrinterMaintenance({ widgetPosition: { x, y } });
       }, 350);
     });
 
-    this._widgetWindow.webContents.on('did-finish-load', () => {
-      if (!this._widgetWindow || this._widgetWindow.isDestroyed()) return;
-      if (this._latestSpoolerAgentState && !this._widgetWindow.webContents.isDestroyed()) {
-        this._widgetWindow.webContents.send('spooler-agent:update', this._latestSpoolerAgentState);
+    // Evita que atalhos do sistema (ex.: Win+D / Win+M) minimizem ou ocultem o widget ativo
+    let restoreAttemptsInBurst = 0;
+    let restoreBurstResetAt = 0;
+    const preserveWidgetVisibility = () => {
+      if (this._widgetWindow !== win || win.isDestroyed() || !this._isWidgetPermittedAndActive()) return;
+      const now = Date.now();
+      if (now > restoreBurstResetAt) {
+        restoreAttemptsInBurst = 0;
+        restoreBurstResetAt = now + 2000;
+      }
+      if (restoreAttemptsInBurst >= 4) return;
+      restoreAttemptsInBurst += 1;
+      setImmediate(() => {
+        if (this._widgetWindow !== win || win.isDestroyed() || !this._isWidgetPermittedAndActive()) return;
+        try {
+          if (win.isMinimized()) win.restore();
+          this._applyWidgetTopmostLevel(win);
+          if (!win.isVisible()) win.showInactive();
+          win.moveTop();
+        } catch (_) {}
+      });
+    };
+    win.on('minimize', preserveWidgetVisibility);
+    win.on('hide', preserveWidgetVisibility);
+
+    win.webContents.on('did-finish-load', () => {
+      if (this._widgetWindow !== win || win.isDestroyed()) return;
+      if (this._latestSpoolerAgentState && !win.webContents.isDestroyed()) {
+        win.webContents.send('spooler-agent:update', this._latestSpoolerAgentState);
       }
     });
 
-    this._widgetWindow.once('ready-to-show', () => {
-      if (!this._widgetWindow || this._widgetWindow.isDestroyed()) return;
-      const alertTopNow = Boolean(this._activeAgentAlertKey && this._dismissedAgentAlertKey !== this._activeAgentAlertKey);
-      this._widgetWindow.setAlwaysOnTop(alertTopNow, alertTopNow ? 'screen-saver' : 'normal');
-      this._widgetWindow.showInactive();
-      if (alertTopNow) {
-        this._widgetWindow.moveTop();
-      }
+    win.once('ready-to-show', () => {
+      if (this._widgetWindow !== win || win.isDestroyed() || !this._isWidgetPermittedAndActive()) return;
+      this._applyWidgetTopmostLevel(win);
+      win.showInactive();
+      win.moveTop();
       this.broadcastState().catch(() => {});
-      if (this._latestSpoolerAgentState && !this._widgetWindow.webContents.isDestroyed()) {
-        this._widgetWindow.webContents.send('spooler-agent:update', this._latestSpoolerAgentState);
+      if (this._latestSpoolerAgentState && !win.webContents.isDestroyed()) {
+        win.webContents.send('spooler-agent:update', this._latestSpoolerAgentState);
       }
     });
 
-    this._widgetWindow.on('closed', () => {
-      this._widgetWindow = null;
+    win.on('closed', () => {
+      if (this._widgetWindow === win) {
+        this._widgetWindow = null;
+      }
       this._temporaryAlertWindow = false;
     });
 
-    this._widgetWindow.loadFile(path.join(this._appRoot, 'widget.html')).catch((err) => {
+    win.loadFile(path.join(this._appRoot, 'widget.html')).catch((err) => {
       this._log(`[PrinterMaintenance] Erro ao carregar widget.html: ${err instanceof Error ? err.message : String(err)}`);
     });
   }
@@ -2193,10 +2281,11 @@ if (Test-Path $runPath) {
     if (!settings.verificationEnabled || !agentAlertsOn || !settings.widgetEnabled) {
       this._activeAgentAlertKey = '';
       if (this._widgetWindow && !this._widgetWindow.isDestroyed()) {
-        this._widgetWindow.setAlwaysOnTop(false);
-        if (!settings.widgetEnabled) {
+        if (!settings.verificationEnabled || !settings.widgetEnabled) {
           this._temporaryAlertWindow = false;
           this.closeWidgetWindow();
+        } else {
+          this._applyWidgetTopmostLevel(this._widgetWindow, false);
         }
       }
       if (this._tray && state && state.status === 'alert' && agentAlertsOn && settings.verificationEnabled) {
@@ -2212,6 +2301,9 @@ if (Test-Path $runPath) {
       const alertKey = this._computeAgentAlertKey(state);
       this._activeAgentAlertKey = alertKey;
       if (alertKey && alertKey === this._dismissedAgentAlertKey) {
+        if (this._widgetWindow && !this._widgetWindow.isDestroyed()) {
+          this._applyWidgetTopmostLevel(this._widgetWindow, false);
+        }
         return;
       }
       this._dismissedAgentAlertKey = '';
@@ -2225,7 +2317,7 @@ if (Test-Path $runPath) {
       if (!isWidgetOpen) {
         this.showWidgetWindow({ alwaysOnTopAlert: true });
       } else {
-        this._widgetWindow.setAlwaysOnTop(true, 'screen-saver');
+        this._applyWidgetTopmostLevel(this._widgetWindow, true);
         if (!this._widgetWindow.isVisible()) {
           this._widgetWindow.showInactive();
         }
@@ -2238,7 +2330,7 @@ if (Test-Path $runPath) {
     this._dismissedAgentAlertKey = '';
 
     if (this._widgetWindow && !this._widgetWindow.isDestroyed()) {
-      this._widgetWindow.setAlwaysOnTop(false);
+      this._applyWidgetTopmostLevel(this._widgetWindow, false);
     }
   }
 
@@ -2255,12 +2347,13 @@ if (Test-Path $runPath) {
       clearTimeout(this._widgetMoveSaveTimer);
       this._widgetMoveSaveTimer = null;
     }
-    if (this._widgetWindow && !this._widgetWindow.isDestroyed()) {
+    const win = this._widgetWindow;
+    this._widgetWindow = null;
+    if (win && !win.isDestroyed()) {
       try {
-        this._widgetWindow.destroy();
+        win.destroy();
       } catch (_) {}
     }
-    this._widgetWindow = null;
   }
 
   // ════════════════════════════════════════════════════════════════════════════

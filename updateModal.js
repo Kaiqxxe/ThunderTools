@@ -117,7 +117,7 @@
     currentInfo = info || {};
     const hasUpdate = Boolean(currentInfo.success && currentInfo.hasUpdate);
     const hasError = Boolean(currentInfo.success === false);
-    const curVer = String(currentInfo.currentVersion || '2.2.6').trim();
+    const curVer = String(currentInfo.currentVersion || '2.2.7').trim();
     const latVer = String(currentInfo.latestVersion || curVer).trim();
     const relDate = String(currentInfo.releaseDate || '').trim();
     const notes = Array.isArray(currentInfo.notes) && currentInfo.notes.length
@@ -277,7 +277,7 @@
     } catch (err) {
       renderInfo({
         success: false,
-        currentVersion: currentInfo?.currentVersion || '2.2.6',
+        currentVersion: currentInfo?.currentVersion || '2.2.7',
         error: err?.message || 'Erro ao verificar atualizações.'
       });
     } finally {

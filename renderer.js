@@ -5609,7 +5609,7 @@ function initAppUpdateController() {
       updateButtonVisual(fresh);
       showAppUpdateModal(fresh);
     } catch (err) {
-      showAppUpdateModal({ success: false, currentVersion: cachedInfo?.currentVersion || '2.2.6', error: err.message });
+      showAppUpdateModal({ success: false, currentVersion: cachedInfo?.currentVersion || '2.2.7', error: err.message });
     } finally {
       btn.disabled = false;
     }

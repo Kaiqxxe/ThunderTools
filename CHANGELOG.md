@@ -1,5 +1,12 @@
 # ThunderTools — Changelog
 
+## v2.2.7 — Widget Persistente ao Minimizar
+
+- Correção do Widget Desktop ao Minimizar: mantido sempre visível em nível flutuante quando autorizado pelo usuário, evitando que desapareça atrás de outras janelas ou ao minimizar para a bandeja.
+- Posicionamento Inicial Aprimorado: ajuste da coordenada padrão do Widget para não cobrir os botões de minimizar e fechar da janela principal.
+
+---
+
 ## v2.2.6 — Abertura Garantida, Instalador Aprimorado & Widget Sob Permissao
 
 - Abertura Garantida Pos-Instalacao: compatibilidade completa de sandbox (--no-sandbox e sandbox: false em todas as janelas) com elevacao de administrador, recuperacao segura de instancia travada e diagnostico de boot/GPU.
